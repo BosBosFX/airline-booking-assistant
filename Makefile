@@ -1,0 +1,38 @@
+# Demo commands. `make help` lists them. Needs Docker with the compose plugin and a .env file.
+#
+# `make test` runs ./mvnw, which needs JDK 21 and a Docker engine for Testcontainers. If your
+# shell defaults differ (the case on the author's laptop), set them first:
+#   export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+#   export DOCKER_HOST=unix:///var/run/docker.sock
+
+COMPOSE := docker compose
+
+.PHONY: help up down test logs ingest reset check-env
+.DEFAULT_GOAL := help
+
+help: ## List the commands
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-8s %s\n", $$1, $$2}'
+
+check-env:
+	@test -f .env || { echo "No .env file. Run: cp .env.example .env  (then fill in the values)"; exit 1; }
+
+up: check-env ## Build the images and start everything; returns when all services are healthy
+	$(COMPOSE) up --build --detach --wait
+	@echo "Ready: assistant http://localhost:8080/api/health, MCP server http://127.0.0.1:8081/mcp (needs X-API-Key)"
+
+down: ## Stop and remove the containers (the database volume is kept)
+	$(COMPOSE) down
+
+test: ## Format check, build and all tests (./mvnw verify)
+	./mvnw verify
+
+logs: ## Follow the logs of all services (Ctrl+C to leave)
+	$(COMPOSE) logs --follow --tail=100
+
+ingest: check-env ## Re-load the knowledge documents into the vector store (needs a real OPENAI_API_KEY)
+	@key=$$(grep '^ADMIN_API_KEY=' .env | cut -d= -f2-); \
+	curl -sS -X POST -H "X-Admin-Key: $$key" -w '\nHTTP %{http_code}\n' http://localhost:8080/api/admin/ingest
+
+reset: check-env ## Delete the database volume and start fresh (new 30-day seed, knowledge re-ingested)
+	$(COMPOSE) down --volumes
+	$(MAKE) up
