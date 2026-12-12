@@ -5,8 +5,8 @@ Resume here. Status: TODO, IN PROGRESS, GATE (waiting for owner), DONE.
 | Phase | Status | Notes |
 |---|---|---|
 | 0 Setup, decisions, contracts | DONE | Contracts approved by owner 2026-12-12 |
-| 1 MCP server (MCP tools + tests) | GATE | Reviewer PASS; 161 tests green; waiting for owner at Gate 1 |
-| 2 Assistant (chat, MCP client, RAG, tests) | TODO | |
+| 1 MCP server (MCP tools + tests) | DONE | Reviewer PASS, 161 tests green. Owner paused at Gate 1 |
+| 2 Assistant (chat, MCP client, RAG, tests) | NEXT | Start with assistant-dev (then data-engineer for the assistant migrations if needed, qa-engineer, reviewer). Ask the owner to confirm the start |
 | 3 Docker Compose E2E, docs, demo script | TODO | GATE: owner runs demo locally |
 | 4 GitHub Actions + Railway | TODO | |
 | 5 Ollama profile | TODO | |
@@ -38,3 +38,4 @@ Resume here. Status: TODO, IN PROGRESS, GATE (waiting for owner), DONE.
 - 2026-12-12 Phase 1: qa-engineer added Testcontainers integration tests, concurrency tests (same-token race, last-seat race; a mutation check showed that removing FOR UPDATE breaks them) and an MCP contract test. 161 tests green, no production bug found.
 - 2026-12-12 Phase 1: reviewer verdict FIX. Blocker: the Postgres error DETAIL put emails into logs (fix: logServerErrorDetail=false). Should-fix: max-passengers config vs the DB CHECK (made a constant 6), and doc drift. Nits: Inputs package, flight lookup LIMIT 1, search limit after filtering, unused validation starter, cancelResult factories, .env.example. Fixes sent to mcp-server-dev.
 - 2026-12-12 Phase 1: all fixes applied. Reviewer re-check PASS (blocker re-tested on a running jar: no emails or names in the logs). Gate 1 presented to owner.
+- 2026-12-12 Owner chose to pause at Gate 1 (folder rename to airline-booking-assistant planned). Resume: confirm with the owner, then start Phase 2.
