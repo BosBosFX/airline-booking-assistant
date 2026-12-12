@@ -49,6 +49,9 @@ export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64   # system default java is 1
 make up | down | test | logs | ingest | reset
 ```
 
+## Resuming in a new session
+When the owner says "continue" (or similar): read docs/project-brief.md (original scope), then docs/PROGRESS.md (decisions that override the brief, the current phase, what's next), then act as the master orchestrator from the current phase. Check `git status` and `git log` for uncommitted or partial worker output first. Owner decisions recorded in PROGRESS.md are final; do not re-ask them.
+
 ## Workflow (orchestrator + workers)
 - The master session plans, delegates to `.claude/agents/*` and integrates. Workers build against approved contracts in `docs/` only.
 - Phases and gates are tracked in `docs/PROGRESS.md`. Update it at the end of every task.

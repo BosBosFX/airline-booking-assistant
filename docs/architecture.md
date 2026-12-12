@@ -401,12 +401,8 @@ Pages are under `https://docs.spring.io/spring-ai/reference/` (2.1.0 is the curr
 - MCP Inspector custom header support for `X-API-Key`. Phase 1 demo script.
 - Ollama property keys and the embedding dimension. Phase 5.
 
-## 12. Open questions for the owner
+## 12. Owner decisions at Gate 0 (2026-12-12)
 
-1. **`list_bookings_by_email` can enumerate a person's bookings with only an email.** Options:
-   - A. Email only, return masked references (`K7****`) and dates. Leaks less, but the list is nearly useless: the user still needs the full reference for anything else.
-   - B. **Email + the last name of a passenger on the booking (both must match).** Returns full references, flight and date, no passenger names. Same proof level as airline "manage booking" pages (two facts). Still guessable by someone who knows the person.
-   - C. Email only, documented as a demo limitation. Simplest, but contradicts "does not leak other customers' bookings".
-   - **Recommendation: B.** One extra required parameter and one `EXISTS` clause; the contract in `mcp-tools.md` is written for B. A real system would email a link instead (out of scope).
-2. **Cost and abuse of the public `/api/chat`.** Anyone can spend OpenAI credits. Options: (a) a hard monthly budget on the OpenAI project plus the 2000-char message limit; (b) also a tiny in-memory per-IP limit (e.g. 20 requests/minute, returns 429); (c) a shared demo key header. **Recommendation: (a) now, (b) as a small Phase 4 task before the Railway URL is shared.**
-3. **Seed dates drift.** Flights are seeded relative to the migration date (days +1 to +14), so a long-running Railway DB runs out of future flights. **Recommendation:** accept it and re-seed before each demo (`make reset` locally; on Railway, drop schema `booking` and restart). The alternative, a startup job that adds flights for the next 14 days, is more code to explain.
+1. **`list_bookings_by_email`** requires email + the last name of a passenger on the booking (option B). It returns references, flights and status, with no passenger details. A real system would email a magic link instead (out of scope).
+2. **Cost and abuse of the public `/api/chat`.** The owner sets a hard monthly budget on the OpenAI project now. A small in-memory per-IP rate limit (429) is a Phase 4 task, done before the Railway URL is shared. Messages are already limited to 2000 characters.
+3. **Seed dates.** Seed about 30 flights spread over the next 30 days (offsets 0 to +30), relative to the migration date. Re-seed before a demo (`make reset` locally; a documented reset step on Railway). No top-up job.

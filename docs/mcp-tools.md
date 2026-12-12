@@ -146,7 +146,7 @@ Errors: `VALIDATION_ERROR`, `BOOKING_NOT_FOUND`.
 
 ## 4. list_bookings_by_email
 
-Pending owner decision (architecture.md, open question 1). This contract implements the recommended option B: email **and** a passenger's last name.
+Owner decision (2026-12-12): email **and** the last name of a passenger on the booking are both required (two-fact proof).
 
 Annotations: `readOnlyHint=true, idempotentHint=true, openWorldHint=false`.
 
