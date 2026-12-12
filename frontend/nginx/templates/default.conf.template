@@ -31,9 +31,12 @@ server {
   }
 
   # No URI part in proxy_pass: the request path goes upstream unchanged.
+  # proxy_connect_timeout 5s: when the assistant container is gone, the default (60 s) hangs the
+  # first request; 5 s gives the SPA a 502/504 quickly. A connect on the private network is instant.
   location = /api/chat {
     proxy_pass ${ASSISTANT_URL};
     proxy_http_version 1.1;
+    proxy_connect_timeout 5s;
     proxy_set_header Connection "";
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
@@ -42,6 +45,7 @@ server {
   location = /api/health {
     proxy_pass ${ASSISTANT_URL};
     proxy_http_version 1.1;
+    proxy_connect_timeout 5s;
     proxy_set_header Connection "";
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
@@ -50,6 +54,7 @@ server {
   location = /api/chat/stream {
     proxy_pass ${ASSISTANT_URL};
     proxy_http_version 1.1;
+    proxy_connect_timeout 5s;
     proxy_set_header Connection "";
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
