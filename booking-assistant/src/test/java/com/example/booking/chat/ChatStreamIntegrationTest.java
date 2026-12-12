@@ -303,4 +303,24 @@ class ChatStreamIntegrationTest extends McpBackedIntegrationTest {
     assertThat(events).contains("event:error").contains("\"code\":\"MODEL_UNAVAILABLE\"");
     assertThat(events).doesNotContain("event:done");
   }
+
+  /**
+   * The SPA tells "the reply is complete" from "it failed" by the last event, so an error must not
+   * be followed by a sources or done event, and must carry the ProblemDetail fields it shows.
+   */
+  @Test
+  void anErrorEventHasNoSourcesOrDoneAndCarriesTheProblemFields() throws Exception {
+    model.thenFail(new OpenAIIoException("timeout"));
+
+    String events = stream(UUID.randomUUID().toString(), "hi");
+
+    assertThat(events).doesNotContain("event:sources").doesNotContain("event:done");
+    List<String[]> parsed = parse(events.stripTrailing());
+    String[] last = parsed.get(parsed.size() - 1);
+    assertThat(last[0]).isEqualTo("error");
+    assertThat(last[1])
+        .contains("\"status\":502")
+        .contains("\"instance\":\"/api/chat/stream\"")
+        .contains("\"detail\":\"The language model is not available.");
+  }
 }

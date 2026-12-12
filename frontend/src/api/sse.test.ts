@@ -76,4 +76,39 @@ describe('SseParser', () => {
   it('does not dispatch an event that is not finished by an empty line', () => {
     expect(parseAll('event:token\ndata: x\n')).toEqual([]);
   });
+
+  it('keeps a \r\n pair that is split between two chunks', () => {
+    const parser = new SseParser();
+    expect(parser.push('event:token\r')).toEqual([]);
+    expect(parser.push('\ndata: x\r\n\r')).toEqual([]);
+    expect(parser.push('\n')).toEqual([{ event: 'token', data: 'x' }]);
+  });
+
+  it('removes the one leading space even when it arrives in the next chunk', () => {
+    const parser = new SseParser();
+    expect(parser.push('event:token\ndata:')).toEqual([]);
+    expect(parser.push('  up to\n\n')).toEqual([{ event: 'token', data: ' up to' }]);
+  });
+
+  it('keeps tabs and trailing spaces in the data', () => {
+    expect(parseAll('event:token\ndata: \tx  \n\n')).toEqual([{ event: 'token', data: '\tx  ' }]);
+  });
+
+  it('keeps a colon inside the data', () => {
+    expect(parseAll('event:token\ndata: Price: 5 EUR\n\n')).toEqual([{ event: 'token', data: 'Price: 5 EUR' }]);
+  });
+
+  it('turns an empty data line in the middle of a token into an empty line', () => {
+    expect(parseAll('event:token\ndata: a\ndata: \ndata: b\n\n')).toEqual([{ event: 'token', data: 'a\n\nb' }]);
+  });
+
+  it('does not dispatch a final event that has no empty line after it, even at the end of the input', () => {
+    const parser = new SseParser();
+    expect(parser.push('event:done\ndata: {"conversationId":"x"}')).toEqual([]);
+    expect(parser.push('\n')).toEqual([]);
+  });
+
+  it('dispatches an event that has a name and no data', () => {
+    expect(parseAll('event:sources\n\n')).toEqual([{ event: 'sources', data: '' }]);
+  });
 });

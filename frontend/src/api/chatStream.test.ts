@@ -135,4 +135,135 @@ describe('streamChat', () => {
     expect(h.onError).not.toHaveBeenCalled();
     expect(h.onDone).not.toHaveBeenCalled();
   });
+
+  it('keeps the leading space of a token and the text of a token split inside a line', async () => {
+    mockFetch(sseResponse(['event:token\ndata:  up', ' to\n\n', done()]));
+    const { h, calls } = handlers();
+    await streamChat(request, new AbortController().signal, h);
+    expect(calls).toEqual(['token: up to', 'done']);
+  });
+
+  it('delivers a multi-line token with its line break', async () => {
+    mockFetch(sseResponse([token('first\nsecond'), done()]));
+    const { h, calls } = handlers();
+    await streamChat(request, new AbortController().signal, h);
+    expect(calls).toEqual(['token:first\nsecond', 'done']);
+  });
+
+  it('understands a stream with \\r\\n line ends', async () => {
+    mockFetch(sseResponse(['event:token\r\ndata: a\r\n\r\nevent:done\r\ndata: {}\r\n\r\n']));
+    const { h, calls } = handlers();
+    await streamChat(request, new AbortController().signal, h);
+    expect(calls).toEqual(['token:a', 'done']);
+  });
+
+  it('treats a final done event without the closing empty line as a closed stream', async () => {
+    mockFetch(sseResponse([token('a'), 'event:done\ndata: {}\n']));
+    const { h } = handlers();
+    await streamChat(request, new AbortController().signal, h);
+    expect(h.onDone).not.toHaveBeenCalled();
+    expect(h.onError).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: 'The connection closed before the reply was complete.' }),
+    );
+  });
+
+  it('reports a stream that fails in the middle as closed early', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(token('half')));
+        controller.error(new TypeError('network error'));
+      },
+    });
+    mockFetch(new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+    const { h } = handlers();
+    await streamChat(request, new AbortController().signal, h);
+    expect(h.onError).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: 'The connection closed before the reply was complete.' }),
+    );
+  });
+
+  it('stops reading at done and ignores anything after it', async () => {
+    mockFetch(sseResponse([done(), token('late')]));
+    const { h, calls } = handlers();
+    await streamChat(request, new AbortController().signal, h);
+    expect(calls).toEqual(['done']);
+  });
+
+  it('passes an empty sources array on, so the chips are cleared', async () => {
+    mockFetch(sseResponse([sources([]), done()]));
+    const { h } = handlers();
+    await streamChat(request, new AbortController().signal, h);
+    expect(h.onSources).toHaveBeenCalledWith([]);
+  });
+
+  it('ignores a sources event that is not a JSON array', async () => {
+    mockFetch(sseResponse(['event:sources\ndata: not json\n\n', done()]));
+    const { h } = handlers();
+    await streamChat(request, new AbortController().signal, h);
+    expect(h.onSources).not.toHaveBeenCalled();
+    expect(h.onDone).toHaveBeenCalled();
+  });
+
+  it('does not JSON-parse a token that looks like JSON', async () => {
+    mockFetch(sseResponse([token('{"a":1}'), done()]));
+    const { h, calls } = handlers();
+    await streamChat(request, new AbortController().signal, h);
+    expect(calls).toEqual(['token:{"a":1}', 'done']);
+  });
+
+  it('turns an error event whose data is not JSON into a closed-early error', async () => {
+    mockFetch(sseResponse(['event:error\ndata: boom\n\n']));
+    const { h } = handlers();
+    await streamChat(request, new AbortController().signal, h);
+    expect(h.onError).toHaveBeenCalledTimes(1);
+    expect(h.onDone).not.toHaveBeenCalled();
+  });
+
+  it('keeps the field errors of a 400 validation problem', async () => {
+    mockFetch(
+      problemResponse(400, {
+        title: 'Bad Request',
+        status: 400,
+        code: 'VALIDATION_ERROR',
+        errors: [{ field: 'message', message: 'must not be blank' }],
+      }),
+    );
+    const { h } = handlers();
+    await streamChat(request, new AbortController().signal, h);
+    expect(h.onError).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'VALIDATION_ERROR', errors: [{ field: 'message', message: 'must not be blank' }] }),
+    );
+  });
+
+  it('uses the generic text when a JSON error body cannot be parsed', async () => {
+    mockFetch(new Response('{broken', { status: 500, headers: { 'Content-Type': 'application/problem+json' } }));
+    const { h } = handlers();
+    await streamChat(request, new AbortController().signal, h);
+    expect(h.onError).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: 'The assistant could not be reached (HTTP 500).' }),
+    );
+  });
+
+  it('sends no X-Correlation-Id header and no credentials of its own', async () => {
+    const fetchMock = mockFetch(sseResponse([done()]));
+    await streamChat(request, new AbortController().signal, handlers().h);
+    const headers = fetchMock.mock.calls[0]?.[1]?.headers as Record<string, string>;
+    expect(Object.keys(headers).map((k) => k.toLowerCase()).sort()).toEqual(['accept', 'content-type']);
+  });
+
+  it('is silent when the request is aborted before the response arrives', async () => {
+    const controller = new AbortController();
+    mockFetch(new DOMException('The operation was aborted.', 'AbortError') as unknown as Error);
+    controller.abort();
+    const { h } = handlers();
+    await streamChat(request, controller.signal, h);
+    expect(h.onError).not.toHaveBeenCalled();
+  });
+
+  it('does not report the correlation id when the header is missing', async () => {
+    mockFetch(sseResponse([done()]));
+    const { h } = handlers();
+    await streamChat(request, new AbortController().signal, h);
+    expect(h.onCorrelationId).not.toHaveBeenCalled();
+  });
 });

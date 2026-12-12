@@ -15,6 +15,10 @@ describe('isConfirmationQuestion', () => {
     'Do you want me to cancel it?',
     'Would you like me to go ahead?',
     'Please confirm: is this right?',
+    'Reply yes to continue?',
+    'SHALL I BOOK IT?',
+    'I found two flights.\nWould you like me to book the first one?',
+    '**Do you want me to cancel it?**\n',
   ])('matches "%s"', (text) => {
     expect(isConfirmationQuestion(text)).toBe(true);
   });
@@ -24,6 +28,10 @@ describe('isConfirmationQuestion', () => {
     'Your booking is confirmed.',
     'Shall I book it',
     'What is your last name?',
+    'Reply yes to continue',
+    'Can you tell me the date?',
+    'Is that all?',
+    '   \n  ',
     '',
   ])('does not match "%s"', (text) => {
     expect(isConfirmationQuestion(text)).toBe(false);

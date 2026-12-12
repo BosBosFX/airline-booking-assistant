@@ -102,6 +102,32 @@ describe('starter suggestions', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it.each(STARTERS)('fills the textarea with "%s" and sends nothing', async (text) => {
+    const fetchMock = mockFetch();
+    const user = await openWidget();
+    await user.click(screen.getByRole('button', { name: text }));
+    expect(textbox()).toHaveValue(text);
+    expect(textbox()).toHaveFocus();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sends the filled starter only when the user presses Send', async () => {
+    const fetchMock = mockFetch(reply('Four.'));
+    const user = await openWidget();
+    await user.click(screen.getByRole('button', { name: STARTERS[1] }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await findInList('Four.');
+    expect(requestBody(fetchMock)).toMatchObject({ message: STARTERS[1] });
+  });
+
+  it('are not shown while a reply streams', async () => {
+    mockFetch((signal) => sseResponse([], { stayOpen: true, signal }));
+    const user = await openWidget();
+    await typeAndSend(user, 'Hi');
+    expect(screen.queryByRole('heading', { name: 'Try asking' })).not.toBeInTheDocument();
+  });
+
   it('shows them below the "continuing" note when the id came from storage', async () => {
     localStorage.setItem(KEY, STORED_ID);
     await openWidget();
@@ -271,6 +297,43 @@ describe('quick replies', () => {
     expect(textbox()).toHaveFocus();
   });
 
+  it('posts "No" as a normal user message', async () => {
+    const fetchMock = mockFetch(reply(question), reply('Okay, not booked.'));
+    const user = await openWidget();
+    await typeAndSend(user, 'Book it');
+    await user.click(await screen.findByRole('button', { name: 'No' }));
+    await findInList('Okay, not booked.');
+    expect(requestBody(fetchMock, 1)).toMatchObject({ message: 'No' });
+    expect(inList().getByText('No')).toBeInTheDocument();
+  });
+
+  it('does not show them after the confirmation question ended in an error', async () => {
+    mockFetch(sseResponse([token(question), errorEvent({ title: 'Bad Gateway', status: 502, detail: 'Model down' })]));
+    const user = await openWidget();
+    await typeAndSend(user, 'Hi');
+    await findInList('Model down');
+    expect(screen.queryByRole('button', { name: 'Yes' })).not.toBeInTheDocument();
+  });
+
+  it('does not show them after Stop', async () => {
+    mockFetch((signal) => sseResponse([token(question)], { stayOpen: true, signal }));
+    const user = await openWidget();
+    await typeAndSend(user, 'Hi');
+    await findInList(/Shall I book it/);
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(screen.queryByRole('button', { name: 'Yes' })).not.toBeInTheDocument();
+  });
+
+  it('does not show them once the user has answered by typing', async () => {
+    mockFetch(reply(question), reply('Booked.'));
+    const user = await openWidget();
+    await typeAndSend(user, 'Book it');
+    await screen.findByRole('button', { name: 'Yes' });
+    await typeAndSend(user, 'yes please');
+    await findInList('Booked.');
+    expect(screen.queryByRole('button', { name: 'Yes' })).not.toBeInTheDocument();
+  });
+
   it('does not show them for an open question', async () => {
     mockFetch(reply('Which flight would you like?'));
     const user = await openWidget();
@@ -418,6 +481,95 @@ describe('stop and new conversation', () => {
   });
 });
 
+describe('closing and leaving', () => {
+  it('closing the panel does not abort a running reply', async () => {
+    let signal: AbortSignal | null | undefined;
+    mockFetch((s) => {
+      signal = s;
+      return sseResponse([token('Working')], { stayOpen: true, signal: s });
+    });
+    const user = await openWidget();
+    await typeAndSend(user, 'Hi');
+    await findInList('Working');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(signal?.aborted).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Open the Aurora Air assistant' }));
+    expect(inList().getByText('Working')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+  });
+
+  it('leaving the page aborts a running reply', async () => {
+    let signal: AbortSignal | null | undefined;
+    mockFetch((s) => {
+      signal = s;
+      return sseResponse([token('Working')], { stayOpen: true, signal: s });
+    });
+    const user = await openWidget();
+    await typeAndSend(user, 'Hi');
+    await findInList('Working');
+    window.dispatchEvent(new Event('pagehide'));
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('Stop aborts the request itself, not only the display', async () => {
+    let signal: AbortSignal | null | undefined;
+    mockFetch((s) => {
+      signal = s;
+      return sseResponse([token('Working')], { stayOpen: true, signal: s });
+    });
+    const user = await openWidget();
+    await typeAndSend(user, 'Hi');
+    await findInList('Working');
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(signal?.aborted).toBe(true);
+  });
+});
+
+describe('accessibility', () => {
+  it('the conversation list is not a live region, so tokens are not read one by one', async () => {
+    mockFetch(reply('Hello'));
+    const user = await openWidget();
+    await typeAndSend(user, 'Hi');
+    await findInList('Hello');
+    const list = screen.getByRole('list', { name: 'Conversation' });
+    expect(list.closest('[aria-live]')).toBeNull();
+    expect(list.tagName).toBe('OL');
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+  });
+
+  it('announces nothing but the words: a list and bold become plain text in the status', async () => {
+    mockFetch(sseResponse([token('**Saver**\n\n- one\n- two'), done()]));
+    const user = await openWidget();
+    await typeAndSend(user, 'Fare?');
+    await findInList('Saver');
+    const text = screen.getByRole('status').textContent ?? '';
+    expect(text).toContain('Saver');
+    expect(text).toContain('one');
+    expect(text).not.toContain('*');
+    expect(text).not.toContain('- ');
+  });
+
+  it('the textarea has a visible label and the bubble reflects the closed state', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const bubble = screen.getByRole('button', { name: 'Open the Aurora Air assistant' });
+    expect(bubble).toHaveAttribute('aria-expanded', 'false');
+    await user.click(bubble);
+    expect(screen.getByLabelText('Message')).toBe(textbox());
+  });
+});
+
+describe('sources', () => {
+  it('shows no chips for an empty sources array', async () => {
+    mockFetch(sseResponse([token('I do not know.'), sources([]), done()]));
+    const user = await openWidget();
+    await typeAndSend(user, 'Q');
+    await findInList('I do not know.');
+    expect(screen.queryByRole('list', { name: 'Sources' })).not.toBeInTheDocument();
+  });
+});
+
 describe('debug toggle', () => {
   it('shows the correlation id from the response header only when on', async () => {
     mockFetch(reply('Hello'));
@@ -427,6 +579,30 @@ describe('debug toggle', () => {
     expect(screen.queryByText('correlation id: corr-1')).not.toBeInTheDocument();
     await user.click(screen.getByRole('checkbox', { name: 'Show debug info' }));
     expect(inList().getByText('correlation id: corr-1')).toBeInTheDocument();
+  });
+});
+
+describe('debug toggle for errors', () => {
+  it('shows the correlation id of a problem that arrives before the stream', async () => {
+    mockFetch(
+      problemResponse(503, {
+        title: 'Service Unavailable',
+        status: 503,
+        detail: 'Unavailable.',
+        code: 'BOOKING_SERVICE_UNAVAILABLE',
+        correlationId: 'corr-503',
+      }),
+    );
+    const user = await openWidget();
+    await typeAndSend(user, 'Hi');
+    await findInList('Unavailable.');
+    await user.click(screen.getByRole('checkbox', { name: 'Show debug info' }));
+    expect(inList().getByText('correlation id: corr-503')).toBeInTheDocument();
+  });
+
+  it('is off by default', async () => {
+    await openWidget();
+    expect(screen.getByRole('checkbox', { name: 'Show debug info' })).not.toBeChecked();
   });
 });
 
