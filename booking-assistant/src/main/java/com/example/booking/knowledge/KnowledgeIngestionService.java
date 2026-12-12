@@ -88,8 +88,9 @@ public class KnowledgeIngestionService {
   }
 
   /**
-   * One file as chunks. Each chunk's text starts with {@code [Source: file - Title - Section]}: the
-   * advisor passes only the text to the model, so the citation has to be inside it.
+   * One file as chunks. Each chunk's text starts with {@code [Source: file - Title - Section]}, so
+   * the model sees where a chunk comes from and may mention it. The citation the caller relies on
+   * is the {@code sources} field of the response, which is built from the chunk metadata.
    */
   List<Document> chunks(Resource file) {
     String source = file.getFilename();

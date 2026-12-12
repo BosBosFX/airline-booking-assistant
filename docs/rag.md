@@ -10,8 +10,10 @@ Aurora Air is fictional, and so are the documents. The assistant answers policy 
 | Ingestion | `KnowledgeIngestionService`: `MarkdownDocumentReader` (one piece per heading), `TokenTextSplitter` (600 tokens), a `[Source: file - Title - Section]` header on each chunk, delete the file's old chunks, `vectorStore.add` |
 | Store | `PgVectorStore`, table `assistant.${table-name}` created by Flyway (V2), HNSW, cosine |
 | Retrieval | `QuestionAnswerAdvisor`, top 4 chunks with similarity at least 0.42, template `prompts/rag.st` |
-| Answer rules | `prompts/system.st`, "Policies" (answer only from the policy context, cite the file, say you do not know) |
+| Answer rules | `prompts/system.st`, "Policies" (answer only from the policy context, say you do not know; naming the file is allowed, not required) |
 | API | `POST /api/chat` returns `sources` (file, title, section); `POST /api/admin/ingest` re-ingests |
+
+**Citations.** The citation is the `sources` field of the response, built from the metadata of the chunks that were given to the model. It does not depend on the model writing "(Source: ...)" in its text, which the first evaluation showed it often does not do. The `[Source: ...]` header on each chunk stays, so the model may mention the document, but nothing requires it. The SSE stream sends text only, so `sources` exists only in `POST /api/chat`.
 
 ## Running it
 

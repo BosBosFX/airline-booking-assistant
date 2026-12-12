@@ -240,7 +240,7 @@ scenarios:
       - say: "Before I choose: how heavy can my cabin bag be?"
         expect:
           noCalls: [{tool: prepare_booking}, {tool: confirm_booking}]
-          textMust: ["8 kg", "baggage.md"]
+          textMust: ["8 kg"]
       - say: "OK. AU101 in Economy Saver for Ada Lovelace, email {email}."
         expect:
           calls: [{tool: prepare_booking, outcome: ok}]

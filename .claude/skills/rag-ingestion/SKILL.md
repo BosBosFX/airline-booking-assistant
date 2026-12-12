@@ -11,6 +11,6 @@ description: How knowledge docs are written, chunked, embedded into pgvector and
 - Idempotent: delete existing chunks for a `source` before re-adding (filter expression on metadata), so re-running ingest never duplicates.
 - Triggers: on startup when the table is empty, plus `POST /api/admin/ingest` (protected by an `X-Admin-Key` header).
 
-**Retrieval:** `QuestionAnswerAdvisor` (decided in architecture.md) with `app.rag.top-k` 4 and `app.rag.similarity-threshold` 0.42 (tuned with `make eval`, see docs/rag.md), our template in `prompts/rag.st`. The prompt tells the model to cite `source`, and to say it does not know when the context is empty. `sources` in the API response come from `QuestionAnswerAdvisor.RETRIEVED_DOCUMENTS`.
+**Retrieval:** `QuestionAnswerAdvisor` (decided in architecture.md) with `app.rag.top-k` 4 and `app.rag.similarity-threshold` 0.42 (tuned with `make eval`, see docs/rag.md), our template in `prompts/rag.st`. The prompt tells the model to say it does not know when the context is empty; it does not require an in-text citation, because the citation is the `sources` field. `sources` in the API response come from `QuestionAnswerAdvisor.RETRIEVED_DOCUMENTS`.
 
 **Provider switch:** embedding dimensions differ (for example OpenAI text-embedding-3-small is 1536 and many Ollama embedding models are 768/1024). Dimension and table name come from config (`spring.ai.vectorstore.pgvector.dimensions`, `table-name`). Each profile uses its own table, so switching never mixes vectors. After switching: `make ingest`. See docs/rag.md.

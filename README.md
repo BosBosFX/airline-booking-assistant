@@ -128,7 +128,7 @@ Response shape:
 {"conversationId":"<your uuid>","reply":"...","sources":[]}
 ```
 
-`sources` lists the policy documents that were given to the model (empty for flight questions). Optional header `-H 'X-Correlation-Id: my-test-1'` sets the id that appears in the logs of both apps. The response always carries `X-Correlation-Id` (use `curl -i` to see it).
+`sources` lists the policy documents that were given to the model (empty for flight questions). It is the citation: the reply text may or may not name the document. Optional header `-H 'X-Correlation-Id: my-test-1'` sets the id that appears in the logs of both apps. The response always carries `X-Correlation-Id` (use `curl -i` to see it).
 
 ### Policy question with sources
 
@@ -175,7 +175,7 @@ curl -N -G http://localhost:8080/api/chat/stream \
   --data-urlencode "message=How many cabin bags can I bring?"
 ```
 
-You get many `token` events (pieces of text), then one `done` event with the `conversationId`. If something fails after the stream has started, you get one `error` event with a problem document. The citations are in the text. The structured `sources` list is only in `POST /api/chat`.
+You get many `token` events (pieces of text), then one `done` event with the `conversationId`. If something fails after the stream has started, you get one `error` event with a problem document. The stream carries text only: the citations (the structured `sources` list) are only in `POST /api/chat`.
 
 The message is in the URL. That is a known trade-off: proxies and the hosting platform may log it. See [docs/architecture.md](docs/architecture.md) section 4.
 

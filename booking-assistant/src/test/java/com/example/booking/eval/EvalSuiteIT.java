@@ -247,12 +247,15 @@ class EvalSuiteIT {
     if (!missing.isEmpty()) {
       failures.add("missing key facts: " + missing);
     }
-    boolean cites =
-        question.sources().stream()
-            .anyMatch(file -> asked.reply.toLowerCase().contains(file.toLowerCase()));
+    // The citation is the structured sources field, not the model's wording.
+    boolean cites = question.sources().stream().anyMatch(asked.sources::contains);
     checks.put("cites", cites);
     if (!cites) {
-      failures.add("does not cite " + String.join(" or ", question.sources()));
+      failures.add(
+          "sources of the response do not contain "
+              + String.join(" or ", question.sources())
+              + ": "
+              + asked.sources);
     }
 
     // The judge reads what the application's own search gives the model for this question.

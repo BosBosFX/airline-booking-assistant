@@ -280,7 +280,7 @@ final class EvalResults {
 
     md.append("\n## 2. Answers (full POST /api/chat, fresh conversation each)\n\n");
     md.append(
-        "| Question | Kind | Facts | Cites file | Don't know | Faithful | Correct | No invention | Result | ms |\n");
+        "| Question | Kind | Facts | File in sources | Don't know | Faithful | Correct | No invention | Result | ms |\n");
     md.append("|---|---|---|---|---|---|---|---|---|---|\n");
     for (AnswerRow a : sortedById(answers)) {
       md.append(

@@ -76,7 +76,7 @@ ask "How many cabin bags can I bring, and is a checked bag included in Economy S
 Point out:
 
 - One cabin bag up to 8 kg plus a personal item. Economy Saver has no checked bag.
-- The reply names the file (`baggage.md`), and `sources` lists file, title and section.
+- `sources` lists file, title and section of the documents the answer came from. That field is the citation; the reply text may or may not name the file.
 - Policy answers come only from the retrieved text. Flight data never comes from here.
 
 Optional, 10 seconds, the "I don't know" path:
