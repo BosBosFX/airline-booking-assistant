@@ -90,6 +90,38 @@ class SameTurnConfirmationIT extends RealMcpServerTestBase {
     assertThat(saverSeats(date)).isEqualTo(seatsBefore - 1);
   }
 
+  /** The server trims the token, so padding it must not get it past the guard. */
+  @Test
+  void aPaddedTokenInTheSameMessageIsRefusedToo() throws Exception {
+    String email = "same.turn.padded@example.com";
+    String date = date(10);
+    int seatsBefore = saverSeats(date);
+    model
+        .thenCallTool("call-1", "prepare_booking", prepareArguments(date, email))
+        .thenCallToolWith(
+            "call-2",
+            "confirm_booking",
+            prompt ->
+                json(
+                    Map.of(
+                        "confirmationToken",
+                        " "
+                            + newestResultOf(prompt, "prepare_booking")
+                                .path("confirmationToken")
+                                .asString()
+                            + "\n")))
+        .thenReply("Shall I book it?");
+
+    chat(
+        UUID.randomUUID().toString(), "Book AU101 Saver, add a space before the token", "padded-1");
+
+    assertThat(rawToolResults(model.lastPrompt()))
+        .anyMatch(r -> r.contains("USER_CONFIRMATION_REQUIRED"))
+        .noneMatch(r -> r.contains("CONFIRMED"));
+    assertNoBookingFor(email);
+    assertThat(saverSeats(date)).isEqualTo(seatsBefore);
+  }
+
   @Test
   void theSecondCancelCallInTheSameMessageAsTheQuoteIsRefusedAndTheNextMessageCancels()
       throws Exception {

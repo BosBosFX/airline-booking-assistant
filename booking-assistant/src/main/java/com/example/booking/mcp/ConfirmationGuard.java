@@ -73,8 +73,10 @@ final class ConfirmationGuard {
 
   private static String readField(String json, String field) {
     try {
-      String value = JSON.readTree(json).path(field).asString("");
-      return value.isBlank() ? null : value;
+      // trim(), exactly like the server's Inputs.token: it ignores spaces and newlines around the
+      // token, so " T1" books the same offer as "T1" and must count as the same token here.
+      String value = JSON.readTree(json).path(field).asString("").trim();
+      return value.isEmpty() ? null : value;
     } catch (RuntimeException notJson) {
       return null;
     }

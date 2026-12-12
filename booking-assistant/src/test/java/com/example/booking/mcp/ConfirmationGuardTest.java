@@ -33,6 +33,30 @@ class ConfirmationGuardTest {
         .doesNotContain("tok-1");
   }
 
+  /** The server trims the token, so a padded token books the same offer and must be refused too. */
+  @Test
+  void aTokenWithSpacesOrNewlinesAroundItIsTheSameToken() {
+    var guard = new ConfirmationGuard();
+    guard.remember(PREPARED);
+
+    for (String padded :
+        new String[] {" tok-1", "tok-1 ", "tok-1\\n", "\\ttok-1\\r\\n", "  tok-1  "}) {
+      assertThat(guard.refusal("confirm_booking", "{\"confirmationToken\":\"" + padded + "\"}"))
+          .as("padded: [" + padded + "]")
+          .isPresent();
+      assertThat(guard.refusal("cancel_booking", "{\"confirmationToken\":\"" + padded + "\"}"))
+          .isPresent();
+    }
+  }
+
+  @Test
+  void aPaddedTokenInAResultIsRememberedWithoutThePadding() {
+    var guard = new ConfirmationGuard();
+    guard.remember(result("{\"confirmationToken\":\" tok-2\\n\"}"));
+
+    assertThat(guard.refusal("confirm_booking", "{\"confirmationToken\":\"tok-2\"}")).isPresent();
+  }
+
   @Test
   void theSameGoesForTheSecondCallOfCancel() {
     var guard = new ConfirmationGuard();
