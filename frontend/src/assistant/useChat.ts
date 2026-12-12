@@ -19,6 +19,9 @@ export interface ChatMessage {
 
 // The only owner of chat state. Messages live in React state only.
 export function useChat() {
+  // The initialiser stores a new id in localStorage. Under StrictMode React calls it twice
+  // (the second call reads that stored id as "restored") but keeps the first result, so
+  // `restored` stays false for a new visitor (tested in AssistantWidget.test.tsx).
   const [conversation, setConversation] = useState(loadConversation);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [status, setStatus] = useState<ChatStatus>('idle');
@@ -40,8 +43,8 @@ export function useChat() {
 
       const controller = new AbortController();
       controllerRef.current = controller;
-      const assistantId = `m${nextId.current++}`;
       const userId = `m${nextId.current++}`;
+      const assistantId = `m${nextId.current++}`;
       setStatus('streaming');
       setMessages((prev) => [
         ...prev,

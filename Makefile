@@ -25,7 +25,8 @@ help: ## List the commands
 check-env:
 	@test -f .env || { echo "No .env file. Run: cp .env.example .env  (then fill in the values)"; exit 1; }
 
-# Fails before the slow steps and says how to fix it. The version comes from frontend/.nvmrc (26.15.0).
+# Fails before the slow steps and says how to fix it. Keep in step with frontend/.nvmrc (26.15.0);
+# npm ci (engine-strict) then enforces the exact minimum from package.json engines.
 check-node:
 	@v=$$(node --version 2>/dev/null); \
 	case "$$v" in v26.*) ;; \
@@ -44,8 +45,8 @@ test: check-node ## Backend (./mvnw verify, no eval) then the frontend checks
 	./mvnw verify
 	$(MAKE) test-frontend
 
-test-frontend: check-node ## Frontend only: npm ci, lint, typecheck, tests
-	cd frontend && npm ci && npm run lint && npm run typecheck && npm test
+test-frontend: check-node ## Frontend only: npm ci, lint, typecheck, tests, build
+	cd frontend && npm ci && npm run lint && npm run typecheck && npm test && npm run build
 
 eval: check-env ## Evaluate RAG answers and conversations with the real OpenAI model (costs money; see docs/evaluation.md)
 	set -a; . ./.env; set +a; ./mvnw -pl booking-assistant -am verify -Peval

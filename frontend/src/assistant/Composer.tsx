@@ -11,7 +11,7 @@ interface Props {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
 }
 
-export const MAX_MESSAGE_LENGTH = 2000;
+const MAX_MESSAGE_LENGTH = 2000;
 
 export function Composer({ value, onChange, onSend, onStop, streaming, textareaRef }: Props) {
   const id = useId();
