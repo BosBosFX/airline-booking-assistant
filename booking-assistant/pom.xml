@@ -94,6 +94,21 @@
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
       </plugin>
+      <!--
+        The *IT classes start the real booking-mcp-server from its jar, and that jar exists only
+        after the package phase, so they run in failsafe (integration-test), not in surefire.
+        The server module is listed first in the parent pom, so a normal reactor build packages it
+        before this module's integration tests. Building this module alone needs the jar first:
+        ./mvnw -pl booking-mcp-server package -DskipTests
+      -->
+      <plugin>
+        <artifactId>maven-failsafe-plugin</artifactId>
+        <configuration>
+          <systemPropertyVariables>
+            <booking.mcp.server.jar>${project.basedir}/../booking-mcp-server/target/booking-mcp-server-${project.version}.jar</booking.mcp.server.jar>
+          </systemPropertyVariables>
+        </configuration>
+      </plugin>
     </plugins>
   </build>
 </project>
