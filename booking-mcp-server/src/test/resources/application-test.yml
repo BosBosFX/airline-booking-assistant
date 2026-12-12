@@ -1,0 +1,9 @@
+# For @SpringBootTest with @ActiveProfiles("test"). The datasource comes from the Testcontainers
+# @ServiceConnection, so only the API key and Flyway's clean switch are set here.
+spring:
+  flyway:
+    # Tests drop and re-create the schema before each test (see PostgresIntegrationTest).
+    clean-disabled: false
+app:
+  security:
+    api-key: test-key

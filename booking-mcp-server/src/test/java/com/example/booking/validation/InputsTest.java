@@ -1,0 +1,46 @@
+package com.example.booking.validation;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.example.booking.error.BookingException;
+import com.example.booking.error.ErrorCode;
+import org.junit.jupiter.api.Test;
+
+class InputsTest {
+
+  @Test
+  void emailIsTrimmedAndLowerCased() {
+    assertThat(Inputs.email("  Jane.Doe@Example.COM ")).isEqualTo("jane.doe@example.com");
+  }
+
+  @Test
+  void emailWithoutAtSignOrOver254CharactersIsRejected() {
+    assertThatThrownBy(() -> Inputs.email("jane.example.com")).isInstanceOf(BookingException.class);
+    assertThatThrownBy(() -> Inputs.email("a".repeat(250) + "@b.co"))
+        .isInstanceOf(BookingException.class);
+  }
+
+  @Test
+  void referenceIsUpperCasedAndMustBeSixAlphanumericCharacters() {
+    assertThat(Inputs.reference("k7q2zp")).isEqualTo("K7Q2ZP");
+    assertThatThrownBy(() -> Inputs.reference("K7Q2Z")).isInstanceOf(BookingException.class);
+    assertThatThrownBy(() -> Inputs.reference("K7Q2Z!")).isInstanceOf(BookingException.class);
+  }
+
+  @Test
+  void flightNumberIsUpperCased() {
+    assertThat(Inputs.flightNumber("au101")).isEqualTo("AU101");
+  }
+
+  @Test
+  void impossibleDateIsRejectedWithTheFieldName() {
+    assertThatThrownBy(() -> Inputs.date("date", "2026-02-30"))
+        .isInstanceOfSatisfying(
+            BookingException.class,
+            e -> {
+              assertThat(e.code()).isEqualTo(ErrorCode.VALIDATION_ERROR);
+              assertThat(e.getMessage()).startsWith("date");
+            });
+  }
+}
