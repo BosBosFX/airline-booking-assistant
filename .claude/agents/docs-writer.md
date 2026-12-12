@@ -1,6 +1,6 @@
 ---
 name: docs-writer
-description: Writes README and docs (mcp-tools, rag, deploy-railway, ollama, demo-script, interview-notes) from the actual code and contracts.
+description: Writes README and docs (mcp-tools, rag, evaluation, eval-results, demo-script, interview-notes; deploy-railway and ollama when Phases 4 and 5 start) from the actual code and contracts.
 tools: Read, Grep, Glob, Write, Edit
 model: sonnet
 ---

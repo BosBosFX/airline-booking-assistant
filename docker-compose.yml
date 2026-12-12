@@ -4,6 +4,9 @@
 # Inside compose the URLs use service names, so the localhost values in .env are not used here.
 # The Dockerfiles define the HEALTHCHECKs (/actuator/health on the server, /api/health on the
 # assistant); depends_on waits for them.
+# Which Docker engine runs the stack is the docker CLI's choice (DOCKER_CONTEXT, for example
+# `env -u DOCKER_HOST DOCKER_CONTEXT=desktop-linux make up`). The tests and `make eval` use Testcontainers on the
+# engine in DOCKER_HOST; they never touch this stack. See the README.
 
 services:
   postgres:
@@ -63,7 +66,8 @@ services:
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
     ports:
       # Loopback only: the chat has no login and no rate limit yet and spends the OpenAI key, so
-      # other machines on the network must not reach it. Public exposure is Railway's job (Phase 4).
+      # other machines on the network must not reach it. Public exposure is Railway's job (Phase 4,
+      # postponed; a per-IP rate limit comes first).
       - "127.0.0.1:8080:8080"
     depends_on:
       postgres:
@@ -71,7 +75,7 @@ services:
       booking-mcp-server:
         condition: service_healthy
 
-  # Phase 5 (not part of this phase): an optional "ollama" profile with a local model server,
+  # Phase 5 (not built yet): an optional "ollama" profile with a local model server,
   # started with `docker compose --profile ollama up`.
 
 volumes:

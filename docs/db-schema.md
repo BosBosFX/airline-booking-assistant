@@ -20,8 +20,8 @@ CREATE SCHEMA assistant AUTHORIZATION assistant_app;
 ```
 
 - `search_path` is set per app through `spring.datasource.hikari.connection-init-sql`: `SET search_path TO booking` for the server, and `SET search_path TO assistant, public` for the assistant (`public` holds the `vector` type and operators). Table names in the code are unqualified (server entities have no `schema` attribute, and native queries use bare names).
-- Tests (Testcontainers) connect as the container's superuser, and Flyway creates the schema (`spring.flyway.schemas`). The server's tests need no init script. The assistant's tests (Phase 2) must create the `vector` extension, for example in a test init script.
-- Timestamps are `timestamptz` (instants). Local times are computed with `airport.time_zone`.
+- Tests (Testcontainers) connect as the container's superuser, and Flyway creates the schema (`spring.flyway.schemas`). The server's tests need no init script. The assistant's tests need the `vector` extension; the real-server `*IT` tests set the database up with `infra/postgres/init/01-init.sql` (extension, two schemas, two users).
+- Timestamps are `timestamptz` (instants). Local times are computed with `airport.time_zone`. Postgres keeps microseconds, so the server's `Clock` ticks at 1 microsecond (`ClockConfig`): the instant a confirm or cancel returns equals the one it stored, and a repeat call gives identical timestamps.
 
 ## 1. Schema `booking` (V1__booking_schema.sql)
 

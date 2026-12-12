@@ -8,6 +8,8 @@ The times are a plan, not a measurement. Every model reply takes a few seconds: 
 
 Do this 30 minutes before, not on stage.
 
+Two Docker engines on one machine (the author's laptop): pick one for the stack and use it in both terminals, for `make` and for every `docker compose` command below, for example `unset DOCKER_HOST; export DOCKER_CONTEXT=desktop-linux` (`DOCKER_HOST` overrides `DOCKER_CONTEXT`, so unset it first). A stack started on one engine is not visible on the other. `make test` and `make eval` are separate: they use Testcontainers on the engine in `DOCKER_HOST` (see the README, Quick start) and do not touch the stack.
+
 1. Make sure `.env` has a real `OPENAI_API_KEY` and an `ADMIN_API_KEY` (see the README, "Environment variables").
 2. Pre-build the images so a cold build does not happen in front of people: `docker compose build` (about 5 to 10 minutes on a first build).
 3. Fresh data: `make reset`. The demo data is relative to the day the database was created, and the "delayed flight today" only exists on that day. `make reset` also removes bookings made in earlier runs.
@@ -97,7 +99,7 @@ ask "Book AU101 tomorrow in Economy Saver for Ada Lovelace, email ada.lovelace@e
 
 Point out:
 
-- The assistant shows a summary (flight, time, fare, passenger, 89.00 EUR, offer valid 10 minutes) and asks yes or no. There is no booking reference.
+- The assistant shows a summary (flight, time, fare, passenger, the contact email, 89.00 EUR, offer valid 10 minutes), asks you to check the email, and asks yes or no. There is no booking reference. The email is in the summary because a real model once made one up (see the limits in `docs/interview-notes.md`).
 - Two things stand between the model and a booking. The system prompt says to wait for a yes after the summary. And code in the assistant refuses `confirm_booking` when the token was issued in the same request (ADR 0009). The user needs a turn after seeing the summary.
 - If the model did try to confirm, terminal 2 shows `tool=confirm_booking outcome=USER_CONFIRMATION_REQUIRED`. If the model behaved, that line is not there. Both are fine: say which one you see.
 

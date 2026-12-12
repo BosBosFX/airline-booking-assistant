@@ -43,8 +43,8 @@ When unsure, read https://docs.spring.io/spring-ai/reference/ for the version in
 ## Commands
 ```
 export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64   # system default java is 17
-export DOCKER_HOST=unix:///var/run/docker.sock        # the active Docker Desktop context is often stopped; the system engine works
-./mvnw verify                          # format check + build + all tests (needs Docker for Testcontainers)
+export DOCKER_HOST=unix:///var/run/docker.sock        # for tests and eval (Testcontainers). The active Docker Desktop context is often stopped; the system engine works. The compose stack may run on Docker Desktop instead: env -u DOCKER_HOST DOCKER_CONTEXT=desktop-linux make up (DOCKER_HOST overrides DOCKER_CONTEXT; see README)
+./mvnw verify                          # format check + build + all tests except the opt-in eval (needs Docker for Testcontainers)
 ./mvnw spotless:apply                  # format
 ./mvnw -pl booking-mcp-server spring-boot:run
 make up | down | test | logs | ingest | reset

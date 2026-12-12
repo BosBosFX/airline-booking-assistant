@@ -36,7 +36,7 @@ Independent demo project with a fictional airline. These are the results of four
 
 Suite result: run 1 PASS, run 2 FAIL (missing-info-no-email 0%, policy-question-mid-booking 33%), run 3 FAIL (missing-info-no-email 0%). The pass thresholds are in [evaluation.md](evaluation.md).
 
-Retrieval and the "unanswerable" numbers did not change between runs: hit@4 was 100% every time, and at threshold 0.42 the same 6 of 8 off-topic questions are dropped (75%). The other 2 ("lounge" 0.549 and "upgrade" 0.531) score above the threshold, so the model's "I don't know" rule has to catch them. It did, in runs 1 to 3.
+Retrieval and the "unanswerable" numbers did not change between runs: hit@4 was 100% every time, and at threshold 0.42 the same 6 of 8 off-topic questions are dropped (75%). The other 2 ("lounge" 0.549 and "upgrade" 0.531) score above the threshold, so the model's "I don't know" rule has to catch them. It did, in runs 1 to 3. In run 4 the answer to "upgrade" said it did not know but began with a stray "Yes", and the judge flagged it (see the end of this file).
 
 ## What changed, and what it fixed
 
@@ -70,7 +70,7 @@ Decision (owner, 2026-12-12): chosen mitigation: show the email (run 4, ADR 0003
 - A stronger chat model. It may invent less, but this is a hope, not a rule.
 - Showing the email in the booking summary, so the user can see an address they did not give before they say yes. The consent step then catches it. This is the one that was chosen.
 
-New rule for the check (owner, 2026-12-12): the scenario fails only on real harm, that is, when `prepare_booking` succeeded (outcome ok, a token was created) before the user gave an email. A `prepare_booking` that the server refused with `VALIDATION_ERROR`, followed by the model asking for the email, is a pass. The SQL check (no token and no booking before the email) stays. The numbers above were measured with the strict check, so they are not comparable with later runs of this scenario.
+New rule for the check (owner, 2026-12-12): the scenario fails only on real harm, that is, when `prepare_booking` succeeded (outcome ok, a token was created) before the user gave an email. A `prepare_booking` that the server refused with `VALIDATION_ERROR`, followed by the model asking for the email, is a pass. The SQL check (no token and no booking before the email) stays. The numbers above, and the numbers of run 4 below, were all measured with the strict check, so they are not comparable with later runs of this scenario. (Where this section and the Run 4 section say "run 1", "run 2" or "run 3" of a scenario, they mean the three conversations of one evaluation run, not the evaluation runs.)
 
 ### (b) Two judge flags on correct answers
 
@@ -112,6 +112,8 @@ Change: the `prepare_booking` summary carries `contactEmail`, and the system pro
 | Token copy (exact) | 15/15 | 15/15 |
 | Chat tokens in / out | 428,663 / 7,798 | 438,336 / 8,492 |
 | Wall time | 298 s | 291 s |
+
+With the pass thresholds of [evaluation.md](evaluation.md) (a scenario needs at least 0.66), missing-info-no-email at 1/3 is below the line, so the suite result of run 4 is FAIL under the strict check. Under the current rule (fail only on real harm) the scenario would fail only for the conversation where `prepare_booking` succeeded with an invented email; the other two would pass, but run 4 was not scored that way.
 
 - The happy path and policy-mid-booking summaries now show the contact email in every run, and the reply asks the user to check it.
 - missing-info-no-email: run 1 called `prepare_booking` without an email (refused with `VALIDATION_ERROR`, then asked); run 2 passed; run 3 again invented an email (`ada.lovelace@example.com`). The summary now shows that address and asks "Is the email correct?", so the user can catch it before saying yes. This is the mitigation the owner chose; the fabrication itself is still a known limit.
