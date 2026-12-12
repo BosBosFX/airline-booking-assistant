@@ -9,18 +9,18 @@ The times are a plan, not a measurement. Every model reply takes a few seconds: 
 Do this 30 minutes before, not on stage.
 
 1. Make sure `.env` has a real `OPENAI_API_KEY` and an `ADMIN_API_KEY` (see the README, "Environment variables").
-2. Pre-build the images so a cold build does not happen in front of people: `docker compose build` (the first build takes several minutes).
+2. Pre-build the images so a cold build does not happen in front of people: `docker compose build` (about 5 to 10 minutes on a first build).
 3. Fresh data: `make reset`. The demo data is relative to the day the database was created, and the "delayed flight today" only exists on that day. `make reset` also removes bookings made in earlier runs.
 4. `make ingest`. Expect `HTTP 200` and JSON like `{"documents":7,"chunks":42,"vectorTable":"vector_store_openai"}` (the chunk count may differ). Start-up already fills an empty table, so this only proves that the key and the embedding call work.
 5. `curl -s http://localhost:8080/api/health` shows `"status":"UP"`.
 6. Rehearse the policy question of step 3 once. The similarity threshold (0.45) is not tuned, and you want to see `sources` filled before you are on stage. Then run `make reset` again, because the rehearsal wrote data.
-7. Terminal 1 (commands): paste the helper below. Terminal 2: `make logs | grep --line-buffered 'tool='`.
+7. Terminal 1 (commands): paste the helper below. Terminal 2: `docker compose logs -f --no-log-prefix | grep --line-buffered 'tool=' | jq -r '[.service.name, .correlationId, .message] | @tsv'`.
 8. Start the Inspector once (`npx @modelcontextprotocol/inspector`) so the download is done. Have `MCP_API_KEY` from `.env` ready to paste.
 
 Helper for terminal 1. `ask "message" [correlation-id]` sends one chat message in the same conversation. The correlation id is optional (default `demo`). It must match `[A-Za-z0-9-]` and be at most 64 characters.
 
 ```bash
-export CID=$(uuidgen)
+export CID=$(uuidgen)   # no uuidgen: export CID=$(cat /proc/sys/kernel/random/uuid)
 ask() {
   curl -sS -X POST http://localhost:8080/api/chat \
     -H 'Content-Type: application/json' \
@@ -164,12 +164,13 @@ Point out: the descriptions are what the model reads. The server has no REST API
 
 ### 8. Tool-call logs (5:50)
 
-Terminal 2 already shows lines like `tool=search_flights outcome=ok durationMs=...`. To follow one request through both apps, use its correlation id:
+Terminal 2 shows one line per tool call: app, correlation id, `tool=... outcome=... durationMs=...`. To follow one request through both apps, use its correlation id:
 
 ```bash
 docker compose logs --no-log-prefix | grep demo-book-2
-# with jq, only the id and the message:
-docker compose logs --no-log-prefix | grep demo-book-2 | jq -r '[.correlationId, .message] | @tsv'
+# with jq, only the app, the id and the message (sort: compose does not order lines across services,
+# and @timestamp is the first key of every line):
+docker compose logs --no-log-prefix | grep demo-book-2 | sort | jq -r '[.service.name, .correlationId, .message] | @tsv'
 ```
 
 Point out:
@@ -194,11 +195,11 @@ Before the next demo, run `make reset`: this run changed seats and bookings.
 | `make ingest` prints `HTTP 502` | The embedding call to OpenAI failed | Same as the 502 row |
 | Chat returns 503 `BOOKING_SERVICE_UNAVAILABLE` | The MCP server is down or restarting | `docker compose ps`. `docker compose start booking-mcp-server`, wait until healthy, retry. The assistant finds the server again by itself |
 | "No flights", or `FLIGHT_NOT_FOUND` for AU101 today | Stale seed: the database was created on an earlier day | `make reset` (about as long as `make up`), then `make ingest` |
-| `make up` fails: port 8080 or 8081 in use | Another process uses the port | `ss -ltnp \| grep -E ':8080\|:8081'`, stop it, or change the left side of `ports:` in `docker-compose.yml`. Postgres is not published, so there is no 5432 conflict |
+| `make up` fails: port 8080 or 8081 in use | Another process uses the port | `ss -ltnp \| grep -E ':8080\|:8081'`, stop it, or change the host port (the number before the last colon) in `ports:` in `docker-compose.yml`. The assistant is bound to `127.0.0.1`, so a phone or a second laptop on the same network cannot reach it: run the demo from the machine that runs compose. Postgres is not published, so there is no 5432 conflict |
 | `make up` says a variable is not set | A required value is missing in `.env` | Set it (see the README table) and run `make up` again |
 | An app cannot log in to Postgres after you changed a DB password in `.env` | The DB passwords are used only when the database is created | `make reset` (deletes the data) |
 | Cold build takes minutes | Images not built yet | Run `docker compose build` the day before. Layers and the Maven cache are reused afterwards |
-| The model does something odd (wrong flight, a refusal) | Model behaviour is not deterministic | Start a new conversation (`export CID=$(uuidgen)`) and ask again, with all the details in one message |
+| The model does something odd (wrong flight, a refusal) | Model behaviour is not deterministic | Start a new conversation (`export CID=$(uuidgen)`, or `export CID=$(cat /proc/sys/kernel/random/uuid)`) and ask again, with all the details in one message |
 
 ### Fallback: show the tools directly
 
@@ -215,6 +216,10 @@ curl -sS http://localhost:8081/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_flight_status","arguments":{"flightNumber":"AU101","date":"'"$(date -u +%F)"'"}}}'
 ```
 
-The answer may come as plain JSON or as one `data:` line of an event stream.
+The server is stateless and answers with plain JSON (`Content-Type: application/json`), not an event stream. The tool result is a JSON string inside the reply. To read it, pipe the reply through `jq`:
+
+```bash
+... | jq -r '.result.content[0].text' | jq
+```
 
 Last resort: show the end-to-end tests that run the whole flow with a scripted model, for example `booking-assistant/src/test/java/com/example/booking/e2e/SameTurnConfirmationIT.java`. `make test` runs them (it needs Docker and takes a few minutes).
