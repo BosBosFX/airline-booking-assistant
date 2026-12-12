@@ -1,8 +1,8 @@
 package com.example.booking.chat;
 
+import static com.example.booking.support.StreamRequests.chatStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -59,14 +59,7 @@ class SameTurnConfirmationIntegrationTest extends McpBackedIntegrationTest {
 
   private void stream(String id, String message) throws Exception {
     MvcResult started =
-        mockMvc
-            .perform(
-                get("/api/chat/stream")
-                    .queryParam("conversationId", id)
-                    .queryParam("message", message)
-                    .accept(MediaType.TEXT_EVENT_STREAM))
-            .andExpect(request().asyncStarted())
-            .andReturn();
+        mockMvc.perform(chatStream(id, message)).andExpect(request().asyncStarted()).andReturn();
     started.getAsyncResult(10_000);
     mockMvc.perform(asyncDispatch(started)).andExpect(status().isOk());
   }

@@ -1,8 +1,8 @@
 package com.example.booking.e2e;
 
+import static com.example.booking.support.StreamRequests.chatStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -14,7 +14,6 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.prompt.Prompt;
-import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
 
@@ -211,11 +210,7 @@ class SameTurnConfirmationIT extends RealMcpServerTestBase {
   private String stream(String conversationId, String message) throws Exception {
     MvcResult started =
         mockMvc
-            .perform(
-                get("/api/chat/stream")
-                    .queryParam("conversationId", conversationId)
-                    .queryParam("message", message)
-                    .accept(MediaType.TEXT_EVENT_STREAM))
+            .perform(chatStream(conversationId, message))
             .andExpect(request().asyncStarted())
             .andReturn();
     started.getAsyncResult(20_000);

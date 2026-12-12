@@ -7,7 +7,7 @@ import jakarta.validation.constraints.Size;
 import java.util.Locale;
 
 /**
- * One user message. The same record is the JSON body of POST and the query string of the stream.
+ * One user message. The same record is the JSON body of POST /api/chat and POST /api/chat/stream.
  *
  * @param conversationId a UUID made by the client. It is the only key to the stored conversation,
  *     so it must be unguessable: that is why a UUID is required and not any string.

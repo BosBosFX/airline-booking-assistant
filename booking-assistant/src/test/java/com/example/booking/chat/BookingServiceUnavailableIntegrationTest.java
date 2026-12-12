@@ -1,5 +1,6 @@
 package com.example.booking.chat;
 
+import static com.example.booking.support.StreamRequests.chatStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -73,11 +74,7 @@ class BookingServiceUnavailableIntegrationTest extends PostgresIntegrationTest {
   void theStreamIs503BeforeItStartsWhenTheServerCannotBeReached() throws Exception {
     // The tools are listed before the first event, so this is still a normal HTTP error.
     mockMvc
-        .perform(
-            get("/api/chat/stream")
-                .queryParam("conversationId", UUID.randomUUID().toString())
-                .queryParam("message", "hi")
-                .accept(MediaType.TEXT_EVENT_STREAM))
+        .perform(chatStream(UUID.randomUUID().toString(), "hi"))
         .andExpect(status().isServiceUnavailable())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.code").value("BOOKING_SERVICE_UNAVAILABLE"));
