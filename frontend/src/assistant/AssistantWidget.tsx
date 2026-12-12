@@ -116,13 +116,15 @@ export function AssistantWidget({ open, onOpenChange }: Props) {
           <button type="button" className={styles.headerButton} onClick={close}>
             Close
           </button>
-          <label className={styles.debugToggle}>
-            <input type="checkbox" checked={debug} onChange={(e) => setDebug(e.target.checked)} />
-            Show debug info
-          </label>
-          <button type="button" className={styles.headerButton} onClick={chat.newConversation}>
-            New conversation
-          </button>
+          <div className={styles.headerTools}>
+            <label className={styles.debugToggle}>
+              <input type="checkbox" checked={debug} onChange={(e) => setDebug(e.target.checked)} />
+              Show debug info
+            </label>
+            <button type="button" className={styles.headerButton} onClick={chat.newConversation}>
+              New conversation
+            </button>
+          </div>
         </header>
 
         <div ref={scrollRef} className={styles.body}>
