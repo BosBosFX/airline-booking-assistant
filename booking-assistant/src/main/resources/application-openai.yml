@@ -11,3 +11,8 @@ spring:
         model: ${OPENAI_CHAT_MODEL:gpt-5-mini}
       embedding:
         model: text-embedding-3-small
+    vectorstore:
+      pgvector:
+        # text-embedding-3-small has 1536 dimensions; the table is created by Flyway.
+        table-name: vector_store_openai
+        dimensions: 1536
