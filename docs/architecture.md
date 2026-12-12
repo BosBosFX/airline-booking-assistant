@@ -13,7 +13,7 @@ An independent demo of a chat assistant for a fictional airline, **Aurora Air (A
 | Postgres 18 + pgvector | One database `airline` with schema `booking` (server) and schema `assistant` (assistant). One DB user per app. No shared tables. | Private |
 | LLM provider | OpenAI (profile `openai`, default). Ollama later (profile `ollama`). | External |
 
-**Design rules.** Business rules live only in `BookingService` / `FlightService` on the server. `@McpTool` methods are thin adapters (the server has no REST controllers). State-changing actions (book, cancel) always take two calls with a single-use token in between, and the user's explicit "yes" comes between those calls.
+**Design rules.** Business rules live only in `BookingService` / `FlightService` on the server. `@McpTool` methods are thin adapters (the server has no REST controllers). JPA entities never leave the services; tools get records. State-changing actions (book, cancel) always take two calls with a single-use token in between, and the user's explicit "yes" comes between those calls.
 
 ## 2. Component diagram
 
@@ -35,8 +35,9 @@ flowchart LR
     f[ApiKeyFilter + CorrelationIdFilter] --> mcp[/mcp endpoint<br/>STATELESS/]
     mcp --> ft[FlightTools] --> fs[FlightService]
     mcp --> bt[BookingTools] --> bs[BookingService]
-    fs --> repo[(JdbcClient repositories)]
-    bs --> repo
+    bs -->|public API only| fs
+    fs --> frepo[(flight repositories<br/>Spring Data JPA)]
+    bs --> brepo[(booking repositories<br/>Spring Data JPA)]
   end
 
   subgraph DB[Postgres 18 + pgvector]
@@ -48,7 +49,8 @@ flowchart LR
   sess --> sa
   qa --> sa
   ing --> sa
-  repo --> sb
+  frepo --> sb
+  brepo --> sb
   cc -->|chat + embeddings| llm[(OpenAI / Ollama)]
   ing -->|embeddings| llm
 ```
@@ -88,7 +90,7 @@ sequenceDiagram
   A->>L: history (includes token from tool result) + "yes"
   L-->>A: tool call confirm_booking(token)
   A->>M: tools/call confirm_booking
-  M->>D: BEGIN, then mark token used (conditional), then decrement seats (conditional), then insert booking + passengers, then COMMIT
+  M->>D: BEGIN, lock the token row, decrement seats (conditional UPDATE), insert booking + passengers, mark token used, COMMIT
   M-->>A: booking reference K7Q2ZP, status CONFIRMED
   L-->>A: "Booked. Your reference is K7Q2ZP."
   A-->>U: reply
@@ -138,7 +140,7 @@ sequenceDiagram
   U->>A: "yes"
   L-->>A: cancel_booking(reference, email, confirmationToken)
   A->>M: tools/call cancel_booking
-  M->>D: BEGIN, then mark token used, then set booking CANCELLED (only if CONFIRMED), then release seats, then COMMIT
+  M->>D: BEGIN, lock the booking row, lock the token row, set booking CANCELLED (if still CONFIRMED) and release seats, mark token used, COMMIT
   M-->>A: stage CANCELLED, refund amount
   L-->>A: "Booking K7Q2ZP is cancelled."
   A-->>U: reply
@@ -193,7 +195,8 @@ The default template is not used because it tells the model to refuse anything n
 
 | Topic | Choice | One-line trade-off |
 |---|---|---|
-| Data access | **`JdbcClient`** (Spring Framework) with records, in one `XRepository` class per aggregate | Plain SQL is visible and easy to explain; the seat check is a single conditional `UPDATE`. We write the row mapping ourselves (a few lines per query). Spring Data JDBC hides SQL behind aggregate rules; JPA adds a persistence context, dirty checking and lazy loading that we don't need. |
+| Data access (server) | **Spring Data JPA** (Hibernate) with entities that stay inside the services, package-private repository interfaces per feature, and `ddl-auto=none` (Flyway owns the schema). See ADR 0008. | Industry default with no mapping code, but the persistence context (lazy loading, dirty checking, no refresh of already-loaded entities) needs a few rules, listed in ADR 0008. The seat check stays a single conditional `UPDATE` (JPQL `@Modifying`). |
+| Feature boundary (server) | `booking -> flight` only, through `FlightService`. Flight repositories are package-private. | The compiler enforces the boundary; `BookingServiceTest` mocks one service instead of SQL helpers. `booking` may still hold flight entities (`Booking -> Fare`). |
 | MCP protocol | **STATELESS** (see API notes) | All state (tokens, bookings) is in Postgres; no MCP session to lose on restart. We give up server-to-client requests (sampling, elicitation), which we don't use. |
 | Tool errors | Each tool runs through one helper, `ToolExecutor`, which returns a `CallToolResult` with `isError=true` and `{"error":{"code","message"}}` | One place for error mapping and for the name/duration/outcome log line. If a tool just throws, Spring AI writes the message twice (message plus root cause). |
 | RAG advisor | **`QuestionAnswerAdvisor`** with a custom template, topK 4, threshold 0.45 (configurable) | One class, one builder; the retrieved docs are in the response context for `sources`. `RetrievalAugmentationAdvisor` needs a retriever and an augmenter, and its default empty-context rule replaces the query, which breaks tool use. |
@@ -258,6 +261,10 @@ server.port: ${PORT:8081}
 spring:
   datasource.hikari.connection-init-sql: SET search_path TO booking
   flyway.schemas: booking
+  jpa:
+    open-in-view: false        # entities stay in the services; no lazy loading in the web layer
+    hibernate.ddl-auto: none   # Flyway owns the schema (also Boot's default with Flyway; set to be explicit)
+    # show-sql stays off and org.hibernate.orm.jdbc.bind is never set to TRACE: bind values hold emails and names
   ai.mcp.server:
     protocol: STATELESS
     type: SYNC
@@ -303,12 +310,21 @@ pom.xml (parent, Spring Boot 4.2.0 + Spring AI BOM 2.1.0, Spotless)
 booking-mcp-server/
   src/main/java/com/example/booking/
     BookingMcpServerApplication.java
-    flight/    FlightService, FlightRepository, FlightTools (@McpTool search_flights, get_flight_status),
-               records: FlightOffer, FareOffer, FlightStatus, FareClass (enum), Money
-    booking/   BookingService, BookingRepository, ConfirmationTokenRepository, TokenGenerator,
-               BookingTools (@McpTool get_booking, list_bookings_by_email, prepare_booking,
-               confirm_booking, cancel_booking), records: BookingView, BookingSummary,
-               PreparedBooking, CancelResult, PassengerName
+    flight/    FlightService (public API used by booking: findFlight, findFare, getFare, isBookable,
+               isBeyondCutoff, reserveSeats, releaseSeats), FlightTools (@McpTool search_flights,
+               get_flight_status),
+               entities: Airport, Flight, Fare (public, no setters),
+               repositories (package-private Spring Data interfaces): AirportRepository,
+               FlightRepository, FareRepository,
+               records: FlightOffer, FareOffer, FlightStatus, FlightSearchResult, FlightInfo, Money,
+               FareClass (enum)
+    booking/   BookingService, TokenGenerator, BookingTools (@McpTool get_booking,
+               list_bookings_by_email, prepare_booking, confirm_booking, cancel_booking),
+               entities: Booking, Passenger, ConfirmationToken,
+               repositories (package-private): BookingRepository, ConfirmationTokenRepository,
+               records: BookingView, BookingSummary, BookingList, PreparedBooking, PreparedSummary,
+               CancelResult, PassengerName; enums: ConfirmationAction, CancelStage
+               (depends on flight only through FlightService and the flight entities)
     mcp/       ToolExecutor (error mapping + tool log line), ToolError
     error/     ErrorCode (enum), BookingException
     validation/ Inputs (shape checks for tool input, MAX_PASSENGERS)
@@ -344,8 +360,8 @@ The assistant has no repository classes of its own: the session tables are used 
 
 ## 10. Testing approach (summary; see the testing-standards skill)
 
-- Server unit tests: `BookingService` with a fixed `Clock` (token expiry, reuse, idempotent confirm, seats, cutoff, cancel rules, reference + email check).
-- Server integration: Testcontainers `pgvector/pgvector:pg18`, Flyway, repositories, the conditional seat update under two concurrent confirms.
+- Server unit tests: `BookingService` with a fixed `Clock`, mocking its own repositories and `FlightService` (never flight repositories). Covers token expiry, reuse, idempotent confirm, seats, cutoff, cancel rules and the reference + email check.
+- Server integration: Testcontainers `pgvector/pgvector:pg18` with Flyway and the real entities. Covers the entity mappings against the migrated schema (incl. the `jsonb` passengers), the conditional seat update under two concurrent confirms, the same-token race, and two concurrent cancels with different tokens (seats released once).
 - MCP contract test: start the server on a random port, connect a real `McpSyncClient`, assert the 7 tool names, their required params and a happy-path call; a missing key gives 401.
 - Assistant E2E: stub `ChatModel` (scripted `AssistantMessage` with `ToolCall`s, then text) and stub `EmbeddingModel` (deterministic keyword-bucket vectors, 1536 dims, never all zeros). The MCP server runs in the same test (random port) or as a Testcontainers image. Covers search, prepare, "yes", confirm; a RAG answer with a source; and the "don't know" path (no chunk above the threshold, `sources` empty). No OpenAI in CI.
 
@@ -391,6 +407,15 @@ Pages are under `https://docs.spring.io/spring-ai/reference/` (2.1.0 is the curr
 - Turn off the real providers with `spring.ai.model.chat=none` and `spring.ai.model.embedding=none` (the OpenAI auto-config is active only when the value is `openai`). Register the stubs as `@TestConfiguration` beans. - api/chat/openai-chat.html, api/embeddings/openai-embeddings.html
 - `spring-ai-test` has no ready-made stub `ChatModel`; it does have `FixedDimensionEmbeddingModel`, but it returns a fixed vector, which is useless for the "don't know" threshold test, so we write our own small stubs. - source tree v2.1.0
 
+**6. JPA on the server (verified 2026-12-12 for the refactor, ADR 0008).**
+- Versions: Boot 4.2.0 manages `hibernate-core` 7.4.15.Final, and the Spring Data JPA 4.2.0 reference is the current one. - spring-boot appendix/dependency-versions/coordinates.html, spring-data/jpa/reference
+- `spring.jpa.hibernate.ddl-auto` "defaults to `none`" unless the database is embedded and no schema manager (Flyway) is present; we still set it. Boot registers `OpenEntityManagerInViewInterceptor` by default, so we set `spring.jpa.open-in-view=false`. Boot's default physical naming is `CamelCaseToUnderscoresNamingStrategy` (`departureTime` -> `departure_time`). - spring-boot how-to/data-access.html, reference/data/sql.html
+- `@Modifying` + `@Query` runs an update; Spring Data does **not** clear the `EntityManager` afterwards unless `clearAutomatically = true` ("this effectively drops all non-flushed changes"). `@NativeQuery` is the composed form of `@Query(nativeQuery = true)`. `@EntityGraph(attributePaths = ...)` defines ad hoc fetch graphs. `@Lock(LockModeType...)` applies to query methods. - spring-data/jpa/reference/jpa/query-methods.html, jpa/locking.html
+- `PostgreSQLDialect` (7.4): PESSIMISTIC_WRITE renders as ` for no key update` (with ` of <alias>` when Hibernate limits the lock to some tables). That mode still blocks a second `for no key update` on the same row, but not the `KEY SHARE` lock that FK checks take. - source `PostgreSQLDialect.java` (7.4 branch)
+- Lock scope: `Locking.Scope.ROOT_ONLY` locks only the rows of the queried entity's own (non-collection) state; `INCLUDE_FETCHES` would also lock join-fetched tables. - Hibernate 7.4 Javadoc `Locking.Scope`
+- JSON: `JacksonIntegration` (7.4) loads `Jackson3JsonFormatMapper` when `tools.jackson.databind.json.JsonMapper` is on the classpath (Hibernate 7.3 added Jackson 3 support). So `@JdbcTypeCode(SqlTypes.JSON) List<PassengerName>` needs no extra config. - source `JacksonIntegration.java`, in.relation.to/2026/04/07/orm-73
+- Not from official docs (Hibernate forum, consistent reports): a locking query that returns an entity already in the persistence context takes the row lock but does **not** refresh the entity's state. Hence the rule "the locked read is the first load of that row in the transaction" (ADR 0008). The two-cancel concurrency test pins it.
+
 **Other facts.** OpenAI keys: `spring.ai.openai.api-key`, `spring.ai.openai.chat.model` (default `gpt-5-mini`; GPT-5 models reject `temperature`, so we don't set it), `spring.ai.openai.embedding.model`. Streaming "is only supported via the Reactive stack"; imperative apps add `spring-boot-starter-webflux`. - api/chat/openai-chat.html, api/chatclient.html
 
 **Not verified (checked in the phase that builds it):**
@@ -400,6 +425,8 @@ Pages are under `https://docs.spring.io/spring-ai/reference/` (2.1.0 is the curr
 - Exact JSON schema generated for a `List<PassengerName>` parameter. The contract test pins it. Phase 1.
 - MCP Inspector custom header support for `X-API-Key`. Phase 1 demo script.
 - Ollama property keys and the embedding dimension. Phase 5.
+- Whether Hibernate 7.4 picks Jackson 2 or Jackson 3 for the `jsonb` column when both are on the classpath (the MCP SDK may bring Jackson 2). Both handle records; the integration test pins the round trip. JPA refactor.
+- The exact lock SQL for the locked booking read (`for no key update of b1_0` expected). Check once with the SQL log in a local run, never in CI logs. JPA refactor.
 
 ## 12. Owner decisions at Gate 0 (2026-12-12)
 

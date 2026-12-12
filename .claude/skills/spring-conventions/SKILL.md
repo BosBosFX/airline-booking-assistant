@@ -4,19 +4,19 @@ description: House rules for Spring Boot 4.2 / Java 21 code in this repo - packa
 ---
 # Spring conventions
 
-**Layout (package by feature):** `com.example.booking.<feature>` contains `XController`, `XService`, `XRepository`, records. Shared items (`error`, `config`, `logging`) are separate small packages.
+**Layout (package by feature):** `com.example.booking.<feature>` contains its service, MCP tools or controller, JPA entities, package-private Spring Data repositories and records. A feature uses another feature only through its public service (see ADR 0008). Shared items (`error`, `config`, `logging`) are separate small packages.
 
 **Do**
 - Use constructor injection, with fields `private final`. Use `@ConfigurationProperties` records for config groups.
 - Use records for DTOs and Jakarta Validation (`@NotBlank`, `@Email`, `@Future`) on request records with `@Valid`.
-- Data access: Spring Data JDBC or JdbcClient, whichever the architecture doc fixes. Keep SQL readable.
+- Data access: Spring Data JPA (ADR 0008). Entities stay inside the service layer; services return records. Native SQL only where JPQL cannot express the query.
 - Errors: throw domain exceptions (`BookingNotFoundException`). A single `@RestControllerAdvice` maps them to `ProblemDetail` (type, title, status, detail, plus `code` as a property).
-- Use `@Transactional` on service methods that write.
+- Services are `@Transactional(readOnly = true)` at class level; methods that write or take a row lock add `@Transactional`.
 - Inject `java.time.Clock` instead of calling `now()` directly, so expiry is testable.
 - Logging: SLF4J, parameterised messages. A correlation id filter puts `correlationId` in MDC and echoes `X-Correlation-Id`. Use structured logging (`logging.structured.format.console=ecs` or `logstash`).
 
 **Don't**
-- Lombok, MapStruct, an interface with a single implementation, field injection, business logic in controllers or tools.
+- Lombok, MapStruct, an interface with a single implementation (Spring Data repository interfaces are the exception), field injection, business logic in controllers or tools.
 - Catch-all `catch (Exception e)` without rethrowing a domain error.
 - Log emails, names, tokens or API keys.
 
