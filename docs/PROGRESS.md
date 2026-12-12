@@ -2,14 +2,7 @@
 
 Resume here. Status: TODO, IN PROGRESS, GATE (waiting for owner), DONE.
 
-**Next session (owner paused after the Phase 3b contracts, 2026-12-12):** on branch `phase-3b-spa` (pushed, no PR yet).
-1. Owner: approve or change the Phase 3b contracts (ADR 0010, docs/ui.md, POST stream in docs/api/assistant-openapi.yaml) and answer the open questions OQ-3b-1 to OQ-3b-6 below.
-2. Owner: approve the CLAUDE.md changes the architect listed (frontend in the overview, `POST /api/chat/stream`, the pinned frontend stack table, npm and `make test` commands, definition of done = `make test` green). They are not applied yet.
-3. assistant-dev: switch the stream to `POST /api/chat/stream` (remove GET), move the 8 stream tests, add the 4 new tests (GET 405, 400 problem+json with Accept text/event-stream, X-Correlation-Id on the stream, multi-line token data).
-4. frontend-dev (new agent, `.claude/agents/frontend-dev.md`, skill `frontend-conventions`): build `frontend/` against docs/ui.md.
-5. devops: `frontend` compose service (nginx, 127.0.0.1:3000, ASSISTANT_URL), Makefile (`make test` = mvnw verify + npm checks, `make up` shows :3000), .gitignore.
-6. docs-writer: README, demo-script, interview-notes, rag.md follow-ups (list in the 2026-12-12 Phase 3b log line). Then qa-engineer, reviewer, PR, Gate 3b: owner tests the UI locally.
-Local state: the Docker Desktop stack runs `main` (`env -u DOCKER_HOST DOCKER_CONTEXT=desktop-linux make down` to stop); the temporary OpenAI key is still in `.env` (remove or revoke when done).
+Local state: the Docker Desktop stack may still run `main` (`env -u DOCKER_HOST DOCKER_CONTEXT=desktop-linux make down` to stop); the temporary OpenAI key is still in `.env` (remove or revoke when done).
 
 | Phase | Status | Notes |
 |---|---|---|
@@ -19,7 +12,7 @@ Local state: the Docker Desktop stack runs `main` (`env -u DOCKER_HOST DOCKER_CO
 | 2 Assistant (chat, MCP client, RAG, tests) | DONE | Branch `phase-2-assistant`. 2a DONE (chat + SSE, Session Memory, MCP client, errors, CORS). 2b DONE (RAG: 7 knowledge docs, ingestion, QuestionAnswerAdvisor, sources, admin ingest, SSE correlation id). Reviewer PASS (238 server, 128 assistant, 23 real-server ITs). PR #2 merged (52da013) |
 | 3 Docker Compose E2E, docs, demo script | DONE | Merged. Dockerfiles, docker-compose.yml (assistant on 127.0.0.1:8080, MCP server on 127.0.0.1:8081, Postgres not published), Makefile (`make up/down/test/logs/ingest/reset`, later also `make eval`), README with the curl documentation, docs/demo-script.md, docs/interview-notes.md, tool examples in docs/mcp-tools.md. Reviewer FIX applied |
 | Eval: real-model evaluation (branch `eval-rag-conversations`) | IN PROGRESS | Opt-in `eval` suite (`make eval`, docs/evaluation.md), four runs in docs/eval-results.md, owner decisions (a) to (e) below, docs audit done. Next: PR. Latest key-free build: 242 server tests, 146 assistant tests, 23 real-server ITs |
-| 3b SPA with assistant widget (branch `phase-3b-spa`) | IN PROGRESS: contracts | ADR 0010, docs/ui.md, `POST /api/chat/stream` in the OpenAPI contract, architecture.md updated. Waiting for the owner's OK on the contracts and the open questions below. Then: assistant-dev (POST stream), frontend-dev (`frontend/`, nginx), devops (compose, Makefile), docs-writer, reviewer |
+| 3b SPA with assistant widget (branch `phase-3b-spa`) | IN PROGRESS: build | Contracts approved and OQ-3b-1 to 6 answered (2026-12-12, see Decisions); CLAUDE.md updated. Order: architect (contract delta for OQ-3b-1/4/5), assistant-dev (POST stream, CorsConfig removed), frontend-dev, devops, docs-writer, qa-engineer, reviewer, PR, Gate 3b (owner tests the UI on Docker Desktop) |
 | 4 GitHub Actions + Railway | TODO | Postponed until the owner says go. Includes the per-IP rate limit, which has to exist before a public URL is shared |
 | 5 Ollama profile | TODO | Config only (`application-ollama.yml` and a compose profile do not exist yet) |
 
@@ -57,15 +50,11 @@ Local state: the Docker Desktop stack runs `main` (`env -u DOCKER_HOST DOCKER_CO
   5. Widget: streamed tokens; source chips from the `sources` event (file and section); "Yes"/"No" quick replies under a confirmation question (they only send that text as a normal message, so the server guard still applies; rule in docs/ui.md section 5, no parsing of prices or tokens); a debug toggle showing each reply's correlation id (from the `X-Correlation-Id` response header); a new-conversation button, with the conversation id (UUID) in localStorage and messages not persisted; RFC 7807 error display (code, detail, correlationId); accessible (aria-live, keyboard).
   6. Page: one modern landing page for the fictional Aurora Air (neutral branding, clearly fictional, "independent demo" disclaimer), with the assistant as a floating widget bottom-right. No booking form (it would need the REST booking API that ADR 0007 deferred).
 
+- 2026-12-12 Gate 3b contracts: owner approved ADR 0010, docs/ui.md and `POST /api/chat/stream`, and the CLAUDE.md changes (frontend bullet, POST stream, pinned frontend stack, npm and `make test` commands, definition of done = `make test` green). Answers: OQ-3b-1 **delete** `CorsConfig` and `CORS_ALLOWED_ORIGINS` (the SPA is same-origin); OQ-3b-2 local Node 26.15.0 via nvm (`.nvmrc`); OQ-3b-3 ESLint only, no Prettier; OQ-3b-4 **render a small Markdown subset** with a library plus sanitising (no raw HTML); OQ-3b-5 **add starter suggestions** in the empty widget (fill the textarea, do not send); OQ-3b-6 TypeScript 6.0.3.
+
 ## Open questions
 - (none from Gate 0; OQ-1 to OQ-3 resolved, see Decisions)
-- Phase 3b (architect, 2026-12-12; recommendation first):
-  - OQ-3b-1 `CorsConfig`: keep it as is, off by default (recommended: no code change, still useful for another origin), or delete it and `CORS_ALLOWED_ORIGINS` because our SPA is same-origin?
-  - OQ-3b-2 Node locally: `make test` now needs Node 26.15.0 (LTS) and npm on the owner's machine (`.nvmrc`). Install it with nvm (recommended), or run the frontend checks inside `node:26.15.0-alpine` with docker from the Makefile (no local Node, slower, one more moving part)?
-  - OQ-3b-3 Formatter for the frontend: none, ESLint only (recommended, fewer tools), or add Prettier (one more dev dependency and a `format:check` in `make test`)?
-  - OQ-3b-4 Replies are shown as plain text, so Markdown from the model (`**AU101**`, lists) shows as typed. Keep plain text (recommended: no dependency, no sanitiser, no XSS surface), or render a small Markdown subset with a library plus a sanitiser?
-  - OQ-3b-5 Starter suggestions in the empty widget ("Flights from Amsterdam to London tomorrow", "How many cabin bags can I bring?") that fill the textarea without sending: not in the six decisions, so not in the contract. Add them (helps a live demo) or leave them out (recommended until asked)?
-  - OQ-3b-6 TypeScript 6.0.3 instead of npm's `latest` 7.0.2, because typescript-eslint 8.75.0 supports only `<6.1.0` (ADR 0010). Accept (recommended; move to 7 when typescript-eslint supports it), or take TypeScript 7.0.2 and drop typescript-eslint (ESLint could then not parse `.ts`/`.tsx`, so `tsc --noEmit` would be the only static check)?
+- Phase 3b: OQ-3b-1 to OQ-3b-6 answered 2026-12-12 (see Decisions).
 
 ## Log
 - 2026-12-12 Phase 0: wrote CLAUDE.md, 8 agents, 6 skills, this file.
