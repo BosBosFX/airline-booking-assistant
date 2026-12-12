@@ -1,0 +1,12 @@
+# Keep the build context small and keep secrets and local build output out of the images.
+.git
+.claude
+.idea
+.vscode
+.env
+.env.*
+!.env.example
+**/target
+docs
+infra
+*.md
