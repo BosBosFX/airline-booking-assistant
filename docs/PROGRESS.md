@@ -12,7 +12,7 @@ Local state: the Docker Desktop stack may still run `main` (`env -u DOCKER_HOST 
 | 2 Assistant (chat, MCP client, RAG, tests) | DONE | Branch `phase-2-assistant`. 2a DONE (chat + SSE, Session Memory, MCP client, errors, CORS). 2b DONE (RAG: 7 knowledge docs, ingestion, QuestionAnswerAdvisor, sources, admin ingest, SSE correlation id). Reviewer PASS (238 server, 128 assistant, 23 real-server ITs). PR #2 merged (52da013) |
 | 3 Docker Compose E2E, docs, demo script | DONE | Merged. Dockerfiles, docker-compose.yml (assistant on 127.0.0.1:8080, MCP server on 127.0.0.1:8081, Postgres not published), Makefile (`make up/down/test/logs/ingest/reset`, later also `make eval`), README with the curl documentation, docs/demo-script.md, docs/interview-notes.md, tool examples in docs/mcp-tools.md. Reviewer FIX applied |
 | Eval: real-model evaluation (branch `eval-rag-conversations`) | DONE | PR #4 merged (d898232). Opt-in `eval` suite (`make eval`, docs/evaluation.md), four runs in docs/eval-results.md, owner decisions (a) to (e) below |
-| 3b SPA with assistant widget (branch `phase-3b-spa`) | GATE: PR open, owner tests the UI | Contracts approved and OQ-3b-1 to 6 answered (see Decisions). Built: POST stream + CORS removed, `frontend/` SPA + nginx, compose `frontend` on 127.0.0.1:3000, `make test` with the frontend checks, docs. QA smoke test passed; reviewer PASS after fixes. Gate 3b: owner tests the UI on Docker Desktop, then merges |
+| 3b SPA with assistant widget (branch `phase-3b-spa`) | DONE | Contracts approved and OQ-3b-1 to 6 answered (see Decisions). Built: POST stream + CORS removed, `frontend/` SPA + nginx, compose `frontend` on 127.0.0.1:3000, `make test` with the frontend checks, docs. QA smoke test passed; reviewer PASS after fixes. PR #5 merged (44462db) after the owner's UI test |
 | 4 GitHub Actions + Railway | TODO | Postponed until the owner says go. Includes the per-IP rate limit, which has to exist before a public URL is shared |
 | 5 Ollama profile | TODO | Config only (`application-ollama.yml` and a compose profile do not exist yet) |
 
@@ -51,6 +51,8 @@ Local state: the Docker Desktop stack may still run `main` (`env -u DOCKER_HOST 
   6. Page: one modern landing page for the fictional Aurora Air (neutral branding, clearly fictional, "independent demo" disclaimer), with the assistant as a floating widget bottom-right. No booking form (it would need the REST booking API that ADR 0007 deferred).
 
 - 2026-12-12 Gate 3b contracts: owner approved ADR 0010, docs/ui.md and `POST /api/chat/stream`, and the CLAUDE.md changes (frontend bullet, POST stream, pinned frontend stack, npm and `make test` commands, definition of done = `make test` green). Answers: OQ-3b-1 **delete** `CorsConfig` and `CORS_ALLOWED_ORIGINS` (the SPA is same-origin); OQ-3b-2 local Node 26.15.0 via nvm (`.nvmrc`); OQ-3b-3 ESLint only, no Prettier; OQ-3b-4 **render a small Markdown subset** with a library plus sanitising (no raw HTML); OQ-3b-5 **add starter suggestions** in the empty widget (fill the textarea, do not send); OQ-3b-6 TypeScript 6.0.3.
+
+- 2026-12-13 Owner decision: compose publishes Postgres on `127.0.0.1:5432` like the other services (psql or a GUI tool on this machine; `./mvnw spring-boot:run` can use the compose database). Replaces the Phase 3 "Postgres not published"; Railway keeps it private.
 
 ## Open questions
 - (none from Gate 0; OQ-1 to OQ-3 resolved, see Decisions)

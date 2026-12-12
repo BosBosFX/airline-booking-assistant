@@ -19,7 +19,7 @@ It is two Spring Boot apps, one Postgres and a small web page (React behind ngin
 | `frontend` | Landing page for Aurora Air with the assistant as a chat widget. nginx serves the files and forwards `/api/chat`, `/api/chat/stream` and `/api/health` to the assistant | Compose publishes it on `127.0.0.1:3000` only (no login or rate limit yet) |
 | `booking-assistant` | Chat API, conversation memory, RAG, MCP client | Public app, port 8080. Compose publishes it on `127.0.0.1` only (no login or rate limit yet) |
 | `booking-mcp-server` | Owns flights and bookings, applies the booking rules, exposes 7 MCP tools. MCP only: no REST API, no Swagger | Private network, needs an `X-API-Key` header |
-| Postgres 18 + pgvector | One database `airline`, schema `booking` and schema `assistant`, one DB user per app | Private, not published |
+| Postgres 18 + pgvector | One database `airline`, schema `booking` and schema `assistant`, one DB user per app | Published on `127.0.0.1:5432` only (local tools) |
 
 ## Architecture
 
@@ -77,6 +77,7 @@ Then open http://localhost:3000 and click the "Ask" bubble. The ports are all pu
 | http://localhost:3000 | The web page and widget (nginx) |
 | http://localhost:8080 | The assistant API (curl, `make ingest`) |
 | http://localhost:8081/mcp | The MCP server (MCP Inspector, needs `X-API-Key`) |
+| `localhost:5432` | Postgres, database `airline` (psql or a GUI tool such as DBeaver) |
 
 `make up` does not need Node: the frontend is built inside Docker. Node is only needed for `make test` and for local frontend work.
 
@@ -107,6 +108,7 @@ Good to know:
 - The two DB passwords are used once, when the database is created. After changing them, run `make reset` (this deletes the data).
 - The demo data is created relative to the day the database was created (flights from today to +30 days). Run `make reset` before a demo.
 - After changing `.env` for a running stack, run `make up` again so the containers get the new values.
+- To look at the database, connect to `localhost:5432`, database `airline`, as `booking_app` or `assistant_app` (each sees its own schema) or as `postgres` (everything), with the passwords from `.env`. Without a local client: `docker compose exec postgres psql -U postgres -d airline`.
 
 ## Environment variables
 
