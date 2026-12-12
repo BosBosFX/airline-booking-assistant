@@ -1,6 +1,6 @@
 # Architecture
 
-Status: accepted (Gate 0, 2026-12-12); kept current with each phase. The Phase 3b parts (frontend, `POST /api/chat/stream`, ADR 0010, docs/ui.md) are a contract waiting for the owner's OK and are not built yet.
+Status: accepted (Gate 0, 2026-12-12); kept current with each phase. The Phase 3b parts (frontend, `POST /api/chat/stream`, ADR 0010, docs/ui.md) are built on the branch `phase-3b-spa`.
 
 An independent demo of a chat assistant for a fictional airline, **Aurora Air (AU)**. All data is fictional. This is not production software.
 

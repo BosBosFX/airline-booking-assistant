@@ -98,7 +98,7 @@ Look at: `AdminKeyInterceptor`, `AdminKeyConfig`.
 
 Server tests run against a real Postgres (`pgvector/pgvector:pg18` through Testcontainers) with the real Flyway migrations, because the seat and token rules depend on how the database behaves. On the assistant side, a scripted stub model replaces OpenAI, and the `*IT` tests start the real MCP server jar as a child process; they cannot share a classpath because both apps use the same package and several class names. This keeps OpenAI out of the build, so the tests are deterministic and free; the trade-off is that they prove the plumbing and the rules, not how a real model behaves. They need Docker and take minutes.
 
-The latest build without an OpenAI key had 242 server tests, 146 assistant tests (unit and integration) and 23 real-server ITs. It is a snapshot; run `make test` for the current numbers. The tests use Testcontainers on `DOCKER_HOST` (the system engine on my laptop), while I can run the compose stack on Docker Desktop: the two engines are independent.
+The latest build without an OpenAI key had 242 server tests, 150 assistant tests (unit and integration), 23 real-server ITs and 93 frontend tests (Vitest and React Testing Library, 7 files). It is a snapshot; run `make test` for the current numbers. `make test` runs Maven first and then the frontend checks, so it needs Node 26 on the PATH too. The tests use Testcontainers on `DOCKER_HOST` (the system engine on my laptop), while I can run the compose stack on Docker Desktop: the two engines are independent.
 
 Look at: `McpContractTest`, `booking-assistant/src/test/.../e2e/`, `RealMcpServer`.
 
@@ -154,6 +154,18 @@ The assistant's errors are `ProblemDetail` with a contract `code`. An unknown pa
 
 Look at: `GlobalExceptionHandler`, `ErrorCode`.
 
+### 24. A separate React page behind nginx, same origin
+
+The UI is a small React + TypeScript app in `frontend/`. nginx serves the built files and forwards only `/api/chat`, `/api/chat/stream` and `/api/health` to the assistant, so the browser sees one origin. I chose it so that the page has a real build and tests, and so that the assistant needs no CORS. The trade-off is a third container and a second toolchain (Node and npm) to keep current, and `make test` needs Node 26.
+
+Look at: `docs/adr/0010-spa-frontend.md`, `docs/ui.md`, `frontend/nginx/templates/default.conf.template`.
+
+### 25. `POST /api/chat/stream` read with `fetch`, not `EventSource`
+
+The first stream was a GET with the message in the query string, which proxies and browser history can keep. I replaced it with a POST that takes the same JSON body as `POST /api/chat`, and the page reads the response with `fetch`, a stream reader and a small SSE parser (`sse.ts`, 54 lines). `EventSource` was not an option because it can only send GET requests and cannot set a body or headers. The trade-off is that I own the parser (chunks can end in the middle of a line or a multi-byte character, so it keeps a buffer and decodes with `stream: true`), where `EventSource` would have done that for free; the parser has its own tests. The GET was removed, so there is one code path, and clients on the old GET had to change.
+
+Look at: `docs/ui.md` section 4, `frontend/src/api/sse.ts`, `frontend/src/api/chatStream.ts`, `ChatStreamIntegrationTest`.
+
 ## Numbers that are in the code
 
 | Value | Where |
@@ -165,6 +177,8 @@ Look at: `GlobalExceptionHandler`, `ErrorCode`.
 | RAG: top 4 chunks, similarity at least 0.42, chunk size 600 tokens, overlap 40 | `application.yml` of the assistant, `KnowledgeIngestionService` |
 | Session time-to-live 7 days; after 20 turns the model gets the last 10 | `application.yml`, `ChatClientConfig` |
 | MCP client timeout 30 s; streaming request timeout 120 s | `application.yml` of the assistant |
+| nginx read timeout for the stream 130 s (longer than the assistant's 120 s) | `frontend/nginx/templates/default.conf.template` |
+| Frontend ports: 3000 (compose, nginx), 5173 (Vite dev server) | `docker-compose.yml`, `frontend/vite.config.ts` |
 
 No performance numbers are given, because none were measured.
 
@@ -174,7 +188,7 @@ No performance numbers are given, because none were measured.
 - **The RAG threshold (0.42) is tuned on a small question set and one embedding model.** `make eval` shows that every answerable question keeps its chunk, but a question about a topic that is in no document can still score above it (6 of 8 are dropped); the model's "I don't know" rule has to catch the rest. The knob is `app.rag.similarity-threshold`.
 - **No rate limit and no user login yet.** Anyone who can reach `/api/chat` can spend OpenAI money. Today the protection is a 2000-character limit, an unguessable `conversationId`, and a monthly budget cap that the owner sets on the OpenAI project (an account setting, not code). A per-IP rate limit is planned for Phase 4, before any public URL is shared.
 - **Bookings are protected by knowledge only.** A reference plus the contact email (plus a passenger's last name for lists) is the proof of ownership. That is a demo-level rule, not authentication. A wrong email and a wrong reference give the same answer, so references cannot be probed.
-- **The message is in the SSE URL.** `GET /api/chat/stream?message=...` can end up in proxy or platform access logs and in browser history. Our own logs never hold it, and a test checks that. The alternative is `POST` with a body read through `fetch`.
+- **The stream used to carry the message in the URL (fixed in Phase 3b).** The first version was `GET /api/chat/stream?message=...`, which could end up in proxy or platform access logs and in browser history. It is now `POST /api/chat/stream` with a JSON body, read in the browser with `fetch` and a stream reader. See design choice 25 above. Our own logs never held the message, and a test still checks that.
 - **Real OpenAI behaviour is not tested by the default build.** The tests use a stub model. A real model can behave differently from a script: it might skip a tool, or ask a different question. `make eval` measures it on request, and a run is a sample (see `docs/eval-results.md`). Rehearse before a demo.
 - **The model can invent a missing email.** 2 of 12 runs across four evaluations: the model made up an email and `prepare_booking` succeeded. Since 2026-12-12 the summary shows the contact email and the assistant asks the user to check it (ADR 0003 addendum), so the user can catch an address they never gave before the yes; there is still no code guard. Nothing is booked before the user's yes. A guard that requires the email to appear in the user's own messages (like ADR 0009) was considered and not built.
 - **Tokens do not hold seats.** A confirm after a long wait can fail with `NOT_ENOUGH_SEATS`. Holding seats needs a job that releases expired holds, which I did not want to add.
@@ -183,7 +197,10 @@ No performance numbers are given, because none were measured.
 - **Demo data ages.** The seed is relative to the day the database was created, so run `make reset` before a demo. "Today" in the prompt is the UTC date.
 - **Tools are listed once per assistant start.** If the server changes its tools, restart the assistant.
 - **Ingestion cleanup is partial.** A knowledge file that is deleted keeps its old chunks until someone clears the table. Embedding runs inside the ingest transaction, which is fine for a few dozen chunks and not for a large corpus.
-- **No UI, payments or user accounts.** Out of scope for the MVP.
+- **The UI is a thin demo client.** One landing page and a chat widget. There is no booking form, no payment and no user account. It is published on `127.0.0.1` only, with no login and no rate limit (Phase 4). There is no browser end-to-end test, and the nginx config is checked by hand only.
+- **nginx resolves the assistant once.** The `frontend` container looks up `booking-assistant` at start. After `docker compose restart booking-assistant` the page can answer 502 until `frontend` is restarted too. Through nginx only `/api/chat`, `/api/chat/stream` and `/api/health` are reachable.
+- **Replies are text with a few formats.** Links in replies are not clickable by design, and the quick Yes/No buttons are a guess from the wording of the last line (a wrong guess only shows a button).
+- **No payments or user accounts.** Out of scope for the MVP.
 - **No CI, no deployment and no Ollama yet.** CI and the Railway deploy are Phase 4, postponed until the owner says go; Ollama is Phase 5. Nothing here has been run under load or by real users.
 
 ## Questions I should expect
@@ -191,5 +208,12 @@ No performance numbers are given, because none were measured.
 - Why not let the model call `confirm_booking` directly after the user said yes in the same message? Because then the user never saw the summary. The token flow gives the user a turn, and code enforces the turn.
 - What if two people book the last seat? One conditional UPDATE: the second gets `NOT_ENOUGH_SEATS`, and a test covers it.
 - What if the model invents a price? It can say anything, but prices that matter come from the tool result, and the booking total comes from the database, not from the chat.
-- How would you add a web UI? The assistant already has CORS configuration and an SSE endpoint. For non-chat screens, add a small backend-for-frontend in the assistant that calls the same MCP tools.
+- How does the web UI reach the API, and what about CORS? The page is same-origin behind nginx, so the browser never makes a cross-origin call and `CorsConfig` was deleted (ADR 0010). The trade-off: a client on another origin, for example the page on its own domain or a separate admin page, would need CORS back (including exposing `X-Correlation-Id`). For non-chat screens, such as a booking form, I would add a small backend-for-frontend in the assistant that calls the same MCP tools.
+- Why a separate SPA behind nginx, and not static files inside the Spring app or a page on its own origin with CORS? Static files in the Spring app need no second container, but then there is no TypeScript build or test run without a Maven frontend plugin, and every UI change rebuilds the Java image. A page on its own origin needs CORS, a preflight per POST and two public apps later. With nginx the only cost is one more container; the browser sees one origin.
+- Why `react-markdown` with an allow-list and no `rehype-sanitize`? The model's text is untrusted. `react-markdown` builds React elements and never an HTML string, turns raw HTML into text, and with `allowedElements` (p, strong, em, ul, ol, li, code, pre, br) nothing else can become an element. `rehype-sanitize` would repeat that for one more dependency and a schema to explain; the trade-off is that the safety depends on not adding plugins, so the rule is: if `remark-gfm` or `rehype-raw` is ever added, add `rehype-sanitize` in the same change. Tests feed it `<script>`, `<img onerror>` and `javascript:` links.
+- Why are links not rendered? The assistant has no reason to send a link (all data is fictional), and a clickable URL written by a model is a phishing path. So `[text](url)` shows only `text`. The trade-off is that a future reply that really needs a link would show it as plain text.
+- How do the Yes/No quick replies stay safe? They send the text "Yes" or "No" as an ordinary user message, exactly as if typed, so nothing is skipped: the same-request guard (ADR 0009) still requires a new request after the summary, and the model still decides what the message means. The buttons show by a simple wording rule on the last line of the reply (a `?` and a word like yes, confirm, shall I); a wrong guess only shows a button that does the same as typing. The trade-off is that a differently worded question shows no buttons, and the user types.
+- Why no browser end-to-end test? Playwright or similar would add a browser download, a running stack and a real or scripted model to the build, for a small page. I test the parser, the Markdown rendering, the quick-reply rule and the widget with a mocked streaming `fetch` in jsdom, and I check nginx by hand with `make up`. The trade-off is that real browser behaviour and the nginx config are not covered by automation, and the README says so.
+- Why `proxy_buffering off` and a 130 s read timeout? With buffering on, nginx collects the answer and the page would show it all at the end, not token by token. The assistant ends a stream after 120 s, and a tool call can be silent for a while, so the proxy waits 130 s between reads: the assistant, and not nginx, ends a stream that is too slow. The trade-off is one more number that has to stay larger than the assistant's timeout.
+- Why the official nginx image as a non-root user, and not `nginx-unprivileged`? The unprivileged image was three patch releases behind nginx stable when I checked (1.30.6 against 1.30.9). The official image runs as the `nginx` user with two config choices: the pid file and the temp paths in `/tmp`, and listening on 8080 because a non-root user cannot bind port 80. The trade-off is that I own those lines and the Dockerfile step that makes `conf.d` writable for the startup template.
 - What would you do next? A rate limit, re-tune the RAG threshold with more questions (it is tuned on 38), a code guard for the contact email if the evaluation keeps showing it, seat holds with expiry, real authentication, CI.

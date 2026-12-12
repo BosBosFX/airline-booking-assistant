@@ -12,10 +12,11 @@ A chat assistant that can:
 - answer policy questions (baggage, fares, refunds, ...) from documents, and say which file it used,
 - book and cancel, always in two steps: the assistant shows a summary, the user answers yes in a new message, then it acts.
 
-It is two Spring Boot apps and one Postgres. Java 21, Spring Boot 4.2.0, Spring AI 2.1.0.
+It is two Spring Boot apps, one Postgres and a small web page (React behind nginx) that talks to the assistant. Java 21, Spring Boot 4.2.0, Spring AI 2.1.0.
 
 | Part | Role | Who can reach it |
 |---|---|---|
+| `frontend` | Landing page for Aurora Air with the assistant as a chat widget. nginx serves the files and forwards `/api/chat`, `/api/chat/stream` and `/api/health` to the assistant | Compose publishes it on `127.0.0.1:3000` only (no login or rate limit yet) |
 | `booking-assistant` | Chat API, conversation memory, RAG, MCP client | Public app, port 8080. Compose publishes it on `127.0.0.1` only (no login or rate limit yet) |
 | `booking-mcp-server` | Owns flights and bookings, applies the booking rules, exposes 7 MCP tools. MCP only: no REST API, no Swagger | Private network, needs an `X-API-Key` header |
 | Postgres 18 + pgvector | One database `airline`, schema `booking` and schema `assistant`, one DB user per app | Private, not published |
@@ -24,7 +25,9 @@ It is two Spring Boot apps and one Postgres. Java 21, Spring Boot 4.2.0, Spring 
 
 ```mermaid
 flowchart LR
-  user([curl or browser]) -->|"POST /api/chat<br/>GET /api/chat/stream"| chat
+  browser([browser]) -->|"http://localhost:3000"| fe["frontend<br/>(nginx, 3000)"]
+  fe -->|"POST /api/chat/stream<br/>(same origin, proxied)"| chat
+  curl([curl]) -->|"POST /api/chat<br/>POST /api/chat/stream"| chat
 
   subgraph A["booking-assistant (public, 8080)"]
     chat[ChatClient]
@@ -62,10 +65,20 @@ You need Docker with the compose plugin. For real chat answers you need an OpenA
 cp .env.example .env
 # Edit .env: set POSTGRES_PASSWORD, BOOKING_DB_PASSWORD, ASSISTANT_DB_PASSWORD,
 # MCP_API_KEY, ADMIN_API_KEY and OPENAI_API_KEY.
-make up        # builds the images and starts everything; returns when all services are healthy
+make up        # builds the images (the frontend too) and starts everything; returns when all services are healthy
 make ingest    # loads the policy documents into the vector store
 curl -s http://localhost:8080/api/health
 ```
+
+Then open http://localhost:3000 and click the "Ask" bubble. The ports are all published on `127.0.0.1` only, so only your machine can reach them:
+
+| URL | What |
+|---|---|
+| http://localhost:3000 | The web page and widget (nginx) |
+| http://localhost:8080 | The assistant API (curl, `make ingest`) |
+| http://localhost:8081/mcp | The MCP server (MCP Inspector, needs `X-API-Key`) |
+
+`make up` does not need Node: the frontend is built inside Docker. Node is only needed for `make test` and for local frontend work.
 
 On the author's laptop a warm `make up` took about 35 seconds and the first build several minutes. These are not benchmarks.
 
@@ -73,16 +86,18 @@ Two Docker engines on one machine (the author's laptop has Docker Desktop and th
 
 - The stack (`make up`, `logs`, `down`, `reset`) runs on the engine the `docker` CLI points to. On the author's laptop: `env -u DOCKER_HOST DOCKER_CONTEXT=desktop-linux make up`. `DOCKER_HOST` overrides `DOCKER_CONTEXT`, so keep it unset for these commands. Use the same `env -u DOCKER_HOST DOCKER_CONTEXT=desktop-linux` prefix for `make logs`, `make down` and `make reset`, and for the `docker compose` commands in the [demo script](docs/demo-script.md).
 - The tests and `make eval` use Testcontainers, which follows `DOCKER_HOST`. On the author's laptop that is the system engine: `export DOCKER_HOST=unix:///var/run/docker.sock` (the Docker Desktop one is often stopped). See [Run the tests](#run-the-tests).
+- The frontend needs none of this: the stack builds it in Docker, and the Node requirement (below) is about your shell, not about an engine. Only the Maven tests need `DOCKER_HOST`.
 - With a single engine you need none of this.
 
 | Command | What it does |
 |---|---|
-| `make up` | Build the images, start Postgres, the MCP server and the assistant |
+| `make up` | Build the images (including the frontend), start Postgres, the MCP server, the assistant and the frontend |
 | `make ingest` | `POST /api/admin/ingest` with the admin key from `.env` (safe to repeat) |
 | `make logs` | Follow the logs of all services |
 | `make down` | Stop and remove the containers. The database volume is kept |
 | `make reset` | Delete the database volume and start fresh (new 30-day seed, documents ingested again) |
-| `make test` | `./mvnw verify`: format check, build, all tests except the opt-in eval |
+| `make test` | `./mvnw verify` (format check, build, all tests except the opt-in eval), then the frontend checks. Needs Node 26 (see below) |
+| `make test-frontend` | Only the frontend: `npm ci`, lint, typecheck, tests. Needs Node 26 |
 | `make eval` | Opt-in real-model evaluation (OpenAI), costs money, see [docs/evaluation.md](docs/evaluation.md) |
 | `make help` | List the commands |
 
@@ -107,10 +122,32 @@ Compose reads `.env`. `.env.example` lists every name with placeholders. Never c
 | `OPENAI_API_KEY` | for chat and ingest | Without a real key chat and ingest answer 502 |
 | `OPENAI_CHAT_MODEL` | no | Default `gpt-5.4-mini`, the model the evaluation ran with. Use any chat model your key can access (a model your key cannot use gives a 502), then run `make eval` |
 | `SPRING_PROFILES_ACTIVE` | no | Default `openai`. An `ollama` profile does not exist yet (Phase 5) |
-| `CORS_ALLOWED_ORIGINS` | no | Comma-separated browser origins. Empty means no cross-origin calls |
 | `EVAL_JUDGE_MODEL` | no | Only for `make eval`: the model that judges the answers. Default `gpt-5.4`. Not used by compose; `.env.example` has it commented out |
 
-These are only for running an app outside compose, for example `./mvnw -pl booking-mcp-server spring-boot:run` against a Postgres on your machine: `BOOKING_DB_URL`, `BOOKING_DB_USER`, `ASSISTANT_DB_URL`, `ASSISTANT_DB_USER`, `MCP_SERVER_URL`, `PORT`. Compose sets its own values for them.
+These are only for running an app outside compose, for example `./mvnw -pl booking-mcp-server spring-boot:run` against a Postgres on your machine: `BOOKING_DB_URL`, `BOOKING_DB_USER`, `ASSISTANT_DB_URL`, `ASSISTANT_DB_USER`, `MCP_SERVER_URL`, `PORT`. Compose sets its own values for them. The frontend container gets `ASSISTANT_URL` (the assistant's address, for nginx) from `docker-compose.yml`; there is nothing to set in `.env` for it.
+
+## The web UI
+
+Open http://localhost:3000. It is a landing page for the fictional Aurora Air with a floating chat widget (the "Ask" bubble, bottom right). The page says that it is an independent demo.
+
+- **Streamed replies.** The widget calls `POST /api/chat/stream` with `fetch` and shows the text as the tokens arrive. A Stop button cancels the reply.
+- **Markdown subset.** Replies can have bold, italic, lists, code and line breaks. Nothing else becomes an element: links are not clickable (only their text shows) and raw HTML is shown as plain text. Details: [docs/ui.md](docs/ui.md) section 4.
+- **Source chips.** For a policy answer, the `sources` event is shown as one chip per document section.
+- **Yes and No buttons.** When the last reply ends with a confirmation question, two buttons appear. They only send the text "Yes" or "No" as a normal message, as if you typed it. The server rule still applies: the answer must come in a new request ([ADR 0009](docs/adr/0009-same-turn-confirmation-guard.md)).
+- **Starter suggestions.** The empty widget offers three example questions. A click fills the text box; it does not send, so you can edit first.
+- **Debug toggle.** "Show debug info" shows the correlation id under each reply. Search for that id in `make logs` to follow the request through both apps.
+- **New conversation.** Starts again with a new conversation id.
+- **What the browser stores.** Only the conversation id, in `localStorage` (`aurora.conversationId`). The messages are not stored: after a reload the list is empty, but the server still has the conversation for 7 days and the widget says so.
+
+The browser talks only to nginx on port 3000. nginx forwards `/api/chat`, `/api/chat/stream` and `/api/health` to the assistant, so the page and the API share one origin and the assistant has no CORS setup. The contract is [docs/ui.md](docs/ui.md); the decision is [ADR 0010](docs/adr/0010-spa-frontend.md).
+
+Local frontend work, with hot reload (needs Node 26, see [Run the tests](#run-the-tests)):
+
+```bash
+cd frontend && npm ci && npm run dev    # http://localhost:5173, /api is proxied to http://localhost:8080
+```
+
+Port 3000 is the compose stack (nginx), port 5173 is the Vite dev server. The dev server needs the assistant on 8080 (from `make up`, or `./mvnw -pl booking-assistant spring-boot:run`).
 
 ## API examples (curl)
 
@@ -175,13 +212,17 @@ If the model tries to confirm in the same request that issued the confirmation t
 
 Avoid double quotes and backslashes inside the message when you build the JSON by hand like this.
 
-### GET /api/chat/stream (Server-Sent Events)
+### POST /api/chat/stream (Server-Sent Events)
+
+Same JSON body as `POST /api/chat`. The message is in the body, never in the URL. This is the call the web UI makes.
 
 ```bash
-curl -N -G http://localhost:8080/api/chat/stream \
-  --data-urlencode "conversationId=$CID" \
-  --data-urlencode "message=How many cabin bags can I bring?"
+curl -N -X POST http://localhost:8080/api/chat/stream \
+  -H 'Content-Type: application/json' \
+  -d "{\"conversationId\":\"$CID\",\"message\":\"How many cabin bags can I bring?\"}"
 ```
+
+A `GET` on this path gets 405 (the old GET was removed in Phase 3b).
 
 You get many `token` events (pieces of text), then one `sources` event, then one `done` event with the `conversationId`. The `sources` event carries the same list as `sources` in `POST /api/chat` (a JSON array, `[]` when no document was used):
 
@@ -197,8 +238,6 @@ data: {"conversationId":"..."}
 ```
 
 If something fails after the stream has started, you get one `error` event with a problem document instead, and no `sources` or `done` event.
-
-The message is in the URL. That is a known trade-off: proxies and the hosting platform may log it. See [docs/architecture.md](docs/architecture.md) section 4.
 
 ### GET /api/health
 
@@ -265,14 +304,19 @@ Compose publishes the server only on `127.0.0.1:8081`, so only your machine can 
 ## Run the tests
 
 ```bash
-make test                                  # ./mvnw verify: Spotless format check, build, all tests except the opt-in eval
+make test                                  # ./mvnw verify (Spotless check, build, all tests except the opt-in eval), then the frontend checks
+make test-frontend                         # only the frontend: npm ci, lint, typecheck, tests
 ./mvnw -pl booking-assistant -am verify    # only the assistant (and the server it needs)
 ./mvnw spotless:apply                      # fix formatting
 ```
 
-You need JDK 21 and a Docker engine (Testcontainers starts `pgvector/pgvector:pg18`). If your default `java` is not 21, set `JAVA_HOME` first. If you have two Docker engines, Testcontainers uses the one in `DOCKER_HOST` (see Quick start); on the author's laptop that is `export DOCKER_HOST=unix:///var/run/docker.sock`. You do not need an OpenAI key: the tests use a scripted stub model and a stub embedding model, and no test in `make test` calls a real model.
+You need JDK 21, a Docker engine (Testcontainers starts `pgvector/pgvector:pg18`) and, for `make test` and `make test-frontend`, Node 26.15.0. If your default `java` is not 21, set `JAVA_HOME` first. If you have two Docker engines, Testcontainers uses the one in `DOCKER_HOST` (see Quick start); on the author's laptop that is `export DOCKER_HOST=unix:///var/run/docker.sock`. You do not need an OpenAI key: the tests use a scripted stub model and a stub embedding model, and no test in `make test` calls a real model.
 
-What is covered: booking rules with a fixed clock, Postgres integration tests, concurrency tests (same token twice, last seat, two cancels), an MCP contract test, and end-to-end chat tests against the real MCP server (started from its jar). The last build without a key had 242 server tests, 146 assistant tests and 23 real-server integration tests (a snapshot, not a promise). See [docs/architecture.md](docs/architecture.md) section 10.
+Node: the version is in `frontend/.nvmrc`. With nvm, run `nvm use` inside `frontend/` in your shell before `make test`. make uses the `npm` and `node` it finds on the PATH, does not load nvm, and stops early with a message if `node` is not v26. The stack itself (`make up`) does not need Node.
+
+What is covered: booking rules with a fixed clock, Postgres integration tests, concurrency tests (same token twice, last seat, two cancels), an MCP contract test, and end-to-end chat tests against the real MCP server (started from its jar). The frontend has Vitest and React Testing Library tests with a mocked `fetch` (SSE parser, Markdown rendering of hostile text, quick replies, starter suggestions, the widget); there is no browser end-to-end test. The last build without a key had 242 server tests, 150 assistant unit and integration tests (surefire), 23 real-server integration tests (failsafe) and 93 frontend tests in 7 files (a snapshot, not a promise). See [docs/architecture.md](docs/architecture.md) section 10.
+
+The nginx config and the real browser behaviour (tokens arriving one by one, no CSP error in the console) are not covered by any automated test. They are checked by hand with `make up`.
 
 Real OpenAI behaviour is measured only by the opt-in evaluation, never by `make test`:
 
@@ -288,9 +332,10 @@ It checks retrieval, 38 golden questions and 12 conversation scenarios (3 runs e
 pom.xml                    parent pom (Spring Boot, Spring AI BOM, Spotless)
 booking-mcp-server/        MCP server: flight and booking packages, Flyway migrations (schema + seed)
 booking-assistant/         chat API, MCP client, RAG, Session Memory, prompts, knowledge/*.md
+frontend/                  React + TypeScript + Vite landing page and chat widget; nginx config and Dockerfile (own npm project, not a Maven module)
 infra/postgres/init/       one-time DB init: pgvector extension, two roles, two schemas
-docker-compose.yml         postgres, booking-mcp-server, booking-assistant
-Makefile                   up, down, test, eval, logs, ingest, reset
+docker-compose.yml         postgres, booking-mcp-server, booking-assistant, frontend
+Makefile                   up, down, test, test-frontend, eval, logs, ingest, reset
 .env.example               names and placeholders for .env
 docs/                      architecture, contracts, ADRs, evaluation, demo script, interview notes
 ```
@@ -302,13 +347,14 @@ Both apps use the package root `com.example.booking`, organised by feature (`fli
 | Doc | Content |
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Components, request flows, security, config, API notes |
+| [docs/ui.md](docs/ui.md) | The web UI contract: widget, streaming, Markdown rules, nginx |
 | [docs/mcp-tools.md](docs/mcp-tools.md) | The 7 tools with example calls and error codes |
 | [docs/api/assistant-openapi.yaml](docs/api/assistant-openapi.yaml) | Reference contract of the assistant API (not served by the app) |
 | [docs/rag.md](docs/rag.md) | How the policy documents are ingested and retrieved |
 | [docs/evaluation.md](docs/evaluation.md) | The opt-in evaluation with a real model: what it measures and how to run it |
 | [docs/eval-results.md](docs/eval-results.md) | Results of four evaluation runs and what each change fixed |
 | [docs/db-schema.md](docs/db-schema.md) | Tables of both schemas |
-| [docs/adr/](docs/adr/) | Decisions 0001 to 0009 |
+| [docs/adr/](docs/adr/) | Decisions 0001 to 0010 |
 | [docs/demo-script.md](docs/demo-script.md) | A 7-minute live demo and what to do if it fails |
 | [docs/interview-notes.md](docs/interview-notes.md) | Design choices, trade-offs and honest limitations |
 | [docs/PROGRESS.md](docs/PROGRESS.md) | Phases, decisions and log |
@@ -319,8 +365,10 @@ Short list. The full list is in [docs/interview-notes.md](docs/interview-notes.m
 
 - The user's "yes" is checked by structure (a new message is required), not by language. The model still decides whether a message means yes. Consent is partly enforced by the prompt.
 - The model can invent a contact email that the user never gave (2 of 12 runs of one evaluation scenario, over four evaluations). The booking summary now shows the email and the assistant asks the user to check it, but there is no code guard. Nothing is booked before the user's yes.
-- There is no rate limit and no user login (the rate limit is planned for Phase 4). Do not expose this to the internet as it is.
-- `GET /api/chat/stream` carries the message in the URL, so proxy and platform access logs can see it (our own logs do not).
+- There is no rate limit and no user login (the rate limit is planned for Phase 4). The UI on port 3000 and the API on 8080 are published on loopback only for that reason. Do not expose this to the internet as it is.
+- nginx looks up the name `booking-assistant` once, when it starts. After `docker compose restart booking-assistant`, also restart the frontend (`docker compose restart frontend`), or the page may get 502 because the assistant has a new address.
+- Through nginx only `/api/chat`, `/api/chat/stream` and `/api/health` are reachable. `/api/admin/ingest` gives 404 on port 3000; `make ingest` calls the assistant on port 8080 directly.
+- Links in assistant replies are not clickable, by design (see [The web UI](#the-web-ui)).
 - The RAG similarity threshold (0.42) was tuned with `make eval` and the OpenAI embedding model only. Another embedding model needs its own run (see [docs/rag.md](docs/rag.md)).
 - Confirmation tokens do not hold seats, so a confirm can fail with `NOT_ENOUGH_SEATS`.
 - The demo data ages: it is relative to the day the database was created.
@@ -328,6 +376,7 @@ Short list. The full list is in [docs/interview-notes.md](docs/interview-notes.m
 ## Roadmap
 
 - Done and merged: MCP server (with the JPA refactor), assistant (chat, SSE, Session Memory, RAG), Docker Compose, README, demo script. On the `eval-rag-conversations` branch: the opt-in evaluation with a real model.
+- On the `phase-3b-spa` branch: the web UI (landing page and chat widget behind nginx) and `POST /api/chat/stream`.
 - Phase 4 (postponed until the owner says go): GitHub Actions (build and test) and a deploy to Railway, with a per-IP rate limit before any public URL is shared.
 - Phase 5: an Ollama profile (open-weight model, config only), with honest measurements.
 
