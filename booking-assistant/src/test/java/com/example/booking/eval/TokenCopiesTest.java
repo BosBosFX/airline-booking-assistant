@@ -18,7 +18,6 @@ class TokenCopiesTest {
 
     assertThat(copy.exact()).isTrue();
     assertThat(copy.mismatch()).isFalse();
-    assertThat(copy.distance()).isZero();
   }
 
   @Test
@@ -32,13 +31,12 @@ class TokenCopiesTest {
   }
 
   @Test
-  void aWrongCharacterIsAMismatchWithEditDistanceOne() {
+  void aWrongCharacterIsAMismatchWithTheLengths() {
     String wrong = ISSUED.substring(0, 10) + "X" + ISSUED.substring(11);
 
     TokenCopy copy = TokenCopies.compare(3, "cancel_booking", wrong, List.of("other", ISSUED));
 
     assertThat(copy.mismatch()).isTrue();
-    assertThat(copy.distance()).isEqualTo(1);
     assertThat(copy.sentLength()).isEqualTo(ISSUED.length());
     assertThat(copy.issuedLength()).isEqualTo(ISSUED.length());
   }
@@ -49,27 +47,21 @@ class TokenCopiesTest {
 
     TokenCopy copy = TokenCopies.compare(3, "cancel_booking", shorter, List.of(ISSUED));
 
+    assertThat(copy.mismatch()).isTrue();
     assertThat(copy.sentLength()).isEqualTo(ISSUED.length() - 1);
-    assertThat(copy.distance()).isEqualTo(1);
+    assertThat(copy.issuedLength()).isEqualTo(ISSUED.length());
     // The description is for the report: numbers only, never the token.
     assertThat(copy.describe()).doesNotContain(shorter).doesNotContain(ISSUED);
     assertThat(copy.toString()).doesNotContain(shorter).doesNotContain(ISSUED);
   }
 
   @Test
-  void aTokenThatWasNeverIssuedHasNoDistance() {
+  void aTokenThatWasNeverIssuedHasNoIssuedLength() {
     TokenCopy copy = TokenCopies.compare(1, "confirm_booking", "made-up-token", List.of());
 
     assertThat(copy.mismatch()).isTrue();
-    assertThat(copy.distance()).isEqualTo(-1);
+    assertThat(copy.issuedLength()).isEqualTo(-1);
     assertThat(copy.describe()).contains("no token had been issued");
-  }
-
-  @Test
-  void editDistanceCountsInsertDeleteAndSubstitute() {
-    assertThat(TokenCopies.editDistance("kitten", "sitting")).isEqualTo(3);
-    assertThat(TokenCopies.editDistance("", "abc")).isEqualTo(3);
-    assertThat(TokenCopies.editDistance("abc", "abc")).isZero();
   }
 
   private static Map<String, Object> event(String type, String payload) {
@@ -111,7 +103,7 @@ class TokenCopiesTest {
     assertThat(copies).hasSize(2);
     assertThat(copies.get(0).turn()).isEqualTo(2);
     assertThat(copies.get(0).mismatch()).isTrue();
-    assertThat(copies.get(0).distance()).isEqualTo(1);
+    assertThat(copies.get(0).sentLength()).isEqualTo(ISSUED.length());
     assertThat(copies.get(1).exact()).isTrue();
   }
 }

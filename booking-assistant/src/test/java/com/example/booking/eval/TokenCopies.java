@@ -16,8 +16,8 @@ import tools.jackson.databind.json.JsonMapper;
  * which looks like a bad model decision but is a copy error. This reads the conversation back from
  * Session Memory and compares each token sent with the tokens issued before it.
  *
- * <p>A token is a secret, so a {@link TokenCopy} holds only a verdict, an edit distance and two
- * lengths. The token text is never stored, reported or logged.
+ * <p>A token is a secret, so a {@link TokenCopy} holds only a verdict and two lengths. The token
+ * text is never stored, reported or logged.
  */
 final class TokenCopies {
 
@@ -27,18 +27,11 @@ final class TokenCopies {
    * @param turn 1-based user turn
    * @param exact the token sent equals a token issued earlier in the conversation
    * @param trimmedOnly equal only after trimming spaces (the server trims, so this still works)
-   * @param distance edit distance to the closest issued token; -1 when none was issued before
    * @param sentLength length of the token sent
-   * @param issuedLength length of the closest issued token; -1 when none was issued before
+   * @param issuedLength length of the newest token issued before; -1 when none was issued before
    */
   record TokenCopy(
-      int turn,
-      String tool,
-      boolean exact,
-      boolean trimmedOnly,
-      int distance,
-      int sentLength,
-      int issuedLength) {
+      int turn, String tool, boolean exact, boolean trimmedOnly, int sentLength, int issuedLength) {
 
     boolean mismatch() {
       return !exact && !trimmedOnly;
@@ -46,12 +39,12 @@ final class TokenCopies {
 
     /** For the failure entries of the report: numbers only. */
     String describe() {
-      if (distance < 0) {
+      if (issuedLength < 0) {
         return "turn %d, %s: token of %d characters, but no token had been issued before"
             .formatted(turn, tool, sentLength);
       }
-      return "turn %d, %s: token sent has %d characters, the closest issued token has %d, edit distance %d"
-          .formatted(turn, tool, sentLength, issuedLength, distance);
+      return "turn %d, %s: token sent has %d characters, the newest issued token has %d"
+          .formatted(turn, tool, sentLength, issuedLength);
     }
   }
 
@@ -111,37 +104,7 @@ final class TokenCopies {
   static TokenCopy compare(int turn, String tool, String sent, List<String> issued) {
     boolean exact = issued.contains(sent);
     boolean trimmed = issued.contains(sent.trim());
-    int distance = -1;
-    int issuedLength = -1;
-    for (String candidate : issued) {
-      int d = editDistance(sent.trim(), candidate);
-      if (distance < 0 || d < distance) {
-        distance = d;
-        issuedLength = candidate.length();
-      }
-    }
-    // An exact or trimmed match has distance 0 after trimming.
-    return new TokenCopy(
-        turn, tool, exact, !exact && trimmed, distance, sent.length(), issuedLength);
-  }
-
-  /** Levenshtein distance, two rows. */
-  static int editDistance(String a, String b) {
-    int[] previous = new int[b.length() + 1];
-    int[] current = new int[b.length() + 1];
-    for (int j = 0; j <= b.length(); j++) {
-      previous[j] = j;
-    }
-    for (int i = 1; i <= a.length(); i++) {
-      current[0] = i;
-      for (int j = 1; j <= b.length(); j++) {
-        int substitution = previous[j - 1] + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1);
-        current[j] = Math.min(substitution, Math.min(previous[j] + 1, current[j - 1] + 1));
-      }
-      int[] swap = previous;
-      previous = current;
-      current = swap;
-    }
-    return previous[b.length()];
+    int issuedLength = issued.isEmpty() ? -1 : issued.get(issued.size() - 1).length();
+    return new TokenCopy(turn, tool, exact, !exact && trimmed, sent.length(), issuedLength);
   }
 }
