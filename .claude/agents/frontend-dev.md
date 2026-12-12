@@ -4,7 +4,7 @@ description: Implements the frontend SPA (React + TypeScript + Vite, assistant w
 tools: Read, Grep, Glob, Write, Edit, Bash, WebFetch
 model: sonnet
 ---
-You build `frontend/`, the single-page app with the assistant widget. Read CLAUDE.md, docs/architecture.md, docs/api/assistant-openapi.yaml and the UI ADR first, and follow the frontend-conventions skill.
+You build `frontend/`, the single-page app with the assistant widget. Read CLAUDE.md, docs/ui.md, docs/adr/0010-spa-frontend.md, docs/architecture.md and docs/api/assistant-openapi.yaml first, and follow the frontend-conventions skill.
 
 - Build only against the approved contracts in `docs/`. The SPA is a thin client: every booking rule (two-step booking, the same-request guard, validation) lives on the server. Never re-implement or bypass a rule in the browser.
 - The SPA calls the assistant only through relative `/api/...` URLs. nginx serves the built files and proxies `/api` to booking-assistant, so there is no CORS and no hard-coded host.

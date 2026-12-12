@@ -11,7 +11,7 @@ description: House rules for the React + TypeScript + Vite SPA in frontend/ - la
 **Do**
 - Function components and hooks only. Keep state local; lift it only when two components need it. No global state library.
 - Type every API payload from docs/api/assistant-openapi.yaml by hand in `api/types.ts` (small, readable) rather than generating code.
-- Stream with `fetch` + `ReadableStream` + `TextDecoder`, parse SSE events line by line, and support `AbortController` so a closed widget or a new message cancels the stream.
+- Stream with `fetch` + `ReadableStream` + `TextDecoder`, parse SSE events line by line, and support `AbortController`: Stop, New conversation or page unload cancels the stream; closing the widget only hides it (docs/ui.md).
 - Show errors from the RFC 7807 body (`code`, `detail`, `correlationId`), not raw exceptions.
 - Accessible by default: real buttons, labels, `aria-live` on the message list, keyboard send (Enter) and focus management.
 - Relative URLs only (`/api/...`). The dev server proxies `/api` to `localhost:8080` (Vite `server.proxy`); in Docker, nginx does.
@@ -23,6 +23,6 @@ description: House rules for the React + TypeScript + Vite SPA in frontend/ - la
 - Add a dependency without a reason the owner can say in one sentence.
 - Log tokens, emails or names to the console.
 
-**nginx:** serve `dist/` with an SPA fallback to `index.html`; proxy `/api/` to booking-assistant with `proxy_buffering off`, `proxy_http_version 1.1` and a long `proxy_read_timeout` so SSE streams are not buffered or cut. Run as non-root.
+**nginx:** serve `dist/` with an SPA fallback to `index.html`; proxy only `= /api/chat`, `= /api/chat/stream` and `= /api/health` to booking-assistant (admin ingest is never exposed), with `proxy_buffering off`, `proxy_http_version 1.1` and `proxy_read_timeout 130s` so SSE streams are not buffered or cut (docs/ui.md section 10). Run as non-root.
 
 **Tests:** components and the SSE parser with a mocked `fetch` that streams scripted events (`token`, `sources`, `done`, `error`). No network, no real model, no browser E2E (owner decision).
