@@ -101,7 +101,7 @@ class EvalSuiteIT {
   @BeforeAll
   void prepare() throws Exception {
     meter = new UsageMeter(meterRegistry);
-    String judgeModel = EvalConfig.judgeModel().isBlank() ? chatModelName : EvalConfig.judgeModel();
+    String judgeModel = EvalConfig.judgeModel();
     judge = new Judge(chatModel, judgeModel, EvalConfig.judgeTemperature());
     conversations = new ConversationRunner(mvc, RealStack.DB);
 

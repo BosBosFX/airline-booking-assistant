@@ -52,9 +52,12 @@ final class EvalConfig {
     return number("eval.threshold.scenario", 0.66);
   }
 
-  /** Empty means: the same model as the assistant. */
+  /**
+   * The judge is a stronger model than the assistant's default, so it does not share the
+   * assistant's blind spots. EVAL_JUDGE_MODEL overrides it.
+   */
   static String judgeModel() {
-    return get("eval.judge.model", "");
+    return get("eval.judge.model", "gpt-5.4");
   }
 
   /** Empty means: 0, unless the model family rejects a temperature (see {@link Judge}). */

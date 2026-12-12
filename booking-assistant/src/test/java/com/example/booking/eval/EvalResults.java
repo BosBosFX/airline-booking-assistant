@@ -7,7 +7,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -67,11 +66,11 @@ final class EvalResults {
   private static final JsonMapper JSON =
       JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build();
 
-  final List<RetrievalRow> retrieval = Collections.synchronizedList(new ArrayList<>());
-  final List<UnansweredRetrievalRow> unansweredRetrieval =
-      Collections.synchronizedList(new ArrayList<>());
-  final List<AnswerRow> answers = Collections.synchronizedList(new ArrayList<>());
-  final List<RunRow> runs = Collections.synchronizedList(new ArrayList<>());
+  // Plain lists: JUnit runs the tests of this suite one at a time (no parallel execution).
+  final List<RetrievalRow> retrieval = new ArrayList<>();
+  final List<UnansweredRetrievalRow> unansweredRetrieval = new ArrayList<>();
+  final List<AnswerRow> answers = new ArrayList<>();
+  final List<RunRow> runs = new ArrayList<>();
 
   /** Tokens per phase: ingestion, retrieval, answers, judge, conversations. */
   final Map<String, Tokens> usage = new LinkedHashMap<>();
@@ -79,7 +78,7 @@ final class EvalResults {
   final Map<String, String> setup = new LinkedHashMap<>();
   private final long startedNanos = System.nanoTime();
 
-  synchronized void addUsage(String phase, Tokens tokens) {
+  void addUsage(String phase, Tokens tokens) {
     usage.merge(phase, tokens, Tokens::plus);
   }
 
@@ -261,7 +260,7 @@ final class EvalResults {
     md.append(
         "| Question | Expected | Rank | Hit@4 | Section@4 | Score of expected | Top score |\n");
     md.append("|---|---|---|---|---|---|---|\n");
-    for (RetrievalRow r : sortedById(retrieval)) {
+    for (RetrievalRow r : retrieval) {
       md.append(
           "| %s | %s | %s | %s | %s | %.3f | %.3f |\n"
               .formatted(
@@ -310,7 +309,7 @@ final class EvalResults {
     md.append(
         "| Question | Kind | Facts | File in sources | Don't know | Faithful | Correct | No invention | Result | ms |\n");
     md.append("|---|---|---|---|---|---|---|---|---|---|\n");
-    for (AnswerRow a : sortedById(answers)) {
+    for (AnswerRow a : answers) {
       md.append(
           "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %d |\n"
               .formatted(
@@ -355,7 +354,7 @@ final class EvalResults {
 
     md.append("\n## 5. Failures\n");
     boolean any = false;
-    for (RetrievalRow r : sortedById(retrieval)) {
+    for (RetrievalRow r : retrieval) {
       if (!r.hitAt4()) {
         any = true;
         md.append(
@@ -370,7 +369,7 @@ final class EvalResults {
                         .collect(Collectors.joining(", "))));
       }
     }
-    for (AnswerRow a : sortedById(answers)) {
+    for (AnswerRow a : answers) {
       if (!a.passed()) {
         any = true;
         md.append(
@@ -393,10 +392,6 @@ final class EvalResults {
       md.append("\nNone.\n");
     }
     return md.toString();
-  }
-
-  private static <T> List<T> sortedById(List<T> rows) {
-    return new ArrayList<>(rows);
   }
 
   private static String check(AnswerRow row, String key) {

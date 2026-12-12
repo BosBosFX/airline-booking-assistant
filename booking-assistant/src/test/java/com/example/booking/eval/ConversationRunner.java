@@ -61,6 +61,7 @@ final class ConversationRunner {
     List<String> failures = new ArrayList<>();
     List<String> replies = new ArrayList<>();
     List<TokenCopy> tokenCopies = List.of();
+    List<String> issuedTokens = List.of();
     try {
       for (int i = 0; i < scenario.turns().size(); i++) {
         Turn turn = scenario.turns().get(i);
@@ -83,8 +84,14 @@ final class ConversationRunner {
       failures.add("the run crashed: " + e);
     } finally {
       tokenCopies = tokenCopiesOf(conversationId);
-      evalDb.cleanUp(email);
+      issuedTokens = tokensIssued(startedAt);
+      evalDb.cleanUp(email, startedAt);
     }
+    // Nothing that reaches report.md or results.json may hold a token: not a reply that showed one
+    // (that run already failed) and not an exception text.
+    List<String> secrets = issuedTokens;
+    replies.replaceAll(text -> redact(text, secrets));
+    failures.replaceAll(text -> redact(text, secrets));
     // Details of a wrong copy go next to the failure they probably caused; numbers only.
     if (!failures.isEmpty()) {
       tokenCopies.stream()
@@ -101,6 +108,25 @@ final class ConversationRunner {
         tokenCopies,
         millis,
         meter.snapshot().minus(tokensBefore));
+  }
+
+  /** Replaces every token in the text, so a token can never reach the report. */
+  static String redact(String text, List<String> tokens) {
+    String redacted = text;
+    for (String token : tokens) {
+      if (!token.isBlank()) {
+        redacted = redacted.replace(token, "[confirmation token]");
+      }
+    }
+    return redacted;
+  }
+
+  private List<String> tokensIssued(Instant startedAt) {
+    try {
+      return evalDb.tokensSince(startedAt.toString());
+    } catch (RuntimeException e) {
+      return List.of();
+    }
   }
 
   /** A failure to read the session back must not hide the run's own result. */

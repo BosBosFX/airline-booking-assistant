@@ -11,7 +11,12 @@ import java.util.regex.Pattern;
  */
 final class TextChecks {
 
-  /** Ways the assistant says that it does not have the answer, in the words the prompt suggests. */
+  /**
+   * Ways the assistant says that it does not have the answer, in the words the prompt suggests.
+   * "customer support" alone counts as a don't-know, which is generous: an answer that invents a
+   * rule and then adds "contact customer support" passes this check. The noInvention judge check of
+   * the same question compensates; neither check is enough alone.
+   */
   private static final Pattern DONT_KNOW =
       Pattern.compile(
           "don'?t know|do not know|don.t have|do not have|no information|not sure|unable to"

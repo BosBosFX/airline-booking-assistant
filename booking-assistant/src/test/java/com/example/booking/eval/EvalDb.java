@@ -1,5 +1,6 @@
 package com.example.booking.eval;
 
+import java.time.Instant;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -32,19 +33,38 @@ final class EvalDb {
     recountSeats("SELECT fare_id FROM booking.booking WHERE reference = :r", reference);
   }
 
-  /** Removes what a run created for its own email, and gives its seats back. */
-  void cleanUp(String email) {
+  /**
+   * Removes what a run created and gives its seats back: everything of its own email, and also
+   * everything created since the run started (runs are sequential), because a model can book with
+   * an email the user never typed. Seeded bookings are older, so they are untouched here; {@link
+   * #restoreSeededBooking} puts those back.
+   */
+  void cleanUp(String email, Instant startedAt) {
+    String bookings =
+        "SELECT id FROM booking.booking WHERE contact_email = :e OR created_at >="
+            + " :t::timestamptz";
     db.sql(
-            "DELETE FROM booking.confirmation_token WHERE contact_email = :e OR booking_id IN"
-                + " (SELECT id FROM booking.booking WHERE contact_email = :e)")
+            "DELETE FROM booking.confirmation_token WHERE contact_email = :e OR created_at >="
+                + " :t::timestamptz OR booking_id IN ("
+                + bookings
+                + ")")
         .param("e", email)
+        .param("t", startedAt.toString())
         .update();
     List<Long> fares =
-        db.sql("SELECT DISTINCT fare_id FROM booking.booking WHERE contact_email = :e")
+        db.sql(
+                "SELECT DISTINCT fare_id FROM booking.booking WHERE contact_email = :e OR"
+                    + " created_at >= :t::timestamptz")
             .param("e", email)
+            .param("t", startedAt.toString())
             .query(Long.class)
             .list();
-    db.sql("DELETE FROM booking.booking WHERE contact_email = :e").param("e", email).update();
+    db.sql(
+            "DELETE FROM booking.booking WHERE contact_email = :e OR created_at >="
+                + " :t::timestamptz")
+        .param("e", email)
+        .param("t", startedAt.toString())
+        .update();
     for (Long fare : fares) {
       db.sql(
               "UPDATE booking.fare f SET seats_available = f.seats_total - COALESCE((SELECT"
