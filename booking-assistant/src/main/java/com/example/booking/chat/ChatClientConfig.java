@@ -2,6 +2,7 @@ package com.example.booking.chat;
 
 import com.example.booking.mcp.LoggingToolCallbackProvider;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
 import org.springframework.ai.session.SessionService;
 import org.springframework.ai.session.advisor.SessionAdvisors;
 import org.springframework.ai.session.compaction.TurnCountTrigger;
@@ -25,6 +26,7 @@ class ChatClientConfig {
   ChatClient chatClient(
       ChatClient.Builder builder,
       SessionService sessionService,
+      QuestionAnswerAdvisor policyAdvisor,
       ObjectProvider<ToolCallbackProvider> toolProviders,
       @Value("classpath:prompts/system.st") Resource systemPrompt) {
     // The tools are not listed here. The MCP client starter exposes the server's tools as a
@@ -42,6 +44,9 @@ class ChatClientConfig {
                     new TurnCountTrigger(COMPACT_AFTER_TURNS),
                     WindowCompactionStrategy.builder().lastTurns(KEEP_TURNS).build())
                 .build())
+        // Default order 0, below the session advisors: the history stores the user's own words,
+        // and the policy chunks are added only to what the model sees.
+        .defaultAdvisors(policyAdvisor)
         .defaultToolCallbacks(tools)
         .build();
   }

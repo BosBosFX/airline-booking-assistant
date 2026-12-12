@@ -13,6 +13,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.ChatClientResponse;
+import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
+import org.springframework.ai.document.Document;
 import org.springframework.ai.session.advisor.SessionAdvisors;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.stereotype.Service;
@@ -38,11 +41,40 @@ public class ChatService {
 
   public ChatResponse chat(ChatRequest request) {
     long start = System.nanoTime();
-    String reply = prompt(request).call().content();
+    ChatClientResponse response = prompt(request).call().chatClientResponse();
     log.info("chat outcome=ok durationMs={}", millisSince(start));
-    // Sources come with RAG; until then the list is empty.
-    return new ChatResponse(
-        request.conversationId(), Objects.requireNonNullElse(reply, ""), List.of());
+    return new ChatResponse(request.conversationId(), replyText(response), sources(response));
+  }
+
+  private static String replyText(ChatClientResponse response) {
+    org.springframework.ai.chat.model.ChatResponse chatResponse = response.chatResponse();
+    String text =
+        chatResponse == null || chatResponse.getResult() == null
+            ? null
+            : chatResponse.getResult().getOutput().getText();
+    return Objects.requireNonNullElse(text, "");
+  }
+
+  /**
+   * The chunks the advisor gave the model, one entry per file and section. Empty when nothing
+   * passed the similarity threshold, which is also when the model is told to say it does not know.
+   */
+  private static List<SourceRef> sources(ChatClientResponse response) {
+    if (!(response.context().get(QuestionAnswerAdvisor.RETRIEVED_DOCUMENTS)
+        instanceof List<?> retrieved)) {
+      return List.of();
+    }
+    return retrieved.stream()
+        .filter(Document.class::isInstance)
+        .map(doc -> ((Document) doc).getMetadata())
+        .filter(meta -> meta.get("source") != null)
+        .map(meta ->
+            new SourceRef(
+                meta.get("source").toString(),
+                String.valueOf(meta.get("title")),
+                String.valueOf(meta.get("section"))))
+        .distinct()
+        .toList();
   }
 
   /**
