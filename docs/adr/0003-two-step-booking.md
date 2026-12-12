@@ -10,7 +10,7 @@ An LLM decides when to call tools, so a misunderstanding or a prompt injection c
 ## Alternatives
 - A single `book_flight` call and trust the prompt: no structural pause for consent; retries double-book.
 - Holding seats at prepare time: needs a release job for expired holds; more moving parts.
-- A deterministic "yes" check in the assistant: stronger, but more code; noted as a possible later step.
+- A deterministic "yes" check in the assistant: more code and language handling; the structural same-request rule of ADR 0009 was chosen instead.
 
 ## Consequences
-Every state change has a summary and a user turn before it. Seats are not held, so confirm can fail with `NOT_ENOUGH_SEATS`. Consent is still enforced by the prompt, not by code: a known, documented limit.
+Every state change has a summary and a user turn before it. Seats are not held, so confirm can fail with `NOT_ENOUGH_SEATS`. Consent was first enforced by the prompt only, a known limit; ADR 0009 adds a code check in the assistant (a token issued in a chat request cannot be used in the same request), so the user always has a turn between the summary and the action.

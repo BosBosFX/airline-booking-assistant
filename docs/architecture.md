@@ -154,7 +154,7 @@ sequenceDiagram
 | Admin ingest | `POST /api/admin/ingest` needs `X-Admin-Key`, compared in constant time (`MessageDigest.isEqual`). If `ADMIN_API_KEY` is blank, the endpoint always returns 401 (fail closed). |
 | Assistant to MCP server | The server has no public domain (Railway private networking only). Every request except `/actuator/health` needs `X-API-Key`, checked by a servlet filter in constant time. Missing or wrong key: 401, nothing logged except the outcome. |
 | Booking data | Lookup needs reference + email; wrong reference and wrong email give the same `BOOKING_NOT_FOUND` (no oracle). Tools return only the caller's booking. See open question 1 for `list_bookings_by_email`. |
-| State changes | Only through `confirm_booking` / `cancel_booking` with a single-use, expiring token issued by the server. Tokens are random (32 bytes, base64url) and bound to one action and one booking or fare. |
+| State changes | Only through `confirm_booking` / `cancel_booking` with a single-use, expiring token issued by the server. Tokens are random (32 bytes, base64url) and bound to one action and one booking or fare. The assistant also refuses a token that was issued in the same chat request (`ConfirmationGuard`, ADR 0009), so the user's "yes" must come in a new message. |
 | Database | One DB user per app. Each user owns only its own schema. `search_path` is set per app. The `vector` extension is created once by the superuser init script, not by the apps. |
 | Secrets | Env vars only; `.env.example` lists names, never values. Never logged. |
 | Logs | Correlation id, tool name, duration, outcome. Never emails, names, references, tokens or API keys. |
@@ -163,7 +163,7 @@ sequenceDiagram
 **Known limits (demo).**
 
 - **The stream carries the message in the URL.** `GET /api/chat/stream?conversationId=...&message=...` puts the user's text (and the conversation id, which is the key to the stored conversation) in the query string, so a proxy, a load balancer or the hosting platform may write it to an access log, and a browser keeps it in its history. We accept this for the demo because the browser's `EventSource` can only make GET requests without a body, which keeps the web page to a few lines. The application's own logs never contain it: the logs hold no query string, and a test checks that a streamed message does not appear in the captured output. The alternative, if this ever matters, is `POST /api/chat/stream` with a JSON body read through `fetch` and a stream reader (more client code, no `EventSource`). Do not put real personal data in demo messages, and do not turn on access logs for the platform without removing the query string.
-- (to be replaced) The user's "yes" is enforced by the system prompt and by the token pattern (a summary always comes before the action). It is not enforced deterministically: a prompt-injected model could call confirm right after prepare. A later step could make the assistant reject a confirm whose token was issued in the same turn.
+- **The user's yes is checked by structure, not by language.** Code guarantees that the user had a turn between the summary and the action (ADR 0009: a token issued in a chat request cannot be used by `confirm_booking` or `cancel_booking` in the same request, for POST and stream). Code does not decide that the user's next message really was a yes: that stays with the system prompt and the model, so a model that is fooled into reading "maybe" as yes can still confirm in the next turn. A deterministic yes classifier was considered and rejected (ADR 0009).
 
 ## 5. Guardrails (system prompt outline)
 
@@ -174,6 +174,8 @@ File: `booking-assistant/src/main/resources/prompts/system.st`.
 3. Truth: flight, price, seat, booking and status data comes **only** from tool results. Never invent flights, prices, references or tokens.
 4. Booking: collect origin, destination, date, passenger first and last names, contact email and fare class. Search, let the user choose, call `prepare_booking`, show the summary (flight, times, fare, passengers, total, expiry) and ask an explicit yes/no question. Call `confirm_booking` **only** after the user's explicit yes in a later message. If the user changes anything, prepare again. Never show the token to the user.
 5. Cancel: same pattern with `cancel_booking` (first call without a token, then after the yes, a call with the token).
+
+   Code backs rules 4 and 5: the assistant refuses `confirm_booking`, and `cancel_booking` with a token, when the token was issued in the same chat request, and returns `USER_CONFIRMATION_REQUIRED` (a model-readable error: show the summary, wait for the reply). The prompt tells the model what to do when it sees that error.
 6. Privacy: booking lookups need reference + email (plus last name for lists). Never reveal data the user did not prove they own. Do not repeat the full email back unnecessarily.
 7. Errors: relay tool error messages in plain words and suggest the next step (for example, "the offer expired, shall I prepare it again?").
 8. Policies: answer policy questions only from the "Policy context" block and cite the source file, e.g. "(Source: baggage.md)". If the context is empty or does not answer the question, say you don't know and suggest contacting Aurora Air support. Never use general knowledge about real airlines.
@@ -338,8 +340,9 @@ booking-assistant/
                IngestResponse, RagConfig (QuestionAnswerAdvisor bean)
     mcp/       McpClientConfig (request customizer: X-API-Key + X-Correlation-Id;
                McpClientCustomizer<McpClient.SyncSpec> for the transport context),
-               McpToolCallbacks (wraps the MCP tools: name/outcome/duration log line, and
-               "server unreachable" becomes BookingServiceUnavailableException)
+               McpToolCallbacks (wraps the MCP tools: name/outcome/duration log line, "server
+               unreachable" becomes BookingServiceUnavailableException, the correlation id is carried
+               to the calling thread), ConfirmationGuard (per-request set of issued tokens, ADR 0009)
     security/  AdminKeyInterceptor (MVC HandlerInterceptor on /api/admin/**; throws
                AdminUnauthorizedException, which GlobalExceptionHandler maps to the 401 ProblemDetail),
                AdminKeyConfig (registers it)
