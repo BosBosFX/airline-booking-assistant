@@ -13,7 +13,7 @@ Do this 30 minutes before, not on stage.
 3. Fresh data: `make reset`. The demo data is relative to the day the database was created, and the "delayed flight today" only exists on that day. `make reset` also removes bookings made in earlier runs.
 4. `make ingest`. Expect `HTTP 200` and JSON like `{"documents":7,"chunks":42,"vectorTable":"vector_store_openai"}` (the chunk count may differ). Start-up already fills an empty table, so this only proves that the key and the embedding call work.
 5. `curl -s http://localhost:8080/api/health` shows `"status":"UP"`.
-6. Rehearse the policy question of step 3 once. The similarity threshold (0.45) is not tuned, and you want to see `sources` filled before you are on stage. Then run `make reset` again, because the rehearsal wrote data.
+6. Rehearse the policy question of step 3 once. The similarity threshold (0.42) was tuned with the evaluation, but you still want to see `sources` filled before you are on stage. Then run `make reset` again, because the rehearsal wrote data.
 7. Terminal 1 (commands): paste the helper below. Terminal 2: `docker compose logs -f --no-log-prefix | grep --line-buffered 'tool=' | jq -r '[.service.name, .correlationId, .message] | @tsv'`.
 8. Start the Inspector once (`npx @modelcontextprotocol/inspector`) so the download is done. Have `MCP_API_KEY` from `.env` ready to paste.
 
@@ -85,7 +85,7 @@ Optional, 10 seconds, the "I don't know" path:
 ask "Does Aurora Air have a lounge?" demo-rag-unknown | jq
 ```
 
-No document talks about lounges, so expect "I don't know" and `"sources":[]`. Rehearse this one too: the threshold is untuned.
+No document talks about lounges, so expect "I don't know" and `"sources":[]`. Rehearse this one too: a question about a topic that is in no document can still score above the threshold (see docs/rag.md).
 
 ### 4. Book with two-step confirmation (1:45)
 

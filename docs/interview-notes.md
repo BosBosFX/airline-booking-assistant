@@ -60,7 +60,7 @@ Look at: `docs/adr/0005-session-memory-jdbc.md`, `ChatClientConfig`.
 
 ### 9. RAG with pgvector and QuestionAnswerAdvisor
 
-Policy answers come from seven fictional markdown documents. They are split by heading, each chunk starts with a `[Source: file - title - section]` line, and chunks are stored in pgvector inside the same Postgres. `QuestionAnswerAdvisor` retrieves the top 4 chunks with similarity of at least 0.45 and I wrote my own prompt template for it; the default one tells the model to refuse anything outside the context, which would block tool use. The trade-off is that every user message costs one embedding call, including "yes", because the code does not decide which messages are policy questions; and the threshold is a starting value, not a tuned one.
+Policy answers come from seven fictional markdown documents. They are split by heading, each chunk starts with a `[Source: file - title - section]` line, and chunks are stored in pgvector inside the same Postgres. `QuestionAnswerAdvisor` retrieves the top 4 chunks with similarity of at least 0.42 and I wrote my own prompt template for it; the default one tells the model to refuse anything outside the context, which would block tool use. The trade-off is that every user message costs one embedding call, including "yes", because the code does not decide which messages are policy questions; and the threshold (0.42) is tuned for one embedding model on 30 answerable and 8 unanswerable questions, so a different model needs a new run of `make eval`.
 
 Look at: `docs/rag.md`, `KnowledgeIngestionService`, `prompts/rag.st`, `docs/adr/0002-pgvector.md`.
 
@@ -122,7 +122,7 @@ Look at: `docs/architecture.md` section 8.
 | Token lifetime 10 minutes, booking and cancel cutoff 2 hours before departure | `application.yml` of the server (`app.booking`) |
 | Max 6 passengers | `Inputs.MAX_PASSENGERS`, DB `CHECK` on `booking` |
 | Message max 2000 characters, `conversationId` must be a UUID | `ChatRequest` |
-| RAG: top 4 chunks, similarity at least 0.45, chunk size 600 tokens, overlap 40 | `application.yml` of the assistant, `KnowledgeIngestionService` |
+| RAG: top 4 chunks, similarity at least 0.42, chunk size 600 tokens, overlap 40 | `application.yml` of the assistant, `KnowledgeIngestionService` |
 | Session time-to-live 7 days; after 20 turns the model gets the last 10 | `application.yml`, `ChatClientConfig` |
 | MCP client timeout 30 s; streaming request timeout 120 s | `application.yml` of the assistant |
 
@@ -131,7 +131,7 @@ No performance numbers are given, because none were measured.
 ## Honest limitations
 
 - **Consent is only partly enforced in code.** Code guarantees a user message between the summary and the confirm (ADR 0009). The prompt and the model still decide that the message is a yes. A user who is tricked into typing yes, or a model that reads "maybe" as yes, can confirm. The guard also fails open if the tool result format changes so that the token is not found (the real-server tests would fail first).
-- **The RAG threshold (0.45) is untuned.** It was never checked against the real embedding model. Real questions may get "I don't know", or unrelated chunks may get through. The knob is `app.rag.similarity-threshold`.
+- **The RAG threshold (0.42) is tuned on a small question set.** `make eval` shows that every answerable question keeps its chunk, but a question about a topic that is in no document can still score above it (6 of 8 are dropped); the model's "I don't know" rule has to catch the rest. The knob is `app.rag.similarity-threshold`.
 - **No rate limit and no user login yet.** Anyone who can reach `/api/chat` can spend OpenAI money. Today the protection is a 2000-character limit, an unguessable `conversationId`, and a monthly budget cap that the owner sets on the OpenAI project (an account setting, not code). A per-IP rate limit is planned for Phase 4, before any public URL is shared.
 - **Bookings are protected by knowledge only.** A reference plus the contact email (plus a passenger's last name for lists) is the proof of ownership. That is a demo-level rule, not authentication. A wrong email and a wrong reference give the same answer, so references cannot be probed.
 - **The message is in the SSE URL.** `GET /api/chat/stream?message=...` can end up in proxy or platform access logs and in browser history. Our own logs never hold it, and a test checks that. The alternative is `POST` with a body read through `fetch`.

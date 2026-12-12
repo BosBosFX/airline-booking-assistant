@@ -110,7 +110,7 @@ sequenceDiagram
 
   U->>A: POST /api/chat {conversationId, "How many cabin bags can I bring?"}
   A->>L: embed question (EmbeddingModel)
-  A->>V: similarity search topK=4, threshold=0.45
+  A->>V: similarity search topK=4, threshold=0.42
   V-->>A: chunks (each text starts with "[Source: baggage.md - Baggage - Cabin baggage]")
   A->>L: system prompt + history + question + policy context
   L-->>A: "One cabin bag up to 8 kg ... (Source: baggage.md)"
@@ -192,7 +192,7 @@ The default template is not used because it tells the model to refuse anything n
 | Feature boundary (server) | `booking -> flight` only, through `FlightService`. Flight repositories are package-private. | The compiler enforces the boundary; `BookingServiceTest` mocks one service instead of SQL helpers. `booking` may still hold flight entities (`Booking -> Fare`). |
 | MCP protocol | **STATELESS** (see API notes) | All state (tokens, bookings) is in Postgres; no MCP session to lose on restart. We give up server-to-client requests (sampling, elicitation), which we don't use. |
 | Tool errors | Each tool runs through one helper, `ToolExecutor`, which returns a `CallToolResult` with `isError=true` and `{"error":{"code","message"}}` | One place for error mapping and for the name/duration/outcome log line. If a tool just throws, Spring AI writes the message twice (message plus root cause). |
-| RAG advisor | **`QuestionAnswerAdvisor`** with a custom template, topK 4, threshold 0.45 (configurable) | One class, one builder; the retrieved docs are in the response context for `sources`. `RetrievalAugmentationAdvisor` needs a retriever and an augmenter, and its default empty-context rule replaces the query, which breaks tool use. |
+| RAG advisor | **`QuestionAnswerAdvisor`** with a custom template, topK 4, threshold 0.42 (configurable, tuned with the eval) | One class, one builder; the retrieved docs are in the response context for `sources`. `RetrievalAugmentationAdvisor` needs a retriever and an augmenter, and its default empty-context rule replaces the query, which breaks tool use. |
 | Citations | At ingestion time, each chunk's text starts with `[Source: <file> - <title> - <section>]`; the API also returns `sources` from the advisor context | The advisor passes only chunk text to the model (it joins `Document::getText`), so the citation must be in the text. |
 | Memory | `SessionAdvisors` (Session Memory, JDBC), compaction `TurnCountTrigger(20)` + `WindowCompactionStrategy.lastTurns(10)` | Tool calls and tool results are stored in the session, so the token from prepare is still there when the user says yes. |
 | Vector tables | One table per profile: `vector_store_openai` (1536), `vector_store_ollama` (768), both created by one static Flyway migration | No mixing of vectors. Not done with Flyway placeholders: a versioned migration runs once per database, so it would only ever create the first profile's table. |
@@ -248,7 +248,7 @@ app:
   mcp.api-key: ${MCP_API_KEY}
   admin.api-key: ${ADMIN_API_KEY:}
   cors.allowed-origins: ${CORS_ALLOWED_ORIGINS:}
-  rag: { top-k: 4, similarity-threshold: 0.45 }
+  rag: { top-k: 4, similarity-threshold: 0.42 }
   knowledge.ingest-on-startup: true                 # only when the table is empty
 ```
 
@@ -449,7 +449,7 @@ Pages are under `https://docs.spring.io/spring-ai/reference/` (2.1.0 is the curr
 - `MarkdownDocumentReader` facts that shape the documents: it makes one `Document` per heading with metadata `title` (the heading text) and `category` (`header_N`); the heading text itself is not part of the content; a heading with no text under it yields no `Document` (so the document title is read from the file's first `# ` line); and **it joins the paragraphs of one section with no separator** ("word.Next"), while list items and line breaks get a space. Knowledge files therefore use one paragraph or one list per section (a test fails on a glued sentence).
 - The default `QuestionAnswerAdvisor` template is `{query}` + context + "if the answer is not in the context, say you can't answer"; our `prompts/rag.st` replaces it. The template is rendered with `{query}` and `{question_answer_context}` only, so it can hold no other curly braces. Its wording "[Source: ...]" appears in every prompt, so a test that looks for citations must match the chunk header pattern, not the bare text.
 - The advisor order makes the session store the user's own text: `SessionMemoryAdvisor` (HIGHEST_PRECEDENCE+1000) runs before `QuestionAnswerAdvisor` (0), so the history holds "How many cabin bags can I bring?" and only the current message carries chunks (tested).
-- Every user message costs one embedding call (also "yes"), and one more per tool round. The similarity threshold of 0.45 is the architecture's value and is **not tuned** against `text-embedding-3-small` (no key in this environment); `app.rag.similarity-threshold` is the knob.
+- Every user message costs one embedding call (also "yes"), and one more per tool round. The similarity threshold was 0.45 (the architecture's starting value) and is 0.42 after the first real-model evaluation with `text-embedding-3-small` (docs/rag.md); `app.rag.similarity-threshold` is the knob.
 
 **Other facts.** OpenAI keys: `spring.ai.openai.api-key`, `spring.ai.openai.chat.model` (default `gpt-5-mini`; GPT-5 models reject `temperature`, so we don't set it), `spring.ai.openai.embedding.model`. Streaming "is only supported via the Reactive stack"; here the reactive classes come in transitively with the OpenAI starter. - api/chat/openai-chat.html, api/chatclient.html
 

@@ -286,7 +286,7 @@ Short list. The full list is in [docs/interview-notes.md](docs/interview-notes.m
 
 - The user's "yes" is checked by structure (a new message is required), not by language. The model still decides whether a message means yes.
 - There is no rate limit and no user login. Do not expose this to the internet as it is.
-- The RAG similarity threshold (0.45) has not been tuned with the real embedding model.
+- The RAG similarity threshold (0.42) was tuned with `make eval` and the OpenAI embedding model only. Another embedding model needs its own run (see [docs/rag.md](docs/rag.md)).
 - Confirmation tokens do not hold seats, so a confirm can fail with `NOT_ENOUGH_SEATS`.
 - The demo data ages: it is relative to the day the database was created.
 
