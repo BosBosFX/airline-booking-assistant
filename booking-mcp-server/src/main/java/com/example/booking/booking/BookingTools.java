@@ -57,7 +57,9 @@ public class BookingTools {
   @McpTool(
       name = "prepare_booking",
       description =
-          "Step 1 of 2 to book a flight. Checks the flight, fare class and seats, and returns a"
+          "Step 1 of 2 to book a flight. Every parameter is required: before calling it, ask the"
+              + " user for any missing detail (passenger names, contact email, fare class, date);"
+              + " never guess or leave one out. Checks the flight, fare class and seats, and returns a"
               + " price summary plus a single-use confirmationToken that expires in 10 minutes."
               + " It does NOT book and does NOT hold seats. After calling it, show the summary to"
               + " the user (flight, times, fare, passengers, total price) and ask for an explicit"

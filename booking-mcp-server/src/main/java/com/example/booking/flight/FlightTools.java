@@ -23,7 +23,8 @@ public class FlightTools {
       name = "search_flights",
       description =
           "Searches Aurora Air flights from an origin to a destination airport on one date."
-              + " Returns up to 10 flights, ordered by departure time, with the fare classes that"
+              + " Origin and destination are 3-letter airport codes, not city codes or names: map"
+              + " the city the user names to its airport. Returns up to 10 flights, ordered by departure time, with the fare classes that"
               + " still have enough seats for the given number of passengers, and the price per"
               + " passenger and in total. Use this before prepare_booking. Use it for availability"
               + " and prices, not for the live status of a flight (use get_flight_status)."
@@ -31,8 +32,16 @@ public class FlightTools {
       annotations =
           @McpAnnotations(readOnlyHint = true, idempotentHint = true, openWorldHint = false))
   public CallToolResult searchFlights(
-      @McpToolParam(description = "Origin airport IATA code, e.g. AMS.") String origin,
-      @McpToolParam(description = "Destination airport IATA code, e.g. LHR.") String destination,
+      @McpToolParam(
+              description =
+                  "Origin airport code, 3 letters, e.g. AMS. City codes such as LON or PAR are not"
+                      + " accepted; use the city's airport (London is LHR).")
+          String origin,
+      @McpToolParam(
+              description =
+                  "Destination airport code, 3 letters, e.g. LHR. City codes such as LON or PAR are"
+                      + " not accepted; use the city's airport (London is LHR).")
+          String destination,
       @McpToolParam(
               description =
                   "Departure date in the origin's local time, yyyy-MM-dd. Not in the past.")
