@@ -10,7 +10,6 @@ info:
     The contract has one 4xx code: other client errors from Spring MVC (404 unknown path, 405 wrong method, 415 wrong media type) also use `VALIDATION_ERROR`.
     A request with an unknown JSON field is invalid (400). `conversationId` is case-insensitive (upper and lower case spellings are the same conversation).
     If the MCP server dies after the tools were listed, a tool call that fails on the network also ends the request with 503 (the model never sees that failure).
-    Streaming tool calls carry no `X-Correlation-Id` to the MCP server (see architecture.md section 9).
     Tool errors (for example an expired confirmation token) are not HTTP errors: the model explains
     them in `reply` with status 200.
 servers:
@@ -116,7 +115,9 @@ paths:
     post:
       operationId: ingestKnowledge
       summary: Re-ingest the knowledge docs into the active profile's vector table.
-      description: Idempotent. Existing chunks of each source file are deleted before re-adding.
+      description: |
+        Idempotent. Existing chunks of each source file are deleted before re-adding, in one transaction: if the embedding provider fails (502) the old chunks stay. The assistant also ingests at start-up, but only when the table is empty (`app.knowledge.ingest-on-startup`).
+        The key is checked before anything else, so a request without it never reaches the embedding provider.
       security:
         - AdminKey: []
       parameters:
@@ -172,7 +173,7 @@ components:
         reply: { type: string }
         sources:
           type: array
-          description: Knowledge chunks given to the model for this answer (unique by source + section). Empty when none passed the similarity threshold.
+          description: Knowledge chunks given to the model for this answer (unique by source + section, at most `app.rag.top-k` chunks went in). Empty when none passed the similarity threshold, which is also when the model is told to say it does not know.
           items: { $ref: '#/components/schemas/SourceRef' }
     SourceRef:
       type: object

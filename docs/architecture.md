@@ -240,9 +240,11 @@ spring:
     vectorstore.pgvector:
       initialize-schema: false                      # Flyway owns the tables
       schema-name: assistant
-      schema-validation: true
+      schema-validation: true                       # fail at start-up on a missing table or a wrong vector size (tested)
       index-type: HNSW
       distance-type: COSINE_DISTANCE
+      # table-name and dimensions are NOT here: they are per profile (application-openai.yml:
+      # vector_store_openai / 1536; the test profile uses the same)
 spring.jackson.deserialization.fail-on-unknown-properties: true   # the contract says unknown request fields are invalid
 spring.mvc.async.request-timeout: 120s   # SSE with tool calls can outlast Tomcat's 30 s async default
 management.endpoints.web:
@@ -340,13 +342,14 @@ booking-assistant/
     BookingAssistantApplication.java
     chat/      ChatController (POST + SSE), ChatService, ChatClientConfig (system prompt, session advisors,
                tools), ChatRequest (validation), ChatResponse, SourceRef
-    knowledge/ KnowledgeIngestionService, StartupIngestion (ApplicationRunner), AdminController,
-               RagConfig (QuestionAnswerAdvisor bean)
+    knowledge/ KnowledgeIngestionService (read, split, label, delete-then-add, in one transaction),
+               StartupIngestion (ApplicationRunner, only when the table is empty), AdminController,
+               IngestResponse, RagConfig (QuestionAnswerAdvisor bean)
     mcp/       McpClientConfig (request customizer: X-API-Key + X-Correlation-Id;
                McpClientCustomizer<McpClient.SyncSpec> for the transport context),
                LoggingToolCallbackProvider (wraps the MCP tools: name/outcome/duration log line, and
                "server unreachable" becomes BookingServiceUnavailableException)
-    security/  AdminKeyFilter
+    security/  AdminKeyFilter (servlet filter on /api/admin/**; writes its own 401 ProblemDetail)
     web/       CorsConfig
     error/     ErrorCode (enum), Problems (failure -> code -> ProblemDetail, shared by REST and SSE),
                BookingServiceUnavailableException, GlobalExceptionHandler (extends
@@ -358,13 +361,13 @@ booking-assistant/
     db/migration/V1__session_memory.sql, V2__vector_store.sql
 ```
 
-The assistant has no repository classes of its own: the session tables are used by Spring AI's `JdbcSessionRepository` and the vector tables by `PgVectorStore`. The empty-table check before startup ingestion is one `JdbcClient` count.
+The assistant has no repository classes of its own: the session tables are used by Spring AI's `JdbcSessionRepository` and the vector tables by `PgVectorStore`. The empty-table check before startup ingestion is one `JdbcClient` `NOT EXISTS` query; the schema and table names come from `PgVectorStoreProperties` (the store's own settings) and are checked against `[A-Za-z0-9_]{1,64}` before they go into the SQL.
 
 ## 9. Observability
 
 - **Correlation id.** The assistant's `CorrelationIdFilter` accepts `X-Correlation-Id` if it matches `[A-Za-z0-9-]{1,64}`, otherwise it generates a UUID. It puts the id in MDC (`correlationId`) and echoes it in the response header and in every `ProblemDetail`. For MCP calls, a `McpClientCustomizer<McpClient.SyncSpec>` sets `transportContextProvider(() -> McpTransportContext.create(Map.of("correlationId", MDC.get(...))))`, and the `McpSyncHttpClientRequestCustomizer` bean copies it into the `X-Correlation-Id` header. The server's `CorrelationIdFilter` reads it into MDC.
 - **Tool log line** (server, `ToolExecutor`; also logged by the assistant around each tool callback, in `LoggingToolCallbackProvider`): `tool=prepare_booking outcome=ok durationMs=42`, `outcome=TOKEN_EXPIRED` (the code is read from the server's error text), or `outcome=UNAVAILABLE` when the server could not be reached. No arguments.
-- **Streaming and the correlation id (verified in Phase 2).** `transportContextProvider` is called on the thread that makes the tool call. On `POST /api/chat` that is the request thread, so the id reaches the server (tested). On `GET /api/chat/stream` the tool loop runs on a Reactor thread without the MDC, so the MCP call carries **no** `X-Correlation-Id` and the server logs its own id; the assistant's own tool log line also lacks the id there. Known limit; a fix would need context-propagation for the MDC.
+- **Streaming and the correlation id (Phase 2).** `transportContextProvider` is called on the thread that makes the tool call. On `POST /api/chat` that is the request thread. On `GET /api/chat/stream` the tool loop runs on a Reactor thread without the MDC (verified in 2a: no id reached the server). Fixed in 2b without any context-propagation library: `LoggingToolCallbackProvider.getToolCallbacks()` runs on the request thread (the ChatClient builds its request there; tested, a failure to list the tools is a plain 503 before the stream starts), so it reads the id from the MDC and gives it to each wrapped callback; the callback puts the id back into the MDC of whatever thread runs the call, only when that thread has none, and removes it afterwards. The id then reaches the server header and the assistant's tool log line (tested for both the wrapper on a bare thread and a real stream).
 - **Health.** Actuator health with DB checks; details are not shown publicly.
 - **Structured logs.** `logging.structured.format.console=ecs`.
 
@@ -373,7 +376,7 @@ The assistant has no repository classes of its own: the session tables are used 
 - Server unit tests: `BookingService` with a fixed `Clock`, mocking its own repositories and `FlightService` (never flight repositories). Covers token expiry, reuse, idempotent confirm, seats, cutoff, cancel rules and the reference + email check.
 - Server integration: Testcontainers `pgvector/pgvector:pg18` with Flyway and the real entities. Covers the entity mappings against the migrated schema (incl. the `jsonb` passengers), the conditional seat update under two concurrent confirms, the same-token race, and two concurrent cancels with different tokens (seats released once).
 - MCP contract test: start the server on a random port, connect a real `McpSyncClient`, assert the 7 tool names, their required params and a happy-path call; a missing key gives 401.
-- Assistant E2E: stub `ChatModel` (scripted `AssistantMessage` with `ToolCall`s, then text) and stub `EmbeddingModel` (deterministic keyword-bucket vectors, 1536 dims, never all zeros). The MCP server runs in the same test (random port) or as a Testcontainers image. Covers search, prepare, "yes", confirm; a RAG answer with a source; and the "don't know" path (no chunk above the threshold, `sources` empty). No OpenAI in CI.
+- Assistant E2E: stub `ChatModel` (scripted `AssistantMessage` with `ToolCall`s, then text) and stub `EmbeddingModel` (`KeywordEmbeddingModel`: deterministic keyword-bucket vectors, size taken from the configured `dimensions`, never all zeros; it can be told to fail, to test rollback). The MCP server runs in the same test (random port) or as a Testcontainers image. Covers search, prepare, "yes", confirm; a RAG answer with a source; and the "don't know" path (no chunk above the threshold, `sources` empty). No OpenAI in CI.
 
 ## 11. API notes (verified against Spring AI 2.1.0 docs and the v2.1.0 source, 2026-12-12)
 
@@ -403,7 +406,7 @@ Pages are under `https://docs.spring.io/spring-ai/reference/` (2.1.0 is the curr
 - JDBC: tables `AI_SESSION`, `AI_SESSION_INDEX`, `AI_SESSION_EVENT`; `spring.ai.session.repository.jdbc.initialize-schema` = `embedded` (default) / `always` / `never`; script `org/springframework/ai/session/jdbc/schema-postgresql.sql`. The docs allow copying the script into a migration tool. Names are unqualified, so the schema comes from `search_path`. `spring.ai.session.time-to-live` defaults to 60d. - api/session/jdbc.html, source script
 
 **4. RAG.**
-- `QuestionAnswerAdvisor` is in `spring-ai-vector-store-advisor` (package `org.springframework.ai.chat.client.advisor.vectorstore`); `RetrievalAugmentationAdvisor` is in `spring-ai-rag`. Builder: `QuestionAnswerAdvisor.builder(vectorStore).searchRequest(SearchRequest.builder().similarityThreshold(..).topK(..).build()).promptTemplate(..)`. The template needs `{query}` and `{question_answer_context}`. - api/retrieval-augmented-generation.html
+- (Phase 2b built exactly this: `QuestionAnswerAdvisor` with `topK`/`similarityThreshold` from `app.rag.*` and the template in `prompts/rag.st`; see item 8.) `QuestionAnswerAdvisor` is in `spring-ai-vector-store-advisor` (package `org.springframework.ai.chat.client.advisor.vectorstore`); `RetrievalAugmentationAdvisor` is in `spring-ai-rag`. Builder: `QuestionAnswerAdvisor.builder(vectorStore).searchRequest(SearchRequest.builder().similarityThreshold(..).topK(..).build()).promptTemplate(..)`. The template needs `{query}` and `{question_answer_context}`. - api/retrieval-augmented-generation.html
 - Retrieved docs: `QuestionAnswerAdvisor.RETRIEVED_DOCUMENTS` (`"qa_retrieved_documents"`) is put in the request context and copied to the response context and to `ChatResponse` metadata; read it via `.call().chatClientResponse().context()`. `RetrievalAugmentationAdvisor.DOCUMENT_CONTEXT` (`"rag_document_context"`) is the equivalent. - api/chatclient.html (`chatClientResponse()`), source `QuestionAnswerAdvisor.java`, `RetrievalAugmentationAdvisor.java`
 - The context passed to the model is only `Document::getText` joined by newlines, with no metadata. That is why the source header goes into the chunk text. - source `QuestionAnswerAdvisor.java`
 - `ContextualQueryAugmenter` (used by `RetrievalAugmentationAdvisor`) has `allowEmptyContext=false` by default and then replaces the query with "outside your knowledge base". That conflicts with tool use, which is one reason we chose QA. - api/retrieval-augmented-generation.html, source
@@ -438,6 +441,16 @@ Pages are under `https://docs.spring.io/spring-ai/reference/` (2.1.0 is the curr
 - `.user(text)` is not rendered as a template unless user params are set, so a message with `{...}` is safe (tested). `.system(consumer)` merges its params into the default system text, which is how `{today}` is filled per request.
 - A stub `ChatModel` must override `getOptions()` and return `ToolCallingChatOptions`; the ChatClient adds the tool callbacks to those options (`DefaultChatClientUtils`). Without it no tool reaches the model.
 - Actuator endpoints use their own handler mapping, so the `/api/**` CORS mapping does not apply to `/api/health` (no browser needs it).
+
+**8. Phase 2b facts (verified 2026-12-12 against the v2.1.0 sources, the tests and a manual run with the real pgvector tables as `assistant_app`).**
+- Dependencies: `spring-ai-starter-vector-store-pgvector` (auto-configures `PgVectorStore` and the bean `PgVectorStoreProperties`), `spring-ai-vector-store-advisor` (`QuestionAnswerAdvisor`), `spring-ai-markdown-document-reader` (`MarkdownDocumentReader`, brings commonmark). `TokenTextSplitter` is in `spring-ai-commons` (`TokenTextSplitter.builder().withChunkSize(..).withChunkOverlap(..)`). `RetrievalAugmentationAdvisor` and `spring-ai-rag` are not used.
+- `PgVectorStoreAutoConfiguration` needs an `EmbeddingModel` bean at start-up (the OpenAI one, or the test stub). With `schema-validation: true` its `afterPropertiesSet` checks the names, that the table exists in `schema-name` and that the column size equals `dimensions` (tests: wrong size and missing table stop the start-up; the message names the problem). `dimensions` unset would skip the size check, so it is always set.
+- Write path: `vectorStore.add(docs)` embeds and upserts by document id (random UUIDs here), so idempotence comes from `vectorStore.delete(Filter.Expression)` by `source` first (`new FilterExpressionBuilder().eq("source", file).build()`). PgVectorStore uses the application's `JdbcTemplate`, so `@Transactional` on the ingest method covers the deletes and the inserts: a provider failure half way rolls the deletes back (tested; the old chunks stay). The embedding calls happen inside that transaction, which is fine for 42 chunks.
+- Read path: `QuestionAnswerAdvisor` searches with the text of the prompt's last user message, runs `similaritySearch` once per model round, and puts the documents in the response context under `QuestionAnswerAdvisor.RETRIEVED_DOCUMENTS`. `ChatClient...call().chatClientResponse().context()` still has them after a tool loop (tested). The chunks come back with the metadata we stored (`source`, `title`, `section`) plus `distance`.
+- `MarkdownDocumentReader` facts that shape the documents: it makes one `Document` per heading with metadata `title` (the heading text) and `category` (`header_N`); the heading text itself is not part of the content; a heading with no text under it yields no `Document` (so the document title is read from the file's first `# ` line); and **it joins the paragraphs of one section with no separator** ("word.Next"), while list items and line breaks get a space. Knowledge files therefore use one paragraph or one list per section (a test fails on a glued sentence).
+- The default `QuestionAnswerAdvisor` template is `{query}` + context + "if the answer is not in the context, say you can't answer"; our `prompts/rag.st` replaces it. The template is rendered with `{query}` and `{question_answer_context}` only, so it can hold no other curly braces. Its wording "[Source: ...]" appears in every prompt, so a test that looks for citations must match the chunk header pattern, not the bare text.
+- The advisor order makes the session store the user's own text: `SessionMemoryAdvisor` (HIGHEST_PRECEDENCE+1000) runs before `QuestionAnswerAdvisor` (0), so the history holds "How many cabin bags can I bring?" and only the current message carries chunks (tested).
+- Every user message costs one embedding call (also "yes"), and one more per tool round. The similarity threshold of 0.45 is the architecture's value and is **not tuned** against `text-embedding-3-small` (no key in this environment); `app.rag.similarity-threshold` is the knob.
 
 **Other facts.** OpenAI keys: `spring.ai.openai.api-key`, `spring.ai.openai.chat.model` (default `gpt-5-mini`; GPT-5 models reject `temperature`, so we don't set it), `spring.ai.openai.embedding.model`. Streaming "is only supported via the Reactive stack"; here the reactive classes come in transitively with the OpenAI starter. - api/chat/openai-chat.html, api/chatclient.html
 
