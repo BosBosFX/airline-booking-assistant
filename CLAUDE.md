@@ -39,6 +39,7 @@ When unsure, read https://docs.spring.io/spring-ai/reference/ for the version in
 | Vite / Vitest | 8.4.2 / 5.1.2 |
 | ESLint / typescript-eslint | 10.17.0 / 8.75.0 |
 | nginx | `nginx:1.30.9-alpine`, run as non-root |
+
 Exact versions only (`save-exact`), `package-lock.json` committed. Frontend rules: the frontend-conventions skill.
 
 ## Conventions
@@ -60,8 +61,8 @@ export DOCKER_HOST=unix:///var/run/docker.sock        # for tests and eval (Test
 ./mvnw spotless:apply                  # format
 ./mvnw -pl booking-mcp-server spring-boot:run
 cd frontend && npm ci && npm run dev   # http://localhost:5173, /api proxied to the assistant on :8080
-cd frontend && npm run lint && npm run typecheck && npm test
-make test                              # ./mvnw verify + the frontend lint, typecheck and tests
+cd frontend && npm run lint && npm run typecheck && npm test && npm run build
+make test                              # ./mvnw verify + the frontend lint, typecheck, tests and build
 make up | down | test | logs | ingest | reset   # make up: UI on http://localhost:3000, assistant on :8080
 make eval                              # opt-in real-model evaluation: needs OPENAI_API_KEY in .env, costs money (~430k chat tokens, ~5 min), judge gpt-5.4; see docs/evaluation.md
 ```
