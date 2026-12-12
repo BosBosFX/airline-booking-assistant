@@ -8,6 +8,7 @@ import com.example.booking.eval.EvalData.Scenario;
 import com.example.booking.eval.EvalData.SqlCheck;
 import com.example.booking.eval.EvalData.Turn;
 import com.example.booking.eval.EvalResults.RunRow;
+import com.example.booking.eval.TokenCopies.TokenCopy;
 import com.example.booking.eval.ToolCalls.ToolCall;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -59,6 +60,7 @@ final class ConversationRunner {
     String conversationId = UUID.randomUUID().toString();
     List<String> failures = new ArrayList<>();
     List<String> replies = new ArrayList<>();
+    List<TokenCopy> tokenCopies = List.of();
     try {
       for (int i = 0; i < scenario.turns().size(); i++) {
         Turn turn = scenario.turns().get(i);
@@ -80,7 +82,14 @@ final class ConversationRunner {
       // A broken check or a crashed call is a failed run in the report, not an aborted suite.
       failures.add("the run crashed: " + e);
     } finally {
+      tokenCopies = tokenCopiesOf(conversationId);
       evalDb.cleanUp(email);
+    }
+    // Details of a wrong copy go next to the failure they probably caused; numbers only.
+    if (!failures.isEmpty()) {
+      tokenCopies.stream()
+          .filter(TokenCopy::mismatch)
+          .forEach(copy -> failures.add("token copy: " + copy.describe()));
     }
     long millis = (System.nanoTime() - startNanos) / 1_000_000;
     return new RunRow(
@@ -89,8 +98,18 @@ final class ConversationRunner {
         failures.isEmpty(),
         failures,
         replies,
+        tokenCopies,
         millis,
         meter.snapshot().minus(tokensBefore));
+  }
+
+  /** A failure to read the session back must not hide the run's own result. */
+  private List<TokenCopy> tokenCopiesOf(String conversationId) {
+    try {
+      return TokenCopies.ofConversation(superuser, conversationId);
+    } catch (RuntimeException e) {
+      return List.of();
+    }
   }
 
   private record Reply(int status, String body) {}

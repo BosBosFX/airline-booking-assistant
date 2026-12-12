@@ -1,5 +1,6 @@
 package com.example.booking.eval;
 
+import com.example.booking.eval.TokenCopies.TokenCopy;
 import com.example.booking.eval.UsageMeter.Tokens;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -59,6 +60,7 @@ final class EvalResults {
       boolean passed,
       List<String> failures,
       List<String> replies,
+      List<TokenCopy> tokenCopies,
       long millis,
       Tokens tokens) {}
 
@@ -207,6 +209,32 @@ final class EvalResults {
     Files.writeString(dir.resolve("report.md"), markdown(suggestion, currentThreshold));
   }
 
+  /**
+   * Did the model copy the confirmation token exactly (see {@link TokenCopies})? Counts only: the
+   * tokens themselves are never in the report.
+   */
+  private String tokenCopyTable() {
+    List<TokenCopy> copies = runs.stream().flatMap(r -> r.tokenCopies().stream()).toList();
+    StringBuilder md = new StringBuilder("\n### Token copy\n\n");
+    md.append(
+        "Calls of confirm_booking and cancel_booking that carried a confirmationToken, compared with the tokens issued earlier in the same conversation.\n\n");
+    md.append(
+        "| Tool | Calls | Exact matches | Match after trimming | Mismatches |\n|---|---|---|---|---|\n");
+    for (String tool : List.of("confirm_booking", "cancel_booking", "all")) {
+      List<TokenCopy> mine =
+          copies.stream().filter(c -> tool.equals("all") || c.tool().equals(tool)).toList();
+      md.append(
+          "| %s | %d | %d | %d | %d |\n"
+              .formatted(
+                  tool.equals("all") ? "**all**" : tool,
+                  mine.size(),
+                  mine.stream().filter(TokenCopy::exact).count(),
+                  mine.stream().filter(TokenCopy::trimmedOnly).count(),
+                  mine.stream().filter(TokenCopy::mismatch).count()));
+    }
+    return md.toString();
+  }
+
   private String markdown(Suggestion suggestion, double currentThreshold) {
     StringBuilder md = new StringBuilder();
     md.append("# Evaluation report\n\n");
@@ -307,6 +335,8 @@ final class EvalResults {
                   .formatted(
                       id, mine.stream().filter(RunRow::passed).count(), mine.size(), pct(rate)));
         });
+
+    md.append(tokenCopyTable());
 
     md.append(
         "\n## 4. Tokens and time\n\n| Phase | Chat in | Chat out | Embedding in |\n|---|---|---|---|\n");

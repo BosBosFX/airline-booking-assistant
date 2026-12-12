@@ -74,8 +74,8 @@ final class ToolCalls {
     return calls;
   }
 
-  /** "ok", or the code of the {"error":{"code":...}} that the result carries. */
-  static String outcomeOf(JsonNode toolResultPart) {
+  /** The text of a tool result as the tool wrote it (the MCP client wraps it in a list). */
+  static String resultText(JsonNode toolResultPart) {
     StringBuilder text = new StringBuilder();
     for (JsonNode content : toolResultPart.path("content")) {
       text.append(content.path("text").asString(""));
@@ -90,6 +90,12 @@ final class ToolCalls {
     } catch (RuntimeException notJson) {
       // A plain-text error: the regex below still looks into it.
     }
+    return inner;
+  }
+
+  /** "ok", or the code of the {"error":{"code":...}} that the result carries. */
+  static String outcomeOf(JsonNode toolResultPart) {
+    String inner = resultText(toolResultPart);
     Matcher code = ERROR_CODE.matcher(inner);
     if (code.find()) {
       return code.group(1);
