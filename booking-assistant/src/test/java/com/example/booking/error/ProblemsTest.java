@@ -52,6 +52,18 @@ class ProblemsTest {
   }
 
   @Test
+  void aPathThatIsAlreadyValidIsNotEncodedAgain() {
+    assertThat(Problems.instanceUri("/api/%61dmin/ingest")).hasToString("/api/%61dmin/ingest");
+    assertThat(Problems.instanceUri("/api/admin;x=1/ingest")).hasToString("/api/admin;x=1/ingest");
+  }
+
+  @Test
+  void aWrongAdminKeyIsUnauthorized() {
+    assertThat(Problems.classify(new AdminUnauthorizedException()))
+        .isEqualTo(ErrorCode.UNAUTHORIZED);
+  }
+
+  @Test
   void aMissingCorrelationIdIsLeftOut() {
     ProblemDetail problem = Problems.of(ErrorCode.INTERNAL_ERROR, "/api/chat", null);
 

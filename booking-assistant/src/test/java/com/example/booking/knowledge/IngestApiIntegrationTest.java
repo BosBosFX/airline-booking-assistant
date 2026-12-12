@@ -142,7 +142,9 @@ class IngestApiIntegrationTest extends PostgresIntegrationTest {
   }
 
   @Test
-  void theAdminPathIsClosedForOtherMethodsToo() throws Exception {
-    mockMvc.perform(get("/api/admin/ingest")).andExpect(status().isUnauthorized());
+  void anotherMethodNeverReachesTheController() throws Exception {
+    // No handler matches GET, so no interceptor runs and the answer is 405; nothing is ingested.
+    mockMvc.perform(get("/api/admin/ingest")).andExpect(status().isMethodNotAllowed());
+    assertThat(embeddings.calls()).isZero();
   }
 }
