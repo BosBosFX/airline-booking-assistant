@@ -4,7 +4,7 @@ Resume here. Status: TODO, IN PROGRESS, GATE (waiting for owner), DONE.
 
 | Phase | Status | Notes |
 |---|---|---|
-| 0 Setup, decisions, contracts | IN PROGRESS | Setup done, decisions answered. Next: architect contracts, then GATE |
+| 0 Setup, decisions, contracts | GATE | Contracts drafted (architecture, db-schema, mcp-tools, OpenAPI, ADR 0001-0007). Waiting for owner review and the open questions |
 | 1 MCP server (MCP tools + tests) | TODO | |
 | 2 Assistant (chat, MCP client, RAG, tests) | TODO | |
 | 3 Docker Compose E2E, docs, demo script | TODO | GATE: owner runs demo locally |
@@ -24,7 +24,10 @@ Resume here. Status: TODO, IN PROGRESS, GATE (waiting for owner), DONE.
 - 2026-12-12 Java 21 (owner's choice) instead of 25; JDK 21 is already installed locally. Spring AI 2.1 and MCP SDK 2.2 are Java 17 bytecode.
 
 ## Open questions
-- (none)
+- OQ-1 `list_bookings_by_email` enumeration: recommended email + passenger last name (docs/architecture.md section 12).
+- OQ-2 Cost/abuse of public /api/chat: recommended OpenAI budget cap now, per-IP limit in Phase 4.
+- OQ-3 Seed dates drift: recommended re-seed before each demo.
 
 ## Log
 - 2026-12-12 Phase 0: wrote CLAUDE.md, 8 agents, 6 skills, this file.
+- 2026-12-12 Phase 0: architect wrote docs/architecture.md, db-schema.md, mcp-tools.md, api/assistant-openapi.yaml, adr/0001-0007. Spring AI 2.1.0 APIs verified against the docs and the v2.1.0 source (see architecture.md, API notes).

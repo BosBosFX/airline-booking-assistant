@@ -1,0 +1,412 @@
+# Architecture
+
+Status: draft for owner review (Phase 0 gate). Date: 2026-12-12.
+
+An independent demo of a chat assistant for a fictional airline, **Aurora Air (AU)**. All data is fictional. This is not production software.
+
+## 1. Overview
+
+| Part | Role | Exposure |
+|---|---|---|
+| `booking-assistant` | Spring AI `ChatClient`: chat API, Session Memory (JDBC), RAG over policy docs (pgvector), MCP client | Public (the only public app) |
+| `booking-mcp-server` | Owns flights, fares, bookings and the booking rules. Exposes 7 MCP tools. **MCP only**: no REST, no Swagger. | Private network only, `X-API-Key` required |
+| Postgres 18 + pgvector | One database `airline` with schema `booking` (server) and schema `assistant` (assistant). One DB user per app. No shared tables. | Private |
+| LLM provider | OpenAI (profile `openai`, default). Ollama later (profile `ollama`). | External |
+
+**Design rules.** Business rules live only in `BookingService` / `FlightService` on the server. `@McpTool` methods are thin adapters (the server has no REST controllers). State-changing actions (book, cancel) always take two calls with a single-use token in between, and the user's explicit "yes" comes between those calls.
+
+## 2. Component diagram
+
+```mermaid
+flowchart LR
+  user([User / curl / web page]) -->|HTTPS<br/>POST /api/chat<br/>GET /api/chat/stream| ctl
+  admin([Owner]) -->|POST /api/admin/ingest<br/>X-Admin-Key| adm
+
+  subgraph A[booking-assistant - public]
+    ctl[ChatController] --> svc[ChatService]
+    svc --> cc[ChatClient]
+    cc --> sess[SessionAdvisors<br/>Session Memory]
+    cc --> qa[QuestionAnswerAdvisor<br/>RAG]
+    cc --> tools[MCP ToolCallbackProvider]
+    adm[AdminController] --> ing[KnowledgeIngestionService]
+  end
+
+  subgraph S[booking-mcp-server - private]
+    f[ApiKeyFilter + CorrelationIdFilter] --> mcp[/mcp endpoint<br/>STATELESS/]
+    mcp --> ft[FlightTools] --> fs[FlightService]
+    mcp --> bt[BookingTools] --> bs[BookingService]
+    fs --> repo[(JdbcClient repositories)]
+    bs --> repo
+  end
+
+  subgraph DB[Postgres 18 + pgvector]
+    sb[(schema booking)]
+    sa[(schema assistant<br/>ai_session*, vector_store_*)]
+  end
+
+  tools -->|streamable HTTP<br/>X-API-Key, X-Correlation-Id| f
+  sess --> sa
+  qa --> sa
+  ing --> sa
+  repo --> sb
+  cc -->|chat + embeddings| llm[(OpenAI / Ollama)]
+  ing -->|embeddings| llm
+```
+
+## 3. Request flows
+
+### 3a. Search and book (prepare, user says yes, confirm)
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant A as booking-assistant
+  participant L as LLM
+  participant M as booking-mcp-server
+  participant D as Postgres
+
+  U->>A: POST /api/chat {conversationId, "AMS to LHR on 20 Dec, 1 adult"}
+  A->>D: load session history (assistant.ai_session_event)
+  A->>L: system prompt + history + message + tool list
+  L-->>A: tool call search_flights(AMS, LHR, 2026-12-20, 1)
+  A->>M: tools/call search_flights (X-API-Key)
+  M->>D: select flights + fares with seats
+  M-->>A: flights with fares and prices
+  A->>L: tool result
+  L-->>A: "AU101 08:30 Saver 89 EUR ... which one?"
+  A-->>U: reply
+  U->>A: "AU101 Saver, Jane Doe, jane@example.com"
+  A->>L: history + message
+  L-->>A: tool call prepare_booking(AU101, 2026-12-20, ECONOMY_SAVER, [Jane Doe], email)
+  A->>M: tools/call prepare_booking
+  M->>D: check flight/fare/seats, insert confirmation_token (BOOK, expires in 10 min)
+  M-->>A: summary + confirmationToken + expiresAt
+  L-->>A: "Total 89 EUR for Jane Doe on AU101. Shall I book it? (yes/no)"
+  A-->>U: summary and question
+  U->>A: "yes"
+  A->>L: history (includes token from tool result) + "yes"
+  L-->>A: tool call confirm_booking(token)
+  A->>M: tools/call confirm_booking
+  M->>D: BEGIN, then mark token used (conditional), then decrement seats (conditional), then insert booking + passengers, then COMMIT
+  M-->>A: booking reference K7Q2ZP, status CONFIRMED
+  L-->>A: "Booked. Your reference is K7Q2ZP."
+  A-->>U: reply
+```
+
+If confirm runs twice with the same token (retry, double click), the server returns the same booking. If the token has expired, the model calls `prepare_booking` again and shows a new summary.
+
+### 3b. RAG question
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant A as booking-assistant
+  participant V as pgvector (assistant.vector_store_openai)
+  participant L as LLM
+
+  U->>A: POST /api/chat {conversationId, "How many cabin bags can I bring?"}
+  A->>L: embed question (EmbeddingModel)
+  A->>V: similarity search topK=4, threshold=0.45
+  V-->>A: chunks (each text starts with "[Source: baggage.md - Baggage - Cabin baggage]")
+  A->>L: system prompt + history + question + policy context
+  L-->>A: "One cabin bag up to 8 kg ... (Source: baggage.md)"
+  A-->>U: {reply, sources:[{source:"baggage.md", title:"Baggage", section:"Cabin baggage"}]}
+  Note over A,L: No chunk above the threshold: the context is empty and the prompt tells the model to say it does not know (sources = []).
+```
+
+### 3c. Cancel (two calls on one tool)
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant A as booking-assistant
+  participant L as LLM
+  participant M as booking-mcp-server
+  participant D as Postgres
+
+  U->>A: "Cancel booking K7Q2ZP, email jane@example.com"
+  A->>L: history + message
+  L-->>A: cancel_booking(reference, email) with no token
+  A->>M: tools/call cancel_booking
+  M->>D: find booking by reference + email, check rules, insert confirmation_token (CANCEL)
+  M-->>A: stage CONFIRMATION_REQUIRED, refund 0.00 EUR (Saver), confirmationToken, expiresAt
+  L-->>A: "Saver fares are non-refundable: refund 0 EUR. Cancel anyway? (yes/no)"
+  A-->>U: summary and question
+  U->>A: "yes"
+  L-->>A: cancel_booking(reference, email, confirmationToken)
+  A->>M: tools/call cancel_booking
+  M->>D: BEGIN, then mark token used, then set booking CANCELLED (only if CONFIRMED), then release seats, then COMMIT
+  M-->>A: stage CANCELLED, refund amount
+  L-->>A: "Booking K7Q2ZP is cancelled."
+  A-->>U: reply
+```
+
+## 4. Security boundaries
+
+| Boundary | Control |
+|---|---|
+| Internet to assistant | Only `/api/**` is served. CORS allow-list from `CORS_ALLOWED_ORIGINS` (empty means no cross-origin calls). Request validation: `message` 1 to 2000 chars, `conversationId` must be a UUID (unguessable, so one user cannot continue another user's session). |
+| Admin ingest | `POST /api/admin/ingest` needs `X-Admin-Key`, compared in constant time (`MessageDigest.isEqual`). If `ADMIN_API_KEY` is blank, the endpoint always returns 401 (fail closed). |
+| Assistant to MCP server | The server has no public domain (Railway private networking only). Every request except `/actuator/health` needs `X-API-Key`, checked by a servlet filter in constant time. Missing or wrong key: 401, nothing logged except the outcome. |
+| Booking data | Lookup needs reference + email; wrong reference and wrong email give the same `BOOKING_NOT_FOUND` (no oracle). Tools return only the caller's booking. See open question 1 for `list_bookings_by_email`. |
+| State changes | Only through `confirm_booking` / `cancel_booking` with a single-use, expiring token issued by the server. Tokens are random (32 bytes, base64url) and bound to one action and one booking or fare. |
+| Database | One DB user per app. Each user owns only its own schema. `search_path` is set per app. The `vector` extension is created once by the superuser init script, not by the apps. |
+| Secrets | Env vars only; `.env.example` lists names, never values. Never logged. |
+| Logs | Correlation id, tool name, duration, outcome. Never emails, names, references, tokens or API keys. |
+| Data at rest in assistant | The session event log stores messages and tool results (names, emails, tokens). `spring.ai.session.time-to-live: P7D` limits retention. |
+
+**Known limit (demo).** The user's "yes" is enforced by the system prompt and by the token pattern (a summary always comes before the action). It is not enforced deterministically: a prompt-injected model could call confirm right after prepare. A later step could make the assistant reject a confirm whose token was issued in the same turn.
+
+## 5. Guardrails (system prompt outline)
+
+File: `booking-assistant/src/main/resources/prompts/system.st`.
+
+1. Identity: "You are the booking assistant of Aurora Air (AU), a fictional airline in a demo." Answer in the user's language, briefly.
+2. Scope: flights, bookings and Aurora Air travel policies. Politely decline anything else.
+3. Truth: flight, price, seat, booking and status data comes **only** from tool results. Never invent flights, prices, references or tokens.
+4. Booking: collect origin, destination, date, passenger first and last names, contact email and fare class. Search, let the user choose, call `prepare_booking`, show the summary (flight, times, fare, passengers, total, expiry) and ask an explicit yes/no question. Call `confirm_booking` **only** after the user's explicit yes in a later message. If the user changes anything, prepare again. Never show the token to the user.
+5. Cancel: same pattern with `cancel_booking` (first call without a token, then after the yes, a call with the token).
+6. Privacy: booking lookups need reference + email (plus last name for lists). Never reveal data the user did not prove they own. Do not repeat the full email back unnecessarily.
+7. Errors: relay tool error messages in plain words and suggest the next step (for example, "the offer expired, shall I prepare it again?").
+8. Policies: answer policy questions only from the "Policy context" block and cite the source file, e.g. "(Source: baggage.md)". If the context is empty or does not answer the question, say you don't know and suggest contacting Aurora Air support. Never use general knowledge about real airlines.
+
+RAG prompt template (QuestionAnswerAdvisor `promptTemplate`, placeholders `{query}` and `{question_answer_context}`):
+
+```
+{query}
+
+Policy context (may be empty or unrelated to the question):
+---------------------
+{question_answer_context}
+---------------------
+Use the policy context only for questions about Aurora Air policies and cite its [Source: ...] file name.
+If a policy question is not answered by the context, say you don't know.
+For flights and bookings, use the tools instead of the context.
+```
+
+The default template is not used because it tells the model to refuse anything not in the context, which would block tool calls.
+
+## 6. Key design choices
+
+| Topic | Choice | One-line trade-off |
+|---|---|---|
+| Data access | **`JdbcClient`** (Spring Framework) with records, in one `XRepository` class per aggregate | Plain SQL is visible and easy to explain; the seat check is a single conditional `UPDATE`. We write the row mapping ourselves (a few lines per query). Spring Data JDBC hides SQL behind aggregate rules; JPA adds a persistence context, dirty checking and lazy loading that we don't need. |
+| MCP protocol | **STATELESS** (see API notes) | All state (tokens, bookings) is in Postgres; no MCP session to lose on restart. We give up server-to-client requests (sampling, elicitation), which we don't use. |
+| Tool errors | Each tool runs through one helper, `ToolExecutor`, which returns a `CallToolResult` with `isError=true` and `{"error":{"code","message"}}` | One place for error mapping and for the name/duration/outcome log line. If a tool just throws, Spring AI writes the message twice (message plus root cause). |
+| RAG advisor | **`QuestionAnswerAdvisor`** with a custom template, topK 4, threshold 0.45 (configurable) | One class, one builder; the retrieved docs are in the response context for `sources`. `RetrievalAugmentationAdvisor` needs a retriever and an augmenter, and its default empty-context rule replaces the query, which breaks tool use. |
+| Citations | At ingestion time, each chunk's text starts with `[Source: <file> - <title> - <section>]`; the API also returns `sources` from the advisor context | The advisor passes only chunk text to the model (it joins `Document::getText`), so the citation must be in the text. |
+| Memory | `SessionAdvisors` (Session Memory, JDBC), compaction `TurnCountTrigger(20)` + `WindowCompactionStrategy.lastTurns(10)` | Tool calls and tool results are stored in the session, so the token from prepare is still there when the user says yes. |
+| Vector tables | One table per profile: `vector_store_openai` (1536), `vector_store_ollama` (768), both created by one static Flyway migration | No mixing of vectors. Not done with Flyway placeholders: a versioned migration runs once per database, so it would only ever create the first profile's table. |
+| Session tables | Owned by Flyway (verbatim copy of Spring AI 2.1.0's `schema-postgresql.sql`), `initialize-schema: never` | All DDL in one place, and the app user needs no DDL at runtime. A Spring AI upgrade that changes this schema needs a new migration (check it on upgrade). |
+| Streaming | `GET /api/chat/stream` returns `Flux<ServerSentEvent<String>>` from a WebMVC controller; needs `spring-boot-starter-webflux` on the classpath (Spring AI docs require the reactive stack for streaming) | No WebFlux server; only Reactor types. |
+| Health | Assistant: `management.endpoints.web.base-path=/api`, so Actuator health is `GET /api/health`. Server: `/actuator/health`. | One property instead of a custom controller. |
+
+## 7. Configuration and profiles
+
+| Setting | `openai` (default) | `ollama` (Phase 5) | `test` |
+|---|---|---|---|
+| `spring.ai.model.chat` | `openai` | `ollama` | `none` (stub `ChatModel` bean) |
+| `spring.ai.model.embedding` | `openai` | `ollama` | `none` (stub `EmbeddingModel` bean) |
+| Chat model | `spring.ai.openai.chat.model=${OPENAI_CHAT_MODEL:gpt-5-mini}` | a tool-capable model, chosen in Phase 5 | stub |
+| Embedding model | `spring.ai.openai.embedding.model=text-embedding-3-small` | e.g. `nomic-embed-text` (assumed 768, confirm in Phase 5) | stub, 1536 dims |
+| `spring.ai.vectorstore.pgvector.table-name` | `vector_store_openai` | `vector_store_ollama` | `vector_store_openai` |
+| `spring.ai.vectorstore.pgvector.dimensions` | `1536` | `768` | `1536` |
+
+`application.yml` sets `spring.profiles.default: openai`. Profile files: `application-openai.yml`, `application-ollama.yml`. After switching provider, run `make ingest`.
+
+Common assistant settings (`application.yml`):
+
+```yaml
+spring:
+  datasource:
+    hikari.connection-init-sql: SET search_path TO assistant, public   # public holds the vector type
+  flyway.schemas: assistant
+  ai:
+    mcp.client:
+      type: SYNC
+      request-timeout: 30s
+      streamable-http.connections.booking.url: ${MCP_SERVER_URL:http://localhost:8081}   # endpoint defaults to /mcp
+    session:
+      time-to-live: P7D
+      repository.jdbc.initialize-schema: never      # Flyway owns the tables
+    vectorstore.pgvector:
+      initialize-schema: false                      # Flyway owns the tables
+      schema-name: assistant
+      schema-validation: true
+      index-type: HNSW
+      distance-type: COSINE_DISTANCE
+management.endpoints.web:
+  base-path: /api
+  exposure.include: health
+logging.structured.format.console: ecs
+app:
+  mcp.api-key: ${MCP_API_KEY}
+  admin.api-key: ${ADMIN_API_KEY:}
+  cors.allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+  chat.max-message-length: 2000
+  rag: { top-k: 4, similarity-threshold: 0.45 }
+  knowledge.ingest-on-startup: true                 # only when the table is empty
+```
+
+Server settings (`application.yml`):
+
+```yaml
+server.port: ${PORT:8081}
+spring:
+  datasource.hikari.connection-init-sql: SET search_path TO booking
+  flyway.schemas: booking
+  ai.mcp.server:
+    protocol: STATELESS
+    type: SYNC
+    name: aurora-booking
+    version: 1.0.0
+    instructions: "Flight search and booking tools for the fictional airline Aurora Air."
+    capabilities: { resource: false, prompt: false, completion: false }
+    annotation-scanner.enabled: true
+    # endpoint: default /mcp (spring.ai.mcp.server.streamable-http.mcp-endpoint)
+management.endpoints.web.exposure.include: health
+logging.structured.format.console: ecs
+app:
+  security.api-key: ${MCP_API_KEY}
+  booking:
+    token-ttl: PT10M
+    cutoff-before-departure: PT2H      # no booking or cancel later than this
+    max-passengers: 6
+```
+
+### Environment variables
+
+| Variable | App | Example / default | Secret |
+|---|---|---|---|
+| `PORT` | both | 8080 (assistant) / 8081 (server); Railway sets it | no |
+| `SPRING_PROFILES_ACTIVE` | assistant | `openai` (default) or `ollama` | no |
+| `BOOKING_DB_URL` | server | `jdbc:postgresql://postgres:5432/airline` | no |
+| `BOOKING_DB_USER` / `BOOKING_DB_PASSWORD` | server | `booking_app` / - | password |
+| `ASSISTANT_DB_URL` | assistant | `jdbc:postgresql://postgres:5432/airline` | no |
+| `ASSISTANT_DB_USER` / `ASSISTANT_DB_PASSWORD` | assistant | `assistant_app` / - | password |
+| `MCP_API_KEY` | both | same random value in both | yes |
+| `MCP_SERVER_URL` | assistant | `http://booking-mcp-server:8081` (compose), `http://<service>.railway.internal:8081` | no |
+| `ADMIN_API_KEY` | assistant | random value | yes |
+| `OPENAI_API_KEY` | assistant (openai) | - | yes |
+| `OPENAI_CHAT_MODEL` | assistant (openai) | `gpt-5-mini` | no |
+| `OLLAMA_BASE_URL` | assistant (ollama) | `http://ollama:11434` | no |
+| `CORS_ALLOWED_ORIGINS` | assistant | empty, or `https://demo.example.com` | no |
+
+The datasource keys map as `spring.datasource.url: ${BOOKING_DB_URL}` and so on. The Postgres superuser password is only used by the init script and compose.
+
+## 8. Module and package layout
+
+```
+pom.xml (parent, Spring Boot 4.2.0 + Spring AI BOM 2.1.0, Spotless)
+booking-mcp-server/
+  src/main/java/com/example/booking/
+    BookingMcpServerApplication.java
+    flight/    FlightService, FlightRepository, FlightTools (@McpTool search_flights, get_flight_status),
+               records: FlightOffer, FareOffer, FlightStatus, FareClass (enum), Money
+    booking/   BookingService, BookingRepository, ConfirmationTokenRepository, TokenGenerator,
+               BookingTools (@McpTool get_booking, list_bookings_by_email, prepare_booking,
+               confirm_booking, cancel_booking), records: BookingView, BookingSummary,
+               PreparedBooking, CancelResult, PassengerName
+    mcp/       ToolExecutor (error mapping + tool log line), ToolError
+    error/     ErrorCode (enum), BookingException
+    security/  ApiKeyFilter
+    logging/   CorrelationIdFilter
+    config/    BookingProperties (@ConfigurationProperties record), ClockConfig
+  src/main/resources/application.yml, db/migration/V1__booking_schema.sql, V2__seed_demo_data.sql
+booking-assistant/
+  src/main/java/com/example/booking/
+    BookingAssistantApplication.java
+    chat/      ChatController, ChatService, ChatClientConfig, ChatRequest, ChatResponse, SourceRef
+    knowledge/ KnowledgeIngestionService, StartupIngestion (ApplicationRunner), AdminController,
+               RagConfig (QuestionAnswerAdvisor bean)
+    mcp/       McpClientConfig (request customizer: X-API-Key + X-Correlation-Id;
+               McpClientCustomizer<McpClient.SyncSpec> for the transport context)
+    security/  AdminKeyFilter
+    web/       CorsConfig, GlobalExceptionHandler (ProblemDetail)
+    logging/   CorrelationIdFilter
+    config/    AppProperties
+  src/main/resources/application.yml, application-openai.yml, application-ollama.yml,
+    prompts/system.st, prompts/rag.st, knowledge/*.md,
+    db/migration/V1__session_memory.sql, V2__vector_store.sql
+```
+
+The assistant has no repository classes of its own: the session tables are used by Spring AI's `JdbcSessionRepository` and the vector tables by `PgVectorStore`. The empty-table check before startup ingestion is one `JdbcClient` count.
+
+## 9. Observability
+
+- **Correlation id.** The assistant's `CorrelationIdFilter` accepts `X-Correlation-Id` if it matches `[A-Za-z0-9-]{1,64}`, otherwise it generates a UUID. It puts the id in MDC (`correlationId`) and echoes it in the response header and in every `ProblemDetail`. For MCP calls, a `McpClientCustomizer<McpClient.SyncSpec>` sets `transportContextProvider(() -> McpTransportContext.create(Map.of("correlationId", MDC.get(...))))`, and the `McpSyncHttpClientRequestCustomizer` bean copies it into the `X-Correlation-Id` header. The server's `CorrelationIdFilter` reads it into MDC.
+- **Tool log line** (server, `ToolExecutor`; also logged by the assistant around each tool callback): `tool=prepare_booking outcome=ok durationMs=42` or `outcome=TOKEN_EXPIRED`. No arguments.
+- **Health.** Actuator health with DB checks; details are not shown publicly.
+- **Structured logs.** `logging.structured.format.console=ecs`.
+
+## 10. Testing approach (summary; see the testing-standards skill)
+
+- Server unit tests: `BookingService` with a fixed `Clock` (token expiry, reuse, idempotent confirm, seats, cutoff, cancel rules, reference + email check).
+- Server integration: Testcontainers `pgvector/pgvector:pg18`, Flyway, repositories, the conditional seat update under two concurrent confirms.
+- MCP contract test: start the server on a random port, connect a real `McpSyncClient`, assert the 7 tool names, their required params and a happy-path call; a missing key gives 401.
+- Assistant E2E: stub `ChatModel` (scripted `AssistantMessage` with `ToolCall`s, then text) and stub `EmbeddingModel` (deterministic keyword-bucket vectors, 1536 dims, never all zeros). The MCP server runs in the same test (random port) or as a Testcontainers image. Covers search, prepare, "yes", confirm; a RAG answer with a source; and the "don't know" path (no chunk above the threshold, `sources` empty). No OpenAI in CI.
+
+## 11. API notes (verified against Spring AI 2.1.0 docs and the v2.1.0 source, 2026-12-12)
+
+Pages are under `https://docs.spring.io/spring-ai/reference/` (2.1.0 is the current stable). Where the docs were silent I read the tagged source at `github.com/spring-projects/spring-ai/tree/v2.1.0` and `github.com/modelcontextprotocol/java-sdk/tree/v2.2.0`.
+
+**1. MCP server: STATELESS.**
+- `spring.ai.mcp.server.protocol` takes `SSE` (deprecated), `STREAMABLE` (the default in `McpServerProperties`) or `STATELESS`; the enum also has `MODERN` (the 2026-07-28 spec). - api/mcp/mcp-server-boot-starter-docs.html, `McpServerProperties.java`
+- Stateless servers "don't support message requests to the MCP client (e.g., elicitation, sampling, ping)"; tool methods may take `McpTransportContext` but not `McpSyncRequestContext` / exchange types. We need none of these. - api/mcp/mcp-stateless-server-boot-starter-docs.html, api/mcp/mcp-annotations-server.html
+- Why STATELESS: tokens and bookings are in Postgres, so a server restart or a redeploy on Railway never breaks a client session, and each `tools/call` is a plain HTTP request that is easy to show in the MCP Inspector. STREAMABLE adds an MCP session and an SSE channel we would not use.
+- Endpoint: the stateless WebMVC transport reads `spring.ai.mcp.server.streamable-http.mcp-endpoint` (default `/mcp`). The docs' property table names a `stateless.` prefix, but the v2.1.0 source (`McpServerStatelessWebMvcAutoConfiguration` uses `McpServerStreamableHttpProperties`, prefix `spring.ai.mcp.server.streamable-http`) and the docs' YAML example agree on `streamable-http`. We keep the default and set nothing.
+- Starter: `spring-ai-starter-mcp-server-webmvc`.
+- Annotations: `org.springframework.ai.mcp.annotation.McpTool` and `org.springframework.ai.mcp.annotation.McpToolParam` (artifact `spring-ai-mcp-annotations`, included in the starters). `@McpToolParam(description, required = true by default, header)`. `@McpTool(name, description, annotations = @McpTool.McpAnnotations(readOnlyHint, destructiveHint, idempotentHint, openWorldHint), generateOutputSchema = false by default)`. - source `McpTool.java`, `McpToolParam.java`
+- Tool errors: a `RuntimeException` thrown from a tool becomes a `CallToolResult` with `isError=true` "conveyed to the model"; `McpError` propagates as a protocol error; checked exceptions fail the call. In the source, the error text is `e.getMessage() + lineSeparator + rootCause.getMessage()`, so a cause-less exception shows its message twice. A method may return a `CallToolResult` directly, and it is passed through unchanged. Hence our `ToolExecutor` returns `CallToolResult` itself. - api/mcp/mcp-annotations-server.html, `AbstractSyncMcpToolMethodCallback.java`, `AbstractMcpToolMethodCallback.java`
+- Security: the docs warn that the HTTP transports are unauthenticated and don't validate `Origin`. The private network plus `X-API-Key` covers this. - api/mcp/mcp-server-boot-starter-docs.html
+
+**2. MCP client (JDK HttpClient).**
+- Starter `spring-ai-starter-mcp-client`. Its SSE and Streamable-HTTP transports use the JDK HttpClient. Properties: `spring.ai.mcp.client.streamable-http.connections.<name>.url`, `.endpoint` (default `/mcp`), `spring.ai.mcp.client.type` (SYNC), `request-timeout` (default 20s), `initialized` (default true), `toolcallback.enabled` (default true, which exposes a `ToolCallbackProvider` bean). - api/mcp/mcp-client-boot-starter-docs.html
+- Headers: `StreamableHttpHttpClientTransportAutoConfiguration` collects **all `McpSyncHttpClientRequestCustomizer` beans** and installs them on every Streamable-HTTP transport. Interface (package `io.modelcontextprotocol.client.transport.customizer`): `void customize(HttpRequest.Builder builder, String method, URI endpoint, String body, McpTransportContext context)`. So one bean adds `X-API-Key` and `X-Correlation-Id`. - source v2.1.0 + MCP SDK v2.2.0
+- The SDK's Javadoc says not to rely on thread-locals inside the customizer; use `SyncSpec#transportContextProvider` and read the value from `McpTransportContext`. We set the provider through a `McpClientCustomizer<McpClient.SyncSpec>` bean (shown in the client docs). - `McpSyncHttpClientRequestCustomizer.java`, api/mcp/mcp-client-boot-starter-docs.html
+- Tool names: `DefaultMcpToolNamePrefixGenerator` only adds a prefix when names clash across connections. With one connection, names stay `search_flights` and so on. The E2E test asserts this. - api/mcp/mcp-client-boot-starter-docs.html
+
+**3. Session Memory.**
+- `ChatMemory`, its repositories and `MessageChatMemoryAdvisor` "are deprecated since 2.1.0 and will be removed in 3.0.0. Use Session Memory instead." - api/chat-memory.html
+- Artifacts: `spring-ai-starter-model-session-jdbc` (brings `spring-ai-session`, `spring-ai-session-jdbc`, `spring-ai-session-advisor` and the auto-config). - api/session.html
+- Advisor: `org.springframework.ai.session.advisor.SessionAdvisors.builder(sessionService).compaction(new TurnCountTrigger(20), WindowCompactionStrategy.builder().lastTurns(10).build()).build()` in `defaultAdvisors`; per request `.advisors(SessionAdvisors.session(conversationId))`. That sets the context key `SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY` (= `MemoryAdvisor.CONVERSATION_ID`). A missing id throws `IllegalStateException`. - api/session.html, source `SessionAdvisors.java`, `SessionMemoryAdvisor.java`
+- Tool calls and tool results are stored in the session ("inside a tool loop the trailing tool results, always"; "a reply with tool calls, always"). - source `SessionMemoryAdvisor.java`
+- JDBC: tables `AI_SESSION`, `AI_SESSION_INDEX`, `AI_SESSION_EVENT`; `spring.ai.session.repository.jdbc.initialize-schema` = `embedded` (default) / `always` / `never`; script `org/springframework/ai/session/jdbc/schema-postgresql.sql`. The docs allow copying the script into a migration tool. Names are unqualified, so the schema comes from `search_path`. `spring.ai.session.time-to-live` defaults to 60d. - api/session/jdbc.html, source script
+
+**4. RAG.**
+- `QuestionAnswerAdvisor` is in `spring-ai-vector-store-advisor` (package `org.springframework.ai.chat.client.advisor.vectorstore`); `RetrievalAugmentationAdvisor` is in `spring-ai-rag`. Builder: `QuestionAnswerAdvisor.builder(vectorStore).searchRequest(SearchRequest.builder().similarityThreshold(..).topK(..).build()).promptTemplate(..)`. The template needs `{query}` and `{question_answer_context}`. - api/retrieval-augmented-generation.html
+- Retrieved docs: `QuestionAnswerAdvisor.RETRIEVED_DOCUMENTS` (`"qa_retrieved_documents"`) is put in the request context and copied to the response context and to `ChatResponse` metadata; read it via `.call().chatClientResponse().context()`. `RetrievalAugmentationAdvisor.DOCUMENT_CONTEXT` (`"rag_document_context"`) is the equivalent. - api/chatclient.html (`chatClientResponse()`), source `QuestionAnswerAdvisor.java`, `RetrievalAugmentationAdvisor.java`
+- The context passed to the model is only `Document::getText` joined by newlines, with no metadata. That is why the source header goes into the chunk text. - source `QuestionAnswerAdvisor.java`
+- `ContextualQueryAugmenter` (used by `RetrievalAugmentationAdvisor`) has `allowEmptyContext=false` by default and then replaces the query with "outside your knowledge base". That conflicts with tool use, which is one reason we chose QA. - api/retrieval-augmented-generation.html, source
+- Advisor order: the session advisors run around the tool loop (`SessionTurnAdvisor` at HIGHEST_PRECEDENCE+200, `ToolCallingAdvisor` +300, `SessionMemoryAdvisor` +1000), and the QA advisor at its default order 0 runs inside the loop, after memory. So the session stores the original user text, not the augmented one, and the search runs once per tool round (an extra embedding call per round, acceptable). - source constants
+- `SearchRequest`: topK defaults to 4, `similarityThreshold` defaults to 0.0 in [0,1], higher means more similar. `VectorStore.delete(String filterExpression)` exists (used for idempotent re-ingest by `source`). - api/vectordbs.html
+- `MarkdownDocumentReader` (`spring-ai-markdown-document-reader`) starts a new `Document` at each heading and sets metadata `title` = heading text and `category` = `header_N`. We map that `title` to our `section`, and add `source` (file name) and `title` (the doc's H1). `TokenTextSplitter.builder()` chunk size defaults to 800 tokens and overlap to 0. - api/etl-pipeline.html, source
+- pgvector: `spring-ai-starter-vector-store-pgvector`; `spring.ai.vectorstore.pgvector.initialize-schema` (default false), `schema-name` (default public), `table-name` (default vector_store), `dimensions`, `index-type` (HNSW), `distance-type` (COSINE_DISTANCE), `schema-validation`. Official DDL: `id uuid PK, content text, metadata json, embedding vector(N)` plus an HNSW index with `vector_cosine_ops`. HNSW supports at most 2000 dims. - api/vectordbs/pgvector.html
+
+**5. Stubbing models in tests.**
+- `ChatModel` has one abstract method, `ChatResponse call(Prompt)`; `stream(Prompt)` throws `UnsupportedOperationException` by default, so the stub overrides it for the SSE test. `EmbeddingModel` needs `call(EmbeddingRequest)` and `embed(Document)`. - source `ChatModel.java`, `EmbeddingModel.java`
+- Turn off the real providers with `spring.ai.model.chat=none` and `spring.ai.model.embedding=none` (the OpenAI auto-config is active only when the value is `openai`). Register the stubs as `@TestConfiguration` beans. - api/chat/openai-chat.html, api/embeddings/openai-embeddings.html
+- `spring-ai-test` has no ready-made stub `ChatModel`; it does have `FixedDimensionEmbeddingModel`, but it returns a fixed vector, which is useless for the "don't know" threshold test, so we write our own small stubs. - source tree v2.1.0
+
+**Other facts.** OpenAI keys: `spring.ai.openai.api-key`, `spring.ai.openai.chat.model` (default `gpt-5-mini`; GPT-5 models reject `temperature`, so we don't set it), `spring.ai.openai.embedding.model`. Streaming "is only supported via the Reactive stack"; imperative apps add `spring-boot-starter-webflux`. - api/chat/openai-chat.html, api/chatclient.html
+
+**Not verified (checked in the phase that builds it):**
+- Whether MDC set by the server's servlet filter is visible inside the stateless tool method (the tool may run on another thread). Fallback: a `McpServerCustomizer<WebMvcStatelessServerTransport.Builder>` with a `contextExtractor` that copies the header into `McpTransportContext`; the builder has this option in the v2.1.0 source. Phase 1.
+- Whether the transport context provider sees the MDC on the streaming path (tool calls inside `stream()` may run on a Reactor thread). If not, the SSE path sends no correlation id and the server generates one. Phase 2.
+- Assistant startup when the MCP server is down (`initialized: true`). Compose uses `depends_on: condition: service_healthy`. Phase 2/3.
+- Exact JSON schema generated for a `List<PassengerName>` parameter. The contract test pins it. Phase 1.
+- MCP Inspector custom header support for `X-API-Key`. Phase 1 demo script.
+- Ollama property keys and the embedding dimension. Phase 5.
+
+## 12. Open questions for the owner
+
+1. **`list_bookings_by_email` can enumerate a person's bookings with only an email.** Options:
+   - A. Email only, return masked references (`K7****`) and dates. Leaks less, but the list is nearly useless: the user still needs the full reference for anything else.
+   - B. **Email + the last name of a passenger on the booking (both must match).** Returns full references, flight and date, no passenger names. Same proof level as airline "manage booking" pages (two facts). Still guessable by someone who knows the person.
+   - C. Email only, documented as a demo limitation. Simplest, but contradicts "does not leak other customers' bookings".
+   - **Recommendation: B.** One extra required parameter and one `EXISTS` clause; the contract in `mcp-tools.md` is written for B. A real system would email a link instead (out of scope).
+2. **Cost and abuse of the public `/api/chat`.** Anyone can spend OpenAI credits. Options: (a) a hard monthly budget on the OpenAI project plus the 2000-char message limit; (b) also a tiny in-memory per-IP limit (e.g. 20 requests/minute, returns 429); (c) a shared demo key header. **Recommendation: (a) now, (b) as a small Phase 4 task before the Railway URL is shared.**
+3. **Seed dates drift.** Flights are seeded relative to the migration date (days +1 to +14), so a long-running Railway DB runs out of future flights. **Recommendation:** accept it and re-seed before each demo (`make reset` locally; on Railway, drop schema `booking` and restart). The alternative, a startup job that adds flights for the next 14 days, is more code to explain.

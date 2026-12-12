@@ -1,0 +1,243 @@
+openapi: 3.1.0
+info:
+  title: Aurora Air booking assistant API (demo)
+  version: 1.0.0
+  description: |
+    Reference contract for booking-assistant. It is not served by the app (no Swagger UI).
+    Independent demo with fictional data; not production software.
+    All responses carry an `X-Correlation-Id` header (taken from the request if valid, else generated).
+    Errors use RFC 9457 / 7807 Problem Details with an extra `code` and `correlationId`.
+    Tool errors (for example an expired confirmation token) are not HTTP errors: the model explains
+    them in `reply` with status 200.
+servers:
+  - url: http://localhost:8080
+paths:
+  /api/chat:
+    post:
+      operationId: chat
+      summary: Send one user message and get the assistant's full reply.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChatRequest' }
+            example:
+              conversationId: 6f1c2a9e-3b4d-4c8e-9f20-7a1b2c3d4e5f
+              message: How many cabin bags can I bring?
+      responses:
+        '200':
+          description: Assistant reply.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatResponse' }
+              example:
+                conversationId: 6f1c2a9e-3b4d-4c8e-9f20-7a1b2c3d4e5f
+                reply: "You can bring one cabin bag up to 8 kg plus one personal item. (Source: baggage.md)"
+                sources:
+                  - { source: baggage.md, title: Baggage, section: Cabin baggage }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '502': { $ref: '#/components/responses/ModelUnavailable' }
+        '503': { $ref: '#/components/responses/BookingServiceUnavailable' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/chat/stream:
+    get:
+      operationId: chatStream
+      summary: Same as POST /api/chat, but the reply is streamed as Server-Sent Events.
+      description: |
+        Events:
+        - `event: token`, `data: <text chunk>` (repeated)
+        - `event: done`, `data: {"conversationId":"..."}` (once, then the stream closes)
+        - `event: error`, `data: <ProblemDetail JSON>` (if the model or tools fail after the stream started)
+        Validation errors happen before the stream starts and return 400 `application/problem+json`.
+        Citations appear inline in the text; the structured `sources` list is only in POST /api/chat.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: conversationId
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/ConversationId' }
+        - name: message
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/Message' }
+      responses:
+        '200':
+          description: SSE stream.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            text/event-stream:
+              schema: { type: string }
+              example: |
+                event: token
+                data: You can bring one cabin bag
+
+                event: token
+                data:  up to 8 kg. (Source: baggage.md)
+
+                event: done
+                data: {"conversationId":"6f1c2a9e-3b4d-4c8e-9f20-7a1b2c3d4e5f"}
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/health:
+    get:
+      operationId: health
+      summary: Liveness and readiness (Spring Boot Actuator health; details are not shown).
+      responses:
+        '200':
+          description: Up.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [UP] }
+              example: { status: UP }
+        '503':
+          description: Down (for example the database is unreachable).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [DOWN, OUT_OF_SERVICE] }
+  /api/admin/ingest:
+    post:
+      operationId: ingestKnowledge
+      summary: Re-ingest the knowledge docs into the active profile's vector table.
+      description: Idempotent. Existing chunks of each source file are deleted before re-adding.
+      security:
+        - AdminKey: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Ingestion finished.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IngestResponse' }
+              example: { documents: 6, chunks: 31, vectorTable: vector_store_openai }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '502': { $ref: '#/components/responses/ModelUnavailable' }
+        '500': { $ref: '#/components/responses/InternalError' }
+components:
+  securitySchemes:
+    AdminKey:
+      type: apiKey
+      in: header
+      name: X-Admin-Key
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Optional. Used if it matches the pattern, otherwise a UUID is generated.
+      schema: { type: string, pattern: '^[A-Za-z0-9-]{1,64}$' }
+  headers:
+    CorrelationId:
+      description: Correlation id of this request (also in logs and in the MCP server's logs).
+      schema: { type: string }
+  schemas:
+    ConversationId:
+      type: string
+      format: uuid
+      description: Generated by the client (UUID) and reused for every message of one conversation.
+    Message:
+      type: string
+      minLength: 1
+      maxLength: 2000
+    ChatRequest:
+      type: object
+      additionalProperties: false
+      required: [conversationId, message]
+      properties:
+        conversationId: { $ref: '#/components/schemas/ConversationId' }
+        message: { $ref: '#/components/schemas/Message' }
+    ChatResponse:
+      type: object
+      required: [conversationId, reply, sources]
+      properties:
+        conversationId: { $ref: '#/components/schemas/ConversationId' }
+        reply: { type: string }
+        sources:
+          type: array
+          description: Knowledge chunks given to the model for this answer (unique by source + section). Empty when none passed the similarity threshold.
+          items: { $ref: '#/components/schemas/SourceRef' }
+    SourceRef:
+      type: object
+      required: [source, title, section]
+      properties:
+        source: { type: string, example: baggage.md }
+        title: { type: string, example: Baggage }
+        section: { type: string, example: Cabin baggage }
+    IngestResponse:
+      type: object
+      required: [documents, chunks, vectorTable]
+      properties:
+        documents: { type: integer, description: Markdown files read. }
+        chunks: { type: integer, description: Chunks embedded and stored. }
+        vectorTable: { type: string }
+    ProblemDetail:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri-reference, default: about:blank }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string, format: uri-reference }
+        code:
+          type: string
+          enum: [VALIDATION_ERROR, UNAUTHORIZED, MODEL_UNAVAILABLE, BOOKING_SERVICE_UNAVAILABLE, INTERNAL_ERROR]
+        correlationId: { type: string }
+        errors:
+          type: array
+          description: Field errors, only for VALIDATION_ERROR.
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              message: { type: string }
+  responses:
+    ValidationError:
+      description: Invalid request.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
+          example:
+            type: about:blank
+            title: Bad Request
+            status: 400
+            detail: Request validation failed.
+            instance: /api/chat
+            code: VALIDATION_ERROR
+            correlationId: 3e7b1c90-5d2f-4a8e-b6c1-0f9d8e7a6b5c
+            errors: [{ field: conversationId, message: must be a valid UUID }]
+    Unauthorized:
+      description: Missing or wrong X-Admin-Key (or no admin key configured).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
+          example: { type: about:blank, title: Unauthorized, status: 401, detail: A valid X-Admin-Key header is required., code: UNAUTHORIZED, correlationId: 3e7b1c90-5d2f-4a8e-b6c1-0f9d8e7a6b5c }
+    ModelUnavailable:
+      description: The LLM or embedding provider failed or timed out.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
+          example: { type: about:blank, title: Bad Gateway, status: 502, detail: The language model is not available. Please try again later., code: MODEL_UNAVAILABLE, correlationId: 3e7b1c90-5d2f-4a8e-b6c1-0f9d8e7a6b5c }
+    BookingServiceUnavailable:
+      description: The MCP server could not be reached.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
+          example: { type: about:blank, title: Service Unavailable, status: 503, detail: The booking service is not available. Please try again later., code: BOOKING_SERVICE_UNAVAILABLE, correlationId: 3e7b1c90-5d2f-4a8e-b6c1-0f9d8e7a6b5c }
+    InternalError:
+      description: Unexpected error. Details are only in the server log.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetail' }
+          example: { type: about:blank, title: Internal Server Error, status: 500, detail: Something went wrong., code: INTERNAL_ERROR, correlationId: 3e7b1c90-5d2f-4a8e-b6c1-0f9d8e7a6b5c }
