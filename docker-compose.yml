@@ -59,7 +59,7 @@ services:
       MCP_API_KEY: ${MCP_API_KEY:?Set MCP_API_KEY in .env}
       ADMIN_API_KEY: ${ADMIN_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-5-mini}
+      OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-5.4-mini}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
     ports:
       # Loopback only: the chat has no login and no rate limit yet and spends the OpenAI key, so

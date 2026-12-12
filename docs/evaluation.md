@@ -12,7 +12,7 @@ make eval                                   # loads .env, runs everything
 ./mvnw -pl booking-assistant -am verify -Peval
 ```
 
-`-Peval` runs only the `eval` tests (the unit tests of both modules are skipped). The chat model comes from `OPENAI_CHAT_MODEL` (the application's own setting), the judge model from `EVAL_JUDGE_MODEL` (default: the chat model). Without `OPENAI_API_KEY` the run stops at once with a message.
+`-Peval` runs only the `eval` tests (the unit tests of both modules are skipped). The chat model comes from `OPENAI_CHAT_MODEL` (the application's own setting; the default `gpt-5.4-mini` is the model the baseline was measured with; with another model your key can access, run `make eval` again and compare), the judge model from `EVAL_JUDGE_MODEL` (default: the chat model). Without `OPENAI_API_KEY` the run stops at once with a message.
 
 A small subset (a few cents), through system properties or the same names as environment variables (`EVAL_RUNS=1`):
 

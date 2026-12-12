@@ -206,7 +206,7 @@ The default template is not used because it tells the model to refuse anything n
 |---|---|---|---|
 | `spring.ai.model.chat` | `openai` | `ollama` | `none` (stub `ChatModel` bean) |
 | `spring.ai.model.embedding` | `openai` | `ollama` | `none` (stub `EmbeddingModel` bean) |
-| Chat model | `spring.ai.openai.chat.model=${OPENAI_CHAT_MODEL:gpt-5-mini}` | a tool-capable model, chosen in Phase 5 | stub |
+| Chat model | `spring.ai.openai.chat.model=${OPENAI_CHAT_MODEL:gpt-5.4-mini}` | a tool-capable model, chosen in Phase 5 | stub |
 | Embedding model | `spring.ai.openai.embedding.model=text-embedding-3-small` | e.g. `nomic-embed-text` (assumed 768, confirm in Phase 5) | stub, 1536 dims |
 | `spring.ai.vectorstore.pgvector.table-name` | `vector_store_openai` | `vector_store_ollama` | `vector_store_openai` |
 | `spring.ai.vectorstore.pgvector.dimensions` | `1536` | `768` | `1536` |
@@ -295,7 +295,7 @@ app:
 | `MCP_SERVER_URL` | assistant | `http://booking-mcp-server:8081` (compose), `http://<service>.railway.internal:8081` | no |
 | `ADMIN_API_KEY` | assistant | random value | yes |
 | `OPENAI_API_KEY` | assistant (openai) | - | yes |
-| `OPENAI_CHAT_MODEL` | assistant (openai) | `gpt-5-mini` | no |
+| `OPENAI_CHAT_MODEL` | assistant (openai) | `gpt-5.4-mini` | no |
 | `OLLAMA_BASE_URL` | assistant (ollama) | `http://ollama:11434` | no |
 | `CORS_ALLOWED_ORIGINS` | assistant | empty, or `https://demo.example.com` | no |
 
@@ -451,7 +451,7 @@ Pages are under `https://docs.spring.io/spring-ai/reference/` (2.1.0 is the curr
 - The advisor order makes the session store the user's own text: `SessionMemoryAdvisor` (HIGHEST_PRECEDENCE+1000) runs before `QuestionAnswerAdvisor` (0), so the history holds "How many cabin bags can I bring?" and only the current message carries chunks (tested).
 - Every user message costs one embedding call (also "yes"), and one more per tool round. The similarity threshold was 0.45 (the architecture's starting value) and is 0.42 after the first real-model evaluation with `text-embedding-3-small` (docs/rag.md); `app.rag.similarity-threshold` is the knob.
 
-**Other facts.** OpenAI keys: `spring.ai.openai.api-key`, `spring.ai.openai.chat.model` (default `gpt-5-mini`; GPT-5 models reject `temperature`, so we don't set it), `spring.ai.openai.embedding.model`. Streaming "is only supported via the Reactive stack"; here the reactive classes come in transitively with the OpenAI starter. - api/chat/openai-chat.html, api/chatclient.html
+**Other facts.** OpenAI keys: `spring.ai.openai.api-key`, `spring.ai.openai.chat.model` (default `gpt-5.4-mini`; GPT-5 models reject `temperature`, so we don't set it), `spring.ai.openai.embedding.model`. Streaming "is only supported via the Reactive stack"; here the reactive classes come in transitively with the OpenAI starter. - api/chat/openai-chat.html, api/chatclient.html
 
 **Not verified (checked in the phase that builds it):**
 - Whether MDC set by the server's servlet filter is visible inside the stateless tool method (the tool may run on another thread). Fallback: a `McpServerCustomizer<WebMvcStatelessServerTransport.Builder>` with a `contextExtractor` that copies the header into `McpTransportContext`; the builder has this option in the v2.1.0 source. Phase 1.

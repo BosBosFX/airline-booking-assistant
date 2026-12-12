@@ -98,7 +98,7 @@ Compose reads `.env`. `.env.example` lists every name with placeholders. Never c
 | `MCP_API_KEY` | yes | Shared key. The assistant sends it as `X-API-Key`, the MCP server requires it |
 | `ADMIN_API_KEY` | for `make ingest` | Value of the `X-Admin-Key` header for `POST /api/admin/ingest`. If empty, that endpoint always answers 401 |
 | `OPENAI_API_KEY` | for chat and ingest | Without a real key chat and ingest answer 502 |
-| `OPENAI_CHAT_MODEL` | no | Default `gpt-5-mini` |
+| `OPENAI_CHAT_MODEL` | no | Default `gpt-5.4-mini`, the model the evaluation ran with. Use any chat model your key can access (a model your key cannot use gives a 502), then run `make eval` |
 | `SPRING_PROFILES_ACTIVE` | no | Default `openai`. An `ollama` profile does not exist yet (Phase 5) |
 | `CORS_ALLOWED_ORIGINS` | no | Comma-separated browser origins. Empty means no cross-origin calls |
 

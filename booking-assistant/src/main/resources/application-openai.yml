@@ -7,8 +7,8 @@ spring:
     openai:
       api-key: ${OPENAI_API_KEY}
       chat:
-        # GPT-5 models reject a temperature, so none is set.
-        model: ${OPENAI_CHAT_MODEL:gpt-5-mini}
+        # GPT-5 models reject a temperature, so none is set (nothing in the code depends on the model name).
+        model: ${OPENAI_CHAT_MODEL:gpt-5.4-mini}
       embedding:
         model: text-embedding-3-small
     vectorstore:
