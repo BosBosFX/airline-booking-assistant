@@ -9,7 +9,7 @@ One Postgres 18 database `airline` (image `pgvector/pgvector:pg18`) with two sch
 
 ## 0. One-time init (superuser)
 
-Run once by the Postgres superuser: by compose as `docker-entrypoint-initdb.d/00-init.sql`, by hand with psql on Railway. Passwords come from env vars, never from git.
+Run once by the Postgres superuser: by compose as `infra/postgres/init/01-init.sql` (mounted into `docker-entrypoint-initdb.d`), by hand with psql on Railway. Passwords come from env vars, never from git.
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS vector;            -- lives in schema public; needs superuser
@@ -20,7 +20,7 @@ CREATE SCHEMA assistant AUTHORIZATION assistant_app;
 ```
 
 - `search_path` is set per app through `spring.datasource.hikari.connection-init-sql`: `SET search_path TO booking` for the server, and `SET search_path TO assistant, public` for the assistant (`public` holds the `vector` type and operators). SQL in the code uses unqualified table names.
-- Tests (Testcontainers) connect as the container's superuser. A test init script creates the `vector` extension, and Flyway creates the schema (`spring.flyway.schemas`).
+- Tests (Testcontainers) connect as the container's superuser, and Flyway creates the schema (`spring.flyway.schemas`). The server's tests need no init script. The assistant's tests (Phase 2) must create the `vector` extension, for example in a test init script.
 - Timestamps are `timestamptz` (instants). Local times are computed with `airport.time_zone`.
 
 ## 1. Schema `booking` (V1__booking_schema.sql)
@@ -120,17 +120,19 @@ Tokens are stored as plain values: short-lived, single-use, never logged. Hashin
 
 One `@Transactional` service method, READ COMMITTED (the Postgres default):
 
-1. `UPDATE confirmation_token SET used_at = :now WHERE token = :t AND action = 'BOOK' AND used_at IS NULL AND expires_at > :now`
-   - 1 row: continue.
-   - 0 rows: read the token. Unknown or wrong action: `TOKEN_INVALID`. `used_at` is set: return the booking in `booking_id` (**idempotent**, even after expiry). Otherwise: `TOKEN_EXPIRED`.
-   - Two concurrent confirms: the second `UPDATE` waits for the first one's row lock, re-checks `used_at IS NULL` after the commit, matches 0 rows and then returns the same booking.
+1. `SELECT ... FROM confirmation_token WHERE token = :t FOR UPDATE`: locks the token row. A concurrent confirm with the same token waits here until the first one commits.
+   - No row, or wrong action: `TOKEN_INVALID`.
+   - `used_at` is set: return the booking in `booking_id` (**idempotent**, even after expiry).
+   - Expired (checked in Java with the injected `Clock`, so it is unit-tested): `TOKEN_EXPIRED`.
 2. Check the flight is still bookable (not cancelled, departure > now + cutoff), else `FLIGHT_NOT_BOOKABLE` (rollback).
 3. `UPDATE fare SET seats_available = seats_available - :count WHERE id = :fareId AND seats_available >= :count`
    - 0 rows: throw `NOT_ENOUGH_SEATS`. The transaction rolls back, so the token stays unused. **This conditional update is what prevents overselling**: the check and the decrement are one atomic statement. The `CHECK (seats_available >= 0)` is a second safety net.
-4. Insert `booking` (status CONFIRMED, `total_amount = quoted_amount`) and the `passenger` rows.
-5. `UPDATE confirmation_token SET booking_id = :bookingId WHERE token = :t`.
+4. Insert `booking` (status CONFIRMED, `total_amount = quoted_amount`) and the `passenger` rows. A reference collision uses `ON CONFLICT DO NOTHING` and retries with a new reference, because a unique violation would abort the Postgres transaction.
+5. `UPDATE confirmation_token SET used_at = :now, booking_id = :bookingId WHERE token = :t`: one statement, so the CHECK "a used BOOK token points to its booking" always holds.
 
-Cancel (call with a token) works the same way. Mark the CANCEL token used (same conditional update). Then run `UPDATE booking SET status='CANCELLED', cancelled_at=:now, refund_amount=:quoted WHERE id=:id AND status='CONFIRMED'`: 0 rows means another call already cancelled it, so return the cancelled booking. Then give the seats back with `UPDATE fare SET seats_available = seats_available + :count WHERE id = :fareId`.
+(Changed in Phase 1: the first draft marked the token used in step 1, which that CHECK forbids. Row lock first, then mark used at the end.)
+
+Cancel (call with a token) works the same way: lock the CANCEL token row and check it, then mark it used. Then run `UPDATE booking SET status='CANCELLED', cancelled_at=:now, refund_amount=:quoted WHERE id=:id AND status='CONFIRMED'`: 0 rows means another call already cancelled it, so return the cancelled booking. Then give the seats back with `UPDATE fare SET seats_available = seats_available + :count WHERE id = :fareId`.
 
 ## 2. Schema `assistant`
 
@@ -178,24 +180,28 @@ Dates are relative to the migration date: `((CURRENT_DATE + day_offset) + time '
 
 **Airports (9):** AMS (hub, Europe/Amsterdam), LHR (Europe/London), CDG (Europe/Paris), FRA (Europe/Berlin), MAD (Europe/Madrid), FCO (Europe/Rome), CPH (Europe/Copenhagen), DUB (Europe/Dublin), JFK (America/New_York). Real airport codes, fictional carrier.
 
-**Flights (32):**
+**Flights (32, offsets 0 to +30 in the origin airport's local date):**
 | Flight | Route | Local dep | Block | Days (offset from today) | Count |
 |---|---|---|---|---|---|
-| AU101 | AMS-LHR | 08:30 | 75 min | 0..+7 | 8 |
-| AU102 | LHR-AMS | 18:00 | 70 min | +1..+7 | 7 |
-| AU201 | AMS-CDG | 09:15 | 80 min | 0, +1, +3, +5 | 4 |
-| AU202 | CDG-AMS | 17:40 | 80 min | +1, +3, +5 | 3 |
-| AU301 / AU302 | AMS-FRA / FRA-AMS | 07:50 / 19:10 | 70 min | +2, +4 | 4 |
-| AU401 | AMS-MAD | 10:05 | 160 min | +6 | 1 |
+| AU101 | AMS-LHR | 08:30 | 75 min | 0, +1, +2, +3, +5, +7, +10, +14, +21, +28 | 10 |
+| AU102 | LHR-AMS | 18:00 | 70 min | +1, +6, +8, +15, +22 | 5 |
+| AU201 | AMS-CDG | 09:15 | 80 min | 0, +3, +9, +16, +30 | 5 |
+| AU202 | CDG-AMS | 17:40 | 80 min | +4, +17 | 2 |
+| AU301 | AMS-FRA | 07:50 | 70 min | +2, +12 | 2 |
+| AU302 | FRA-AMS | 19:10 | 70 min | +4, +18 | 2 |
+| AU401 | AMS-MAD | 10:05 | 160 min | +19 | 1 |
 | AU501 | AMS-FCO | 11:20 | 145 min | +8 | 1 |
-| AU601 | AMS-CPH | 13:00 | 80 min | +10 | 1 |
-| AU701 | AMS-DUB | 14:30 | 95 min | +12 | 1 |
-| AU901 / AU902 | AMS-JFK / JFK-AMS | 12:00 / 18:30 | 500 / 435 min | +14 | 2 |
+| AU601 | AMS-CPH | 13:00 | 80 min | +11 | 1 |
+| AU701 | AMS-DUB | 14:30 | 95 min | +25 | 1 |
+| AU901 | AMS-JFK | 12:00 | 500 min | +14 | 1 |
+| AU902 | JFK-AMS | 18:30 | 435 min | +21 | 1 |
+
+Each flight has all 3 fare classes (96 fares). Today (offset 0) has two flights: AU101 and AU201.
 
 **Status demo cases:** AU101 today is `DELAYED` by 45 min; AU201 today is `CANCELLED`. The rest are `SCHEDULED`.
 
-**Fares (per passenger, EUR; Saver / Flex / Business):** AMS-LHR 89 / 159 / 329; AMS-CDG 79 / 149 / 299; AMS-FRA 85 / 155 / 310; MAD and FCO 119 / 199 / 449; CPH and DUB 99 / 169 / 359; JFK 399 / 699 / 2190. Seats: Saver 6, Flex 8, Business 4.
-**Inventory demo cases:** AU101 on day +2: Saver `seats_available = 0` (sold out). AU101 on day +3: Business `seats_available = 1` (2 passengers get `NOT_ENOUGH_SEATS`).
+**Fares (per passenger, EUR; Saver / Flex / Business; same price in both directions):** AMS-LHR 89 / 159 / 329; AMS-CDG 79 / 149 / 299; AMS-FRA 85 / 155 / 310; MAD and FCO 119 / 199 / 449; CPH and DUB 99 / 169 / 359; JFK 399 / 699 / 2190. Seats: Saver 6, Flex 8, Business 4.
+**Inventory demo cases (AU101, Amsterdam local date):** day +2: Saver `seats_available = 0` (sold out). day +3: Business `seats_available = 1` (2 passengers get `NOT_ENOUGH_SEATS`).
 
 **Sample bookings** (fictional people, `example.com` emails; seats already decremented):
 | Ref | Flight | Fare | Passengers | Email |
