@@ -13,6 +13,8 @@ import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.definition.ToolDefinition;
 
+@org.junit.jupiter.api.extension.ExtendWith(
+    org.springframework.boot.test.system.OutputCaptureExtension.class)
 class McpToolCallbacksTest {
 
   private static ToolCallback tool(String name, java.util.function.Function<String, String> body) {
@@ -134,6 +136,40 @@ class McpToolCallbacksTest {
     } finally {
       MDC.remove("correlationId");
     }
+  }
+
+  @Test
+  void aRefusedCallNeverReachesTheServerAndIsLoggedWithItsCodeButNotTheToken(
+      org.springframework.boot.test.system.CapturedOutput output) {
+    java.util.List<String> reachedTheServer = new java.util.ArrayList<>();
+    String prepared =
+        "[{\"type\":\"text\",\"text\":\"{\\\"confirmationToken\\\":\\\"tok-secret-1\\\"}\"}]";
+    ToolCallbackProvider provider =
+        new McpToolCallbacks(() ->
+            new ToolCallback[] {
+              tool("prepare_booking", in -> prepared),
+              tool(
+                  "confirm_booking",
+                  in -> {
+                    reachedTheServer.add(in);
+                    return "booked";
+                  })
+            });
+    ToolCallback[] request = provider.getToolCallbacks();
+
+    request[0].call("{}");
+    String answer = request[1].call("{\"confirmationToken\":\"tok-secret-1\"}");
+
+    assertThat(answer).contains("USER_CONFIRMATION_REQUIRED");
+    assertThat(reachedTheServer).isEmpty();
+    assertThat(output.getAll())
+        .contains("tool=confirm_booking outcome=USER_CONFIRMATION_REQUIRED")
+        .doesNotContain("tok-secret-1");
+
+    // The next request gets new callbacks, and the same token now passes.
+    ToolCallback[] nextRequest = provider.getToolCallbacks();
+    assertThat(nextRequest[1].call("{\"confirmationToken\":\"tok-secret-1\"}")).isEqualTo("booked");
+    assertThat(reachedTheServer).hasSize(1);
   }
 
   @Test

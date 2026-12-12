@@ -13,7 +13,8 @@ import org.springframework.test.context.DynamicPropertySource;
 public abstract class McpBackedIntegrationTest extends PostgresIntegrationTest {
 
   protected static final FakeMcpServer MCP =
-      new FakeMcpServer("test-key", "search_flights", "prepare_booking", "confirm_booking");
+      new FakeMcpServer(
+          "test-key", "search_flights", "prepare_booking", "confirm_booking", "cancel_booking");
 
   @DynamicPropertySource
   static void mcpServerUrl(DynamicPropertyRegistry registry) {

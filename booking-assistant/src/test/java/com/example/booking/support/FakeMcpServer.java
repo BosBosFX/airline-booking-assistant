@@ -22,7 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class FakeMcpServer implements AutoCloseable {
 
   /** What the assistant sent: the JSON-RPC method and the headers we care about. */
-  public record Received(String rpcMethod, String apiKey, String correlationId) {}
+  public record Received(String rpcMethod, String apiKey, String correlationId, String toolName) {}
 
   /**
    * A tool's answer: {@code text} is returned as the tool result, or as an error if {@code
@@ -105,7 +105,11 @@ public class FakeMcpServer implements AutoCloseable {
       JsonNode request = json.readTree(exchange.getRequestBody().readAllBytes());
       String method = request.path("method").asString();
       received.add(
-          new Received(method, apiKey, exchange.getRequestHeaders().getFirst("X-Correlation-Id")));
+          new Received(
+              method,
+              apiKey,
+              exchange.getRequestHeaders().getFirst("X-Correlation-Id"),
+              request.path("params").path("name").asString(null)));
       if (!request.has("id")) { // a notification: nothing to answer
         exchange.sendResponseHeaders(202, -1);
         return;

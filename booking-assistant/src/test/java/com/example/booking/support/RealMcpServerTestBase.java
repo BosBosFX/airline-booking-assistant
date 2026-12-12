@@ -136,6 +136,27 @@ public abstract class RealMcpServerTestBase {
   }
 
   /**
+   * The newest confirmationToken that a result of this tool carried. A model copies the token from
+   * the result that has one, not from a later result that is an error without it.
+   */
+  protected static String newestTokenOf(Prompt prompt, String toolName) {
+    List<Message> messages = prompt.getInstructions();
+    for (int i = messages.size() - 1; i >= 0; i--) {
+      if (messages.get(i) instanceof ToolResponseMessage results) {
+        for (ToolResponseMessage.ToolResponse result : results.getResponses().reversed()) {
+          if (toolName.equals(result.name())) {
+            String token = resultJson(result.responseData()).path("confirmationToken").asString("");
+            if (!token.isBlank()) {
+              return token;
+            }
+          }
+        }
+      }
+    }
+    throw new AssertionError("No " + toolName + " result with a token in the prompt: " + messages);
+  }
+
+  /**
    * The tool result as the model sees it. The MCP client hands over the content list of the call
    * result, so a successful call is {@code [{"type":"text","text":"<the tool's JSON>"}]}; this
    * unwraps it.

@@ -27,6 +27,8 @@ import org.springframework.ai.tool.definition.ToolDefinition;
  *       domain exception that the API maps to 503 instead of a generic 500.
  *   <li>The correlation id of the request is carried to the thread that runs the call, which
  *       matters when a stream runs the tools on a Reactor thread.
+ *   <li>A confirmation token issued during this request cannot be used in the same request (see
+ *       {@link ConfirmationGuard}): the call is refused and the model is told to wait for the user.
  * </ul>
  */
 public class McpToolCallbacks implements ToolCallbackProvider {
@@ -54,12 +56,15 @@ public class McpToolCallbacks implements ToolCallbackProvider {
     // later on a Reactor thread (streaming), the wrapper puts the id back for the length of the
     // call.
     String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
+    // One guard per request, shared by all the callbacks created for it.
+    ConfirmationGuard guard = new ConfirmationGuard();
     return Arrays.stream(tools)
-        .map(tool -> new LoggedToolCallback(tool, correlationId))
+        .map(tool -> new LoggedToolCallback(tool, correlationId, guard))
         .toArray(ToolCallback[]::new);
   }
 
-  private record LoggedToolCallback(ToolCallback delegate, String correlationId)
+  private record LoggedToolCallback(
+      ToolCallback delegate, String correlationId, ConfirmationGuard guard)
       implements ToolCallback {
 
     @Override
@@ -69,15 +74,15 @@ public class McpToolCallbacks implements ToolCallbackProvider {
 
     @Override
     public String call(String toolInput) {
-      return timed(() -> delegate.call(toolInput));
+      return timed(toolInput, () -> delegate.call(toolInput));
     }
 
     @Override
     public String call(String toolInput, ToolContext toolContext) {
-      return timed(() -> delegate.call(toolInput, toolContext));
+      return timed(toolInput, () -> delegate.call(toolInput, toolContext));
     }
 
-    private String timed(Supplier<String> call) {
+    private String timed(String toolInput, Supplier<String> call) {
       long start = System.nanoTime();
       String outcome = "ok";
       // The MCP client reads the id from the MDC of the calling thread (see McpClientConfig).
@@ -88,7 +93,14 @@ public class McpToolCallbacks implements ToolCallbackProvider {
         MDC.put(CorrelationIdFilter.MDC_KEY, correlationId);
       }
       try {
-        return call.get();
+        var refusal = guard.refusal(getToolDefinition().name(), toolInput);
+        if (refusal.isPresent()) {
+          outcome = ConfirmationGuard.REFUSED_CODE;
+          return refusal.get();
+        }
+        String result = call.get();
+        guard.remember(result);
+        return result;
       } catch (RuntimeException e) {
         if (isConnectionFailure(e)) {
           outcome = "UNAVAILABLE";
