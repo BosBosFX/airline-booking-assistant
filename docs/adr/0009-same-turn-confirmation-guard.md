@@ -18,6 +18,7 @@ How: `McpToolCallbacks` creates one `ConfirmationGuard` each time the ChatClient
 
 ## Consequences
 - A real model that prepares and confirms in one go now sees an error, shows the summary and asks. The user pays one extra message only in that case; the normal flow (prepare, summary, "yes" in the next message) is unchanged.
-- The guard knows only the requests of this assistant process; it needs no storage, and a restart in the middle of a request simply loses the set (the guard then lets the call through, as before; the server's rules still apply).
+- The guard keeps no state between requests and needs no storage.
+- Tokens are compared after `trim()`, the same normalisation the server applies (`Inputs.token`), so " token" or "token\n" counts as the token that was issued. If the server ever normalises more, the guard must follow.
 - It does not decide whether the user's next message really was a yes: that stays with the prompt and the model. What code now guarantees is that the user had a turn between the summary and the action.
 - If the format of tool results changes so that the token is no longer found, the guard fails open. The tests with the real server (`SameTurnConfirmationIT`) would fail first.

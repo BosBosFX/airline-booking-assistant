@@ -18,7 +18,7 @@ import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.definition.ToolDefinition;
 
 /**
- * The MCP tools as the ChatClient sees them: the client starter's provider, wrapped for three jobs.
+ * The MCP tools as the ChatClient sees them: the client starter's provider, wrapped for four jobs.
  *
  * <ul>
  *   <li>Every tool call is logged as name, outcome and duration (never the arguments or result:
