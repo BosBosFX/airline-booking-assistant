@@ -1,6 +1,7 @@
 package com.example.booking.mcp;
 
 import com.example.booking.error.BookingServiceUnavailableException;
+import com.example.booking.logging.CorrelationIdFilter;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Arrays;
@@ -10,6 +11,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
@@ -42,10 +44,17 @@ public class LoggingToolCallbackProvider implements ToolCallbackProvider {
     } catch (RuntimeException e) {
       throw new BookingServiceUnavailableException(e);
     }
-    return Arrays.stream(tools).map(LoggedToolCallback::new).toArray(ToolCallback[]::new);
+    // This method runs on the request thread, where the MDC still has the id. When the tools run
+    // later on a Reactor thread (streaming), the wrapper puts the id back for the length of the
+    // call.
+    String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
+    return Arrays.stream(tools)
+        .map(tool -> new LoggedToolCallback(tool, correlationId))
+        .toArray(ToolCallback[]::new);
   }
 
-  private record LoggedToolCallback(ToolCallback delegate) implements ToolCallback {
+  private record LoggedToolCallback(ToolCallback delegate, String correlationId)
+      implements ToolCallback {
 
     @Override
     public ToolDefinition getToolDefinition() {
@@ -65,6 +74,11 @@ public class LoggingToolCallbackProvider implements ToolCallbackProvider {
     private String timed(Supplier<String> call) {
       long start = System.nanoTime();
       String outcome = "ok";
+      // The MCP client reads the id from the MDC of the calling thread (see McpClientConfig).
+      boolean restoreId = correlationId != null && MDC.get(CorrelationIdFilter.MDC_KEY) == null;
+      if (restoreId) {
+        MDC.put(CorrelationIdFilter.MDC_KEY, correlationId);
+      }
       try {
         return call.get();
       } catch (RuntimeException e) {
@@ -80,6 +94,9 @@ public class LoggingToolCallbackProvider implements ToolCallbackProvider {
             getToolDefinition().name(),
             outcome,
             Duration.ofNanos(System.nanoTime() - start).toMillis());
+        if (restoreId) {
+          MDC.remove(CorrelationIdFilter.MDC_KEY);
+        }
       }
     }
   }
