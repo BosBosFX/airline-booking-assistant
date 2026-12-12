@@ -6,6 +6,7 @@ Resume here. Status: TODO, IN PROGRESS, GATE (waiting for owner), DONE.
 |---|---|---|
 | 0 Setup, decisions, contracts | DONE | Contracts approved by owner 2026-12-12 |
 | 1 MCP server (MCP tools + tests) | DONE | Reviewer PASS, 161 tests green. Owner paused at Gate 1 |
+| 1b JPA refactor (owner review of Phase 1) | GATE | Branch `refactor/jpa-persistence`, reviewer PASS, 238 tests green. Waiting for owner to review and merge the PR |
 | 2 Assistant (chat, MCP client, RAG, tests) | NEXT | Start with assistant-dev (then data-engineer for the assistant migrations if needed, qa-engineer, reviewer). Ask the owner to confirm the start |
 | 3 Docker Compose E2E, docs, demo script | TODO | GATE: owner runs demo locally |
 | 4 GitHub Actions + Railway | TODO | |
@@ -25,6 +26,9 @@ Resume here. Status: TODO, IN PROGRESS, GATE (waiting for owner), DONE.
 
 - 2026-12-12 Gate 0: contracts approved. list_bookings_by_email needs email + passenger last name; seed covers 30 days and is re-seeded before demos; OpenAI budget cap now, per-IP rate limit in Phase 4.
 
+- 2026-12-12 Workflow: one branch and PR per phase; reviewer agent + owner review before merge. Phase 1 was committed to main before this rule.
+- 2026-12-12 Owner review of Phase 1: switch booking-mcp-server to Spring Data JPA (ADR 0008) and enforce the booking -> flight boundary (package-private repositories; booking uses FlightService only). Package by feature stays.
+
 ## Open questions
 - (none; OQ-1 to OQ-3 resolved at Gate 0, see Decisions)
 
@@ -39,3 +43,4 @@ Resume here. Status: TODO, IN PROGRESS, GATE (waiting for owner), DONE.
 - 2026-12-12 Phase 1: reviewer verdict FIX. Blocker: the Postgres error DETAIL put emails into logs (fix: logServerErrorDetail=false). Should-fix: max-passengers config vs the DB CHECK (made a constant 6), and doc drift. Nits: Inputs package, flight lookup LIMIT 1, search limit after filtering, unused validation starter, cancelResult factories, .env.example. Fixes sent to mcp-server-dev.
 - 2026-12-12 Phase 1: all fixes applied. Reviewer re-check PASS (blocker re-tested on a running jar: no emails or names in the logs). Gate 1 presented to owner.
 - 2026-12-12 Owner chose to pause at Gate 1 (folder rename to airline-booking-assistant planned). Resume: confirm with the owner, then start Phase 2.
+- 2026-12-12 Phase 1b: architect wrote ADR 0008 and updated architecture.md, db-schema.md, the ADR 0003 note and the spring-conventions skill. mcp-server-dev did the JPA refactor (entities, package-private Spring Data repositories, locked booking read as first load in the confirming cancel). qa-engineer added the concurrent-cancel test (mutation check: removing the lock releases seats twice) and JPA mapping tests. Reviewer FIX: the first confirm/cancel returned nanosecond timestamps vs microseconds stored; fixed by ticking the Clock at 1 µs. Reviewer re-check PASS, 238 tests green.
