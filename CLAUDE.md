@@ -43,6 +43,7 @@ When unsure, read https://docs.spring.io/spring-ai/reference/ for the version in
 ## Commands
 ```
 export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64   # system default java is 17
+export DOCKER_HOST=unix:///var/run/docker.sock        # the active Docker Desktop context is often stopped; the system engine works
 ./mvnw verify                          # format check + build + all tests (needs Docker for Testcontainers)
 ./mvnw spotless:apply                  # format
 ./mvnw -pl booking-mcp-server spring-boot:run

@@ -5,14 +5,14 @@ Resume here. Status: TODO, IN PROGRESS, GATE (waiting for owner), DONE.
 | Phase | Status | Notes |
 |---|---|---|
 | 0 Setup, decisions, contracts | DONE | Contracts approved by owner 2026-12-12 |
-| 1 MCP server (MCP tools + tests) | IN PROGRESS | data-engineer + mcp-server-dev in parallel, then qa-engineer, then reviewer |
+| 1 MCP server (MCP tools + tests) | GATE | Reviewer PASS; 161 tests green; waiting for owner at Gate 1 |
 | 2 Assistant (chat, MCP client, RAG, tests) | TODO | |
 | 3 Docker Compose E2E, docs, demo script | TODO | GATE: owner runs demo locally |
 | 4 GitHub Actions + Railway | TODO | |
 | 5 Ollama profile | TODO | |
 
 ## Decisions
-- 2026-12-12 Stack pinned after checking Maven Central: Java 25 LTS, Spring Boot 4.2.0, Spring AI 2.1.0 (MCP SDK 2.2.0), pgvector/pgvector:pg18, springdoc 3.2.1, Testcontainers 2.0.5.
+- 2026-12-12 Stack pinned after checking Maven Central: Spring Boot 4.2.0, Spring AI 2.1.0 (MCP SDK 2.2.0), pgvector/pgvector:pg18, Testcontainers 2.0.5. (Java 25 and springdoc were superseded by later decisions: Java 21, no Swagger.)
 - 2026-12-12 Formatter: Spotless (google-java-format). One formatter only, no Checkstyle.
 - 2026-12-12 MCP auth: a plain servlet filter checking an `X-API-Key` header with a constant-time compare, instead of the community mcp-server-security module (WIP). Easier to explain.
 
@@ -32,3 +32,9 @@ Resume here. Status: TODO, IN PROGRESS, GATE (waiting for owner), DONE.
 - 2026-12-12 Phase 0: wrote CLAUDE.md, 8 agents, 6 skills, this file.
 - 2026-12-12 Phase 0: architect wrote docs/architecture.md, db-schema.md, mcp-tools.md, api/assistant-openapi.yaml, adr/0001-0007. Spring AI 2.1.0 APIs verified against the docs and the v2.1.0 source (see architecture.md, API notes).
 - 2026-12-12 Gate 0 passed. Phase 1 started.
+- 2026-12-12 Phase 1: data-engineer wrote V1 schema, V2 seed (32 flights, 9 airports, offsets 0..+30; demo bookings K7Q2ZP and P9X3LM for jane.doe@example.com / Doe, R4T8WN for john.roe@example.com / Roe) and infra/postgres/init/01-init.sql (verified by hand with psql on pg18).
+- 2026-12-12 Phase 1: mcp-server-dev wrote the parent pom, Maven wrapper 3.9.16, Spotless and the server code; 96 unit tests green. Contract fixes: confirm locks the token row (FOR UPDATE) and marks it used at the end; the SDK-generated schemas have no pattern/format/min/max, so those limits are enforced in the services.
+- 2026-12-12 Env note: Docker Desktop context is stopped; use DOCKER_HOST=unix:///var/run/docker.sock.
+- 2026-12-12 Phase 1: qa-engineer added Testcontainers integration tests, concurrency tests (same-token race, last-seat race; a mutation check showed that removing FOR UPDATE breaks them) and an MCP contract test. 161 tests green, no production bug found.
+- 2026-12-12 Phase 1: reviewer verdict FIX. Blocker: the Postgres error DETAIL put emails into logs (fix: logServerErrorDetail=false). Should-fix: max-passengers config vs the DB CHECK (made a constant 6), and doc drift. Nits: Inputs package, flight lookup LIMIT 1, search limit after filtering, unused validation starter, cancelResult factories, .env.example. Fixes sent to mcp-server-dev.
+- 2026-12-12 Phase 1: all fixes applied. Reviewer re-check PASS (blocker re-tested on a running jar: no emails or names in the logs). Gate 1 presented to owner.
