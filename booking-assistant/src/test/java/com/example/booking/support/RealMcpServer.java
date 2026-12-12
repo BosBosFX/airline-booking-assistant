@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -80,7 +81,9 @@ public final class RealMcpServer implements AutoCloseable {
   }
 
   private static Path serverJar() {
-    // failsafe sets the property (see booking-assistant/pom.xml); the default is for an IDE.
+    // failsafe sets the property (see booking-assistant/pom.xml). The fallback is only for running
+    // a test from an IDE, where the property is missing; the version is hard-coded because an IDE
+    // does not filter it in, so bump it together with the parent pom version.
     String configured = System.getProperty("booking.mcp.server.jar");
     Path jar =
         Path.of(
@@ -99,6 +102,11 @@ public final class RealMcpServer implements AutoCloseable {
     return jar;
   }
 
+  /**
+   * A free port, found by opening and closing a socket. Another process could take it before the
+   * server binds it (a small race). The server takes its port from the PORT variable only, so there
+   * is no way to ask it to pick one and report it; if this ever flakes, retry the start.
+   */
   private static int freePort() {
     try (ServerSocket socket = new ServerSocket(0)) {
       return socket.getLocalPort();
@@ -172,8 +180,17 @@ public final class RealMcpServer implements AutoCloseable {
     }
   }
 
+  /** Asks the server to stop (SIGTERM, so Spring shuts down cleanly), then forces it. */
   @Override
   public void close() {
     process.destroy();
+    try {
+      if (!process.waitFor(10, TimeUnit.SECONDS)) {
+        process.destroyForcibly();
+      }
+    } catch (InterruptedException e) {
+      process.destroyForcibly();
+      Thread.currentThread().interrupt();
+    }
   }
 }

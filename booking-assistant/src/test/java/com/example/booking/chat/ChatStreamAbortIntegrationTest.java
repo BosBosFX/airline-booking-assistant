@@ -168,7 +168,8 @@ class ChatStreamAbortIntegrationTest extends McpBackedIntegrationTest {
     pending.cancel(true); // the client disconnects while the tool is running
     toolMayFinish.countDown();
     assertThat(toolFinished.await(20, TimeUnit.SECONDS)).isTrue();
-    await().atMost(Duration.ofSeconds(10)).until(() -> activeConnections() == 0);
+    // The session log has the question, the tool call and the tool result once the loop is done.
+    await().atMost(Duration.ofSeconds(10)).until(() -> storedEvents(id) >= 3);
 
     model.reset();
     model.thenReply("Hello again.");
