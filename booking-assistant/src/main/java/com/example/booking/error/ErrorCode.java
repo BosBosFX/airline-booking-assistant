@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 public enum ErrorCode {
   VALIDATION_ERROR(HttpStatus.BAD_REQUEST, "Request validation failed."),
   UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "A valid X-Admin-Key header is required."),
+  NOT_FOUND(HttpStatus.NOT_FOUND, "No such endpoint."),
   MODEL_UNAVAILABLE(
       HttpStatus.BAD_GATEWAY, "The language model is not available. Please try again later."),
   BOOKING_SERVICE_UNAVAILABLE(

@@ -91,6 +91,26 @@ class ChatValidationIntegrationTest extends McpBackedIntegrationTest {
   }
 
   @Test
+  void anUnknownPathIsNotFoundWithItsOwnCode() throws Exception {
+    mockMvc
+        .perform(get("/api/nothing-here"))
+        .andExpect(status().isNotFound())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.code").value("NOT_FOUND"))
+        .andExpect(jsonPath("$.status").value(404))
+        .andExpect(jsonPath("$.instance").value("/api/nothing-here"))
+        .andExpect(jsonPath("$.correlationId").isNotEmpty());
+  }
+
+  @Test
+  void aWrongMediaTypeStaysAValidationError() throws Exception {
+    mockMvc
+        .perform(post("/api/chat").contentType(MediaType.TEXT_PLAIN).content("hello"))
+        .andExpect(status().isUnsupportedMediaType())
+        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+  }
+
+  @Test
   void aValidCorrelationIdIsEchoedAndAnInvalidOneIsReplaced() throws Exception {
     mockMvc
         .perform(

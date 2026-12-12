@@ -68,9 +68,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
   protected ResponseEntity<Object> createResponseEntity(
       Object body, HttpHeaders headers, HttpStatusCode statusCode, WebRequest request) {
     if (body instanceof ProblemDetail problem) {
-      // The contract has one 4xx code, so every client-side MVC error uses it.
+      // 404 has its own code; every other client-side MVC error (400, 405, 415, ...) is a
+      // request that is not valid, which the contract calls VALIDATION_ERROR.
       ErrorCode code =
-          statusCode.is4xxClientError() ? ErrorCode.VALIDATION_ERROR : ErrorCode.INTERNAL_ERROR;
+          statusCode.value() == 404
+              ? ErrorCode.NOT_FOUND
+              : statusCode.is4xxClientError()
+                  ? ErrorCode.VALIDATION_ERROR
+                  : ErrorCode.INTERNAL_ERROR;
       Problems.withCodeAndCorrelationId(problem, code, MDC.get(CorrelationIdFilter.MDC_KEY));
       if (problem.getInstance() == null && request instanceof ServletWebRequest servletRequest) {
         problem.setInstance(Problems.instanceUri(servletRequest.getRequest().getRequestURI()));
