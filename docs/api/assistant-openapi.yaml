@@ -129,7 +129,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/IngestResponse' }
-              example: { documents: 6, chunks: 31, vectorTable: vector_store_openai }
+              example: { documents: 7, chunks: 42, vectorTable: vector_store_openai }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '502': { $ref: '#/components/responses/ModelUnavailable' }
         '500': { $ref: '#/components/responses/InternalError' }

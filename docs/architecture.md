@@ -211,7 +211,7 @@ The default template is not used because it tells the model to refuse anything n
 | `spring.ai.vectorstore.pgvector.table-name` | `vector_store_openai` | `vector_store_ollama` | `vector_store_openai` |
 | `spring.ai.vectorstore.pgvector.dimensions` | `1536` | `768` | `1536` |
 
-`application.yml` sets `spring.profiles.default: openai`. Profile files: `application-openai.yml` (`spring.ai.model.chat/embedding`, `spring.ai.openai.api-key/chat.model/embedding.model`), `application-ollama.yml`. After switching provider, run `make ingest`. The message limit (2000) is a constant on `ChatRequest` (an annotation cannot read config), not a property.
+`application.yml` sets `spring.profiles.default: openai`. Profile files: `application-openai.yml` (`spring.ai.model.chat/embedding`, `spring.ai.openai.api-key/chat.model/embedding.model`), and `application-ollama.yml` in Phase 5 (not written yet). After switching provider, run `make ingest`. The message limit (2000) is a constant on `ChatRequest` (an annotation cannot read config), not a property.
 
 Common assistant settings (`application.yml`):
 
