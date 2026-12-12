@@ -43,6 +43,7 @@ These codes are shared with the assistant's `ProblemDetail.code` where they over
 | `TOKEN_EXPIRED` | Token past its expiry and never used. | confirm_booking, cancel_booking |
 | `BOOKING_ALREADY_CANCELLED` | Cancel requested (without a token) on a cancelled booking. | cancel_booking |
 | `CANCELLATION_NOT_ALLOWED` | Departure within the cutoff or already departed. | cancel_booking |
+| `USER_CONFIRMATION_REQUIRED` | **Not a server code: the assistant returns it** (ADR 0009) when `confirm_booking`, or `cancel_booking` with a `confirmationToken`, uses a token that was issued earlier in the same chat request. The call is not sent to the server. The message tells the model to show the summary and wait for the user's next message. | confirm_booking, cancel_booking |
 | `INTERNAL_ERROR` | Unexpected failure. The message is generic and the details are in the server log with the correlation id. | all |
 
 ## 1. search_flights

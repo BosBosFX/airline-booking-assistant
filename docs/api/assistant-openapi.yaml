@@ -7,6 +7,9 @@ info:
     Independent demo with fictional data; not production software.
     All responses carry an `X-Correlation-Id` header (taken from the request if valid, else generated).
     Errors use RFC 9457 / 7807 Problem Details with an extra `code` and `correlationId`.
+    An unknown path is 404 with code `NOT_FOUND`. Other client errors raised by Spring MVC (405 wrong method, 415 wrong media type) use `VALIDATION_ERROR`.
+    A request with an unknown JSON field is invalid (400). `conversationId` is case-insensitive (upper and lower case spellings are the same conversation).
+    If the MCP server dies after the tools were listed, a tool call that fails on the network also ends the request with 503 (the model never sees that failure).
     Tool errors (for example an expired confirmation token) are not HTTP errors: the model explains
     them in `reply` with status 200.
 servers:
@@ -52,7 +55,9 @@ paths:
         - `event: token`, `data: <text chunk>` (repeated)
         - `event: done`, `data: {"conversationId":"..."}` (once, then the stream closes)
         - `event: error`, `data: <ProblemDetail JSON>` (if the model or tools fail after the stream started)
-        Validation errors happen before the stream starts and return 400 `application/problem+json`.
+        Errors that happen before the first event return a normal `application/problem+json` response: 400 for validation, and 503 if the booking service cannot be reached (the tools are listed before streaming starts).
+        Spring writes `data: ` with one space before the text, which SSE clients strip, so a chunk that starts with a space (` up to`) arrives intact.
+        **The message and the conversationId are in the URL** (a GET, so the browser's `EventSource` can be used). They can therefore appear in access logs of proxies and the hosting platform, and in browser history. The application's own logs never contain the query string. Accepted for the demo for the sake of simple clients; the alternative is a POST with a JSON body read with `fetch` (architecture.md section 4, known limits).
         Citations appear inline in the text; the structured `sources` list is only in POST /api/chat.
       parameters:
         - $ref: '#/components/parameters/CorrelationId'
@@ -82,6 +87,7 @@ paths:
                 event: done
                 data: {"conversationId":"6f1c2a9e-3b4d-4c8e-9f20-7a1b2c3d4e5f"}
         '400': { $ref: '#/components/responses/ValidationError' }
+        '503': { $ref: '#/components/responses/BookingServiceUnavailable' }
         '500': { $ref: '#/components/responses/InternalError' }
   /api/health:
     get:
@@ -97,6 +103,7 @@ paths:
                 properties:
                   status: { type: string, enum: [UP] }
               example: { status: UP }
+              # Boot also adds "groups": ["liveness","readiness"]; clients should only read "status".
         '503':
           description: Down (for example the database is unreachable).
           content:
@@ -109,7 +116,9 @@ paths:
     post:
       operationId: ingestKnowledge
       summary: Re-ingest the knowledge docs into the active profile's vector table.
-      description: Idempotent. Existing chunks of each source file are deleted before re-adding.
+      description: |
+        Idempotent. Existing chunks of each source file are deleted before re-adding, in one transaction: if the embedding provider fails (502) the old chunks stay. The assistant also ingests at start-up, but only when the table is empty (`app.knowledge.ingest-on-startup`).
+        The key is checked before anything else, so a request without it never reaches the embedding provider.
       security:
         - AdminKey: []
       parameters:
@@ -165,7 +174,7 @@ components:
         reply: { type: string }
         sources:
           type: array
-          description: Knowledge chunks given to the model for this answer (unique by source + section). Empty when none passed the similarity threshold.
+          description: Knowledge chunks given to the model for this answer (unique by source + section, at most `app.rag.top-k` chunks went in). Empty when none passed the similarity threshold, which is also when the model is told to say it does not know.
           items: { $ref: '#/components/schemas/SourceRef' }
     SourceRef:
       type: object
@@ -192,7 +201,7 @@ components:
         instance: { type: string, format: uri-reference }
         code:
           type: string
-          enum: [VALIDATION_ERROR, UNAUTHORIZED, MODEL_UNAVAILABLE, BOOKING_SERVICE_UNAVAILABLE, INTERNAL_ERROR]
+          enum: [VALIDATION_ERROR, UNAUTHORIZED, NOT_FOUND, MODEL_UNAVAILABLE, BOOKING_SERVICE_UNAVAILABLE, INTERNAL_ERROR]
         correlationId: { type: string }
         errors:
           type: array

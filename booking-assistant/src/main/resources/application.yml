@@ -1,0 +1,96 @@
+server:
+  port: ${PORT:8080}
+
+spring:
+  application:
+    name: booking-assistant
+  profiles:
+    # Model provider profile. OPENAI is the default; "ollama" comes in a later phase.
+    default: openai
+  datasource:
+    url: ${ASSISTANT_DB_URL:jdbc:postgresql://localhost:5432/airline}
+    username: ${ASSISTANT_DB_USER:assistant_app}
+    password: ${ASSISTANT_DB_PASSWORD:}
+    hikari:
+      # public holds the pgvector type, which the vector table (RAG) needs.
+      connection-init-sql: SET search_path TO assistant, public
+      data-source-properties:
+        # Without this the Postgres driver puts the failing row (messages, emails) into exceptions.
+        logServerErrorDetail: false
+  flyway:
+    schemas: assistant
+  mvc:
+    async:
+      # An SSE answer with tool calls can take longer than Tomcat's 30 s default for async requests.
+      request-timeout: 120s
+  jackson:
+    deserialization:
+      # The API contract says a request with unknown fields is invalid.
+      fail-on-unknown-properties: true
+  ai:
+    model:
+      # Only chat and embeddings are used. The other OpenAI models would each need credentials
+      # at start-up, so they are switched off here for every profile.
+      image: none
+      moderation: none
+      decision: none
+      audio:
+        speech: none
+        transcription: none
+    mcp:
+      client:
+        type: SYNC
+        # No contact with the server at start-up: the assistant starts (and /api/health works)
+        # while the MCP server is down, and chat answers 503 until it is back.
+        initialized: false
+        request-timeout: 30s
+        streamable-http:
+          connections:
+            booking:
+              url: ${MCP_SERVER_URL:http://localhost:8081}
+              # The endpoint stays at the default /mcp.
+    vectorstore:
+      pgvector:
+        # Flyway owns the tables (V2__vector_store.sql). table-name and dimensions are set per
+        # provider profile, because every embedding model has its own size.
+        initialize-schema: false
+        schema-name: assistant
+        # Fail at start-up if the table is missing or its vector size differs from `dimensions`.
+        schema-validation: true
+        index-type: HNSW
+        distance-type: COSINE_DISTANCE
+    session:
+      # The session log holds messages, emails and tool results, so it expires.
+      time-to-live: P7D
+      repository:
+        jdbc:
+          # Flyway owns the tables (V1__session_memory.sql).
+          initialize-schema: never
+
+management:
+  endpoints:
+    web:
+      base-path: /api
+      exposure:
+        include: health
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+app:
+  mcp:
+    api-key: ${MCP_API_KEY}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+  admin:
+    # Blank keeps POST /api/admin/ingest closed (always 401).
+    api-key: ${ADMIN_API_KEY:}
+  rag:
+    top-k: 4
+    # Cosine similarity, 0 to 1. Not yet tuned against the real embedding model.
+    similarity-threshold: 0.45
+  knowledge:
+    # Only when the vector table is empty; the admin endpoint refreshes it later.
+    ingest-on-startup: true

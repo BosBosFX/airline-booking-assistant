@@ -1,0 +1,21 @@
+# For @SpringBootTest with @ActiveProfiles("test"): no OpenAI, no real MCP server.
+# The datasource comes from the Testcontainers @ServiceConnection, the MCP URL from the test.
+spring:
+  ai:
+    model:
+      # The real providers are switched off; the tests register stub ChatModel beans instead.
+      chat: none
+      embedding: none
+    vectorstore:
+      pgvector:
+        # Same table and size as the openai profile; a test overrides them to prove a switch.
+        table-name: vector_store_openai
+        dimensions: 1536
+app:
+  mcp:
+    api-key: test-key
+  admin:
+    api-key: test-admin-key
+  knowledge:
+    # Tests ingest on purpose, so the table content is known.
+    ingest-on-startup: false

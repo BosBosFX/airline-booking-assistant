@@ -1,0 +1,18 @@
+# The default profile. Keys come from the environment, never from git.
+spring:
+  ai:
+    model:
+      chat: openai
+      embedding: openai
+    openai:
+      api-key: ${OPENAI_API_KEY}
+      chat:
+        # GPT-5 models reject a temperature, so none is set.
+        model: ${OPENAI_CHAT_MODEL:gpt-5-mini}
+      embedding:
+        model: text-embedding-3-small
+    vectorstore:
+      pgvector:
+        # text-embedding-3-small has 1536 dimensions; the table is created by Flyway.
+        table-name: vector_store_openai
+        dimensions: 1536
