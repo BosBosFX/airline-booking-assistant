@@ -1,0 +1,57 @@
+.strip {
+  background: var(--navy);
+  color: #fff;
+  padding: 0.5rem 1rem;
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.brand {
+  padding: 1rem 1.5rem;
+  font-size: 1.25rem;
+}
+
+.name {
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.code {
+  color: var(--muted);
+}
+
+.main {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 0 1.5rem 3rem;
+}
+
+.hero {
+  background: linear-gradient(135deg, var(--navy), var(--accent));
+  color: #fff;
+  border-radius: 0.75rem;
+  padding: 2.5rem 2rem;
+  margin-bottom: 2rem;
+}
+
+.hero h1 {
+  margin: 0 0 0.5rem;
+}
+
+.cta {
+  margin-top: 0.75rem;
+  background: #fff;
+  color: var(--navy);
+  border: 0;
+  border-radius: 999px;
+  padding: 0.7rem 1.5rem;
+  font-weight: 600;
+}
+
+.footer {
+  border-top: 1px solid var(--line);
+  padding: 1.5rem;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.85rem;
+}

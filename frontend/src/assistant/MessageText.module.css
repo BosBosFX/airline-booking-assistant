@@ -1,0 +1,36 @@
+.text {
+  overflow-wrap: anywhere;
+}
+
+/* The model often writes one fact per line; Markdown would join those lines. */
+.text p,
+.text li {
+  white-space: pre-line;
+}
+
+.text p {
+  margin: 0 0 0.5rem;
+}
+
+.text > :last-child {
+  margin-bottom: 0;
+}
+
+.text ul,
+.text ol {
+  margin: 0 0 0.5rem;
+  padding-left: 1.4rem;
+}
+
+.text pre {
+  margin: 0 0 0.5rem;
+  padding: 0.5rem;
+  overflow-x: auto;
+  background: #e6edf2;
+  border-radius: 0.4rem;
+}
+
+.text code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85em;
+}

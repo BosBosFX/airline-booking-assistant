@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import { isConfirmationQuestion, showQuickReplies } from './quickReplies';
+import type { ChatMessage } from './useChat';
+
+function assistant(text: string, status: ChatMessage['status'] = 'done'): ChatMessage {
+  return { id: 'a', role: 'assistant', text, status, sources: [] };
+}
+
+const user: ChatMessage = { id: 'u', role: 'user', text: 'hi', status: 'done', sources: [] };
+
+describe('isConfirmationQuestion', () => {
+  it.each([
+    'Is the email correct, and shall I book it? (yes/no)',
+    'Cancel anyway? (yes/no)',
+    'Do you want me to cancel it?',
+    'Would you like me to go ahead?',
+    'Please confirm: is this right?',
+  ])('matches "%s"', (text) => {
+    expect(isConfirmationQuestion(text)).toBe(true);
+  });
+
+  it.each([
+    'Which flight would you like?',
+    'Your booking is confirmed.',
+    'Shall I book it',
+    'What is your last name?',
+    '',
+  ])('does not match "%s"', (text) => {
+    expect(isConfirmationQuestion(text)).toBe(false);
+  });
+
+  it('matches a question wrapped in Markdown bold', () => {
+    expect(isConfirmationQuestion('**Shall I book it?** (yes/no)')).toBe(true);
+  });
+
+  it('only looks at the last non-empty line', () => {
+    expect(isConfirmationQuestion('Shall I book it?\nI found two flights.\n\n')).toBe(false);
+    expect(isConfirmationQuestion('Flight AU101 costs 99 EUR.\n\nShall I book it?\n\n')).toBe(true);
+  });
+});
+
+describe('showQuickReplies', () => {
+  const question = 'Shall I book it? (yes/no)';
+
+  it('shows them for a finished confirmation question that is last and idle', () => {
+    expect(showQuickReplies([user, assistant(question)], 'idle')).toBe(true);
+  });
+
+  it('hides them while streaming', () => {
+    expect(showQuickReplies([user, assistant(question)], 'streaming')).toBe(false);
+    expect(showQuickReplies([user, assistant(question, 'streaming')], 'streaming')).toBe(false);
+  });
+
+  it('hides them after an error or an abort', () => {
+    expect(showQuickReplies([user, assistant(question, 'error')], 'idle')).toBe(false);
+    expect(showQuickReplies([user, assistant(question, 'aborted')], 'idle')).toBe(false);
+  });
+
+  it('hides them on an older message', () => {
+    expect(showQuickReplies([assistant(question), user], 'idle')).toBe(false);
+    expect(showQuickReplies([assistant(question), user, assistant('Done.')], 'idle')).toBe(false);
+  });
+
+  it('hides them for an empty list', () => {
+    expect(showQuickReplies([], 'idle')).toBe(false);
+  });
+});

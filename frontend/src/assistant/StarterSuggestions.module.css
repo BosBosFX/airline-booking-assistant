@@ -1,0 +1,25 @@
+.heading {
+  margin: 0.75rem 0 0.4rem;
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.button {
+  width: 100%;
+  text-align: left;
+  background: var(--page);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  padding: 0.45rem 0.65rem;
+  font-size: 0.9rem;
+}
