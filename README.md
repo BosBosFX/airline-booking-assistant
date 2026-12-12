@@ -97,7 +97,7 @@ Two Docker engines on one machine (the author's laptop has Docker Desktop and th
 | `make down` | Stop and remove the containers. The database volume is kept |
 | `make reset` | Delete the database volume and start fresh (new 30-day seed, documents ingested again) |
 | `make test` | `./mvnw verify` (format check, build, all tests except the opt-in eval), then the frontend checks. Needs Node 26 (see below) |
-| `make test-frontend` | Only the frontend: `npm ci`, lint, typecheck, tests. Needs Node 26 |
+| `make test-frontend` | Only the frontend: `npm ci`, lint, typecheck, tests, build. Needs Node 26 |
 | `make eval` | Opt-in real-model evaluation (OpenAI), costs money, see [docs/evaluation.md](docs/evaluation.md) |
 | `make help` | List the commands |
 
@@ -305,7 +305,7 @@ Compose publishes the server only on `127.0.0.1:8081`, so only your machine can 
 
 ```bash
 make test                                  # ./mvnw verify (Spotless check, build, all tests except the opt-in eval), then the frontend checks
-make test-frontend                         # only the frontend: npm ci, lint, typecheck, tests
+make test-frontend                         # only the frontend: npm ci, lint, typecheck, tests, build
 ./mvnw -pl booking-assistant -am verify    # only the assistant (and the server it needs)
 ./mvnw spotless:apply                      # fix formatting
 ```
@@ -314,7 +314,7 @@ You need JDK 21, a Docker engine (Testcontainers starts `pgvector/pgvector:pg18`
 
 Node: the version is in `frontend/.nvmrc`. With nvm, run `nvm use` inside `frontend/` in your shell before `make test`. make uses the `npm` and `node` it finds on the PATH, does not load nvm, and stops early with a message if `node` is not v26. The stack itself (`make up`) does not need Node.
 
-What is covered: booking rules with a fixed clock, Postgres integration tests, concurrency tests (same token twice, last seat, two cancels), an MCP contract test, and end-to-end chat tests against the real MCP server (started from its jar). The frontend has Vitest and React Testing Library tests with a mocked `fetch` (SSE parser, Markdown rendering of hostile text, quick replies, starter suggestions, the widget); there is no browser end-to-end test. The last build without a key had 242 server tests, 150 assistant unit and integration tests (surefire), 23 real-server integration tests (failsafe) and 93 frontend tests in 7 files (a snapshot, not a promise). See [docs/architecture.md](docs/architecture.md) section 10.
+What is covered: booking rules with a fixed clock, Postgres integration tests, concurrency tests (same token twice, last seat, two cancels), an MCP contract test, and end-to-end chat tests against the real MCP server (started from its jar). The frontend has Vitest and React Testing Library tests with a mocked `fetch` (SSE parser, Markdown rendering of hostile text, quick replies, starter suggestions, the widget); there is no browser end-to-end test. The last build without a key had 242 server tests, 151 assistant unit and integration tests (surefire), 23 real-server integration tests (failsafe) and 150 frontend tests in 7 files (a snapshot, not a promise). See [docs/architecture.md](docs/architecture.md) section 10.
 
 The nginx config and the real browser behaviour (tokens arriving one by one, no CSP error in the console) are not covered by any automated test. They are checked by hand with `make up`.
 
@@ -375,7 +375,7 @@ Short list. The full list is in [docs/interview-notes.md](docs/interview-notes.m
 
 ## Roadmap
 
-- Done and merged: MCP server (with the JPA refactor), assistant (chat, SSE, Session Memory, RAG), Docker Compose, README, demo script. On the `eval-rag-conversations` branch: the opt-in evaluation with a real model.
+- Done and merged: MCP server (with the JPA refactor), assistant (chat, SSE, Session Memory, RAG), Docker Compose, README, demo script. The opt-in evaluation with a real model (`make eval`) is done and merged (PR #4).
 - On the `phase-3b-spa` branch: the web UI (landing page and chat widget behind nginx) and `POST /api/chat/stream`.
 - Phase 4 (postponed until the owner says go): GitHub Actions (build and test) and a deploy to Railway, with a per-IP rate limit before any public URL is shared.
 - Phase 5: an Ollama profile (open-weight model, config only), with honest measurements.

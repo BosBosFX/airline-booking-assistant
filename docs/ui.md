@@ -114,12 +114,12 @@ The CSP (section 10) is unchanged: react-markdown is bundled into `/assets/`, cr
 
 ### Quick replies ("Yes" / "No")
 
-Rule (a pure function `showQuickReplies(message)` in `quickReplies.ts`, unit tested):
+Rule (`showQuickReplies(messages, status)` in `quickReplies.ts`, unit tested; it calls the exported pure function `isConfirmationQuestion(text)` for condition 3):
 
 Show the two buttons under an assistant message when **all** hold:
-1. it is the last message in the list and the widget is `idle`;
+1. it is the last message in the list and the widget `status` is `idle`;
 2. its status is `done`;
-3. its **last non-empty line**, lowercased, contains `?` and at least one of: `yes`, `confirm`, `shall i`, `do you want`, `would you like me to`, `go ahead`.
+3. `isConfirmationQuestion(text)`: its **last non-empty line**, lowercased, contains `?` and at least one of: `yes`, `confirm`, `shall i`, `do you want`, `would you like me to`, `go ahead`.
 
 That matches the confirmation questions the system prompt asks for ("Is the email correct, and shall I book it? (yes/no)", "Cancel anyway? (yes/no)", "Do you want me to cancel it?") and not open questions like "Which flight would you like?". A false positive is harmless: a button only sends the text **"Yes"** or **"No"** as a normal user message through `send()`, exactly as if typed, so the server-side guard and the model's own check still apply. The rule never looks at prices, tokens, references or tool results (the browser does not see tool calls). After a click the buttons disappear (a new message is last) and focus goes back to the textarea.
 
@@ -176,7 +176,7 @@ Rules:
 - Main config: `pid /tmp/nginx.pid;` and every `*_temp_path` under `/tmp` (the official image's documented way to run non-root); no `user` directive; `server_tokens off`.
 - `location /` serves `/usr/share/nginx/html` with `try_files $uri /index.html`. `index.html` gets `expires -1` (no cache, so a new build shows at once); `/assets/` (hashed file names) gets `expires 1y`. Use `expires`, not `add_header`, in locations: an `add_header` in a location drops the server-level security headers.
 - Security headers at server level, `always`: `Content-Security-Policy: default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`.
-- Proxy only the public endpoints, as exact matches: `location = /api/chat`, `location = /api/chat/stream`, `location = /api/health`. Any other `/api/` path returns 404 from nginx. `/api/admin/ingest` is not reachable through the frontend (the admin key stays the real control on the assistant).
+- Proxy only the public endpoints, as exact matches: `location = /api/chat`, `location = /api/chat/stream`, `location = /api/health`. Any other `/api/` path returns 404 from nginx. `/api/admin/ingest` is not reachable through the frontend (the admin key stays the real control on the assistant). nginx picks the location on the normalised path but forwards the original request path (there is no URI part in `proxy_pass`), so for example `/api/./chat` reaches the assistant as typed. Anything nginx normalises to `/api/chat` is normalised the same way by the assistant's Tomcat, or rejected by it, and the admin key on the assistant is the real control for `/api/admin/**`. So "any other `/api/` path returns 404" means any path that does not normalise to one of the three; the 404 is a convenience, not the security boundary.
 - In each proxied location: `proxy_pass ${ASSISTANT_URL};` (no URI part, so the request path goes upstream unchanged and matches the `instance` in ProblemDetails), `proxy_http_version 1.1;`, `proxy_set_header Connection "";`, `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`, `proxy_set_header X-Forwarded-Proto $scheme;`, `proxy_connect_timeout 5s;` (when the assistant container has just gone away, the default 60 s left the first request hanging in the Phase 3b smoke test; a connect on the private network takes milliseconds).
 - For the stream (`/api/chat/stream`) also: `proxy_buffering off;` (each event reaches the browser at once), `proxy_cache off;`, `proxy_read_timeout 130s;` (the time between two reads from the assistant; longer than the assistant's `spring.mvc.async.request-timeout: 120s`, so the assistant, not the proxy, ends a stream that is too slow; a tool loop can be silent for a while). gzip stays off (the default).
 - Headers: nginx passes upstream response headers through by default (it hides only `Date`, `Server`, `X-Pad`, `X-Accel-*`), so `X-Correlation-Id` reaches the browser; same origin, so JavaScript can read it with no `Access-Control-Expose-Headers`. A client's `X-Correlation-Id` request header is also passed upstream unchanged.
@@ -201,7 +201,7 @@ Scripts in `package.json`: `dev` (`vite`), `build` (`vite build`), `lint` (`esli
 ## 12. Tests (Vitest + React Testing Library, jsdom, no network, no real model)
 
 - `sse.ts`: chunk boundaries inside a line and inside a UTF-8 character, one-space stripping (`data:  up to` -> ` up to`), multi-line data joined with `\n`, comments and unknown events ignored, `\r\n` line ends.
-- `quickReplies.ts`: the examples in section 5 (positive and negative), a confirmation question wrapped in `**` still matches, and no buttons while streaming, after an error or on an older message.
+- `quickReplies.ts`: `isConfirmationQuestion(text)` on the examples in section 5 (positive and negative) and `showQuickReplies(messages, status)`, a confirmation question wrapped in `**` still matches, and no buttons while streaming, after an error or on an older message.
 - `MessageText`: `**bold**` renders a `strong` element and a `- a` / `- b` list renders `ul` with two `li`; a fenced block renders `pre` > `code`; a heading `### Title` shows its text with no `h3`. Hostile model text never becomes a live element: for `<script>alert(1)</script>`, `<img src=x onerror="alert(1)">` and `[click](javascript:alert(1))`, the rendered container has no `script`, `img` or `a` element and no element with an `on*` or `href` attribute; the first two appear as literal text, the link as its text `click` only. `![x](https://example.com/x.png)` creates no `img`. A user message containing `**x**` shows the `**` as typed.
 - Starter suggestions: the empty widget shows the three buttons with the exact texts of section 5, also below the "Continuing your previous conversation" note; a click puts the text in the textarea, focuses it and calls no `fetch`; after a message is sent they are gone; after "New conversation" they are back.
 - `conversationId.ts`: created when missing or invalid, reused when valid, replaced by "New conversation".
