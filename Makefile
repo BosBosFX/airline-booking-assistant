@@ -7,7 +7,7 @@
 
 COMPOSE := docker compose
 
-.PHONY: help up down test logs ingest reset check-env
+.PHONY: help up down test eval logs ingest reset check-env
 .DEFAULT_GOAL := help
 
 help: ## List the commands
@@ -25,6 +25,9 @@ down: ## Stop and remove the containers (the database volume is kept)
 
 test: ## Format check, build and all tests (./mvnw verify)
 	./mvnw verify
+
+eval: check-env ## Evaluate RAG answers and conversations with the real OpenAI model (costs money; see docs/evaluation.md)
+	set -a; . ./.env; set +a; ./mvnw -pl booking-assistant -am verify -Peval
 
 logs: ## Follow the logs of all services (Ctrl+C to leave)
 	$(COMPOSE) logs --follow --tail=100
