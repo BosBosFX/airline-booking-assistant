@@ -161,8 +161,8 @@ sequenceDiagram
 |---|---|
 | Browser to frontend (nginx) | Compose publishes the frontend on `127.0.0.1:3000` only (no login or rate limit yet). nginx serves the static SPA and proxies exactly three paths to the assistant: `/api/chat`, `/api/chat/stream`, `/api/health` (exact-match locations); every other `/api/` path is a 404 from nginx, so `/api/admin/ingest` is not reachable through the public entry point. Security headers: a `'self'`-only Content-Security-Policy, `nosniff`, `no-referrer`, `frame-ancestors 'none'`. nginx runs as a non-root user. The page and the API share one origin, so **no CORS is needed**. On Railway (Phase 4) the frontend is the only service with a public domain (HTTPS from Railway's edge). |
 | Frontend to assistant | Plain HTTP on the private network (compose network; Railway private networking in Phase 4). nginx forwards the request unchanged plus `X-Forwarded-For` / `X-Forwarded-Proto` (the assistant does not use them yet). The browser never sees the assistant's address. |
-| Internet to assistant | Only `/api/**` is served. Compose still publishes the assistant on `127.0.0.1:8080` only, for curl, `make ingest`, the demo script and the Vite dev proxy (no login or rate limit yet, so it must not be reachable from the network). CORS allow-list from `CORS_ALLOWED_ORIGINS` (empty, the default, means no cross-origin calls; our own SPA is same-origin and needs none). Request validation: `message` 1 to 2000 chars, `conversationId` must be a UUID (unguessable, so one user cannot continue another user's session). The message travels only in request bodies (`POST /api/chat`, `POST /api/chat/stream`), never in a URL. |
-| Browser storage | Only the conversation id (a UUID) in `localStorage` (`aurora.conversationId`); messages are kept in memory and lost on reload. Model output is rendered as plain text, never as HTML. |
+| Internet to assistant | Only `/api/**` is served. Compose still publishes the assistant on `127.0.0.1:8080` only, for curl, `make ingest`, the demo script and the Vite dev proxy (no login or rate limit yet, so it must not be reachable from the network). No CORS configuration (removed in Phase 3b, ADR 0010): a page on another origin cannot call the API, because its preflight gets no `Access-Control-Allow-Origin`, and a cross-origin "simple" POST without a preflight is refused with 415 (the endpoints take only `application/json`). Our own SPA is same-origin. Request validation: `message` 1 to 2000 chars, `conversationId` must be a UUID (unguessable, so one user cannot continue another user's session). The message travels only in request bodies (`POST /api/chat`, `POST /api/chat/stream`), never in a URL. |
+| Browser storage | Only the conversation id (a UUID) in `localStorage` (`aurora.conversationId`); messages are kept in memory and lost on reload. Model output is rendered by `react-markdown` as a small Markdown subset: React elements from a nine-tag allow-list (p, strong, em, ul, ol, li, code, pre, br), raw HTML shown as text, links and images not rendered, never an HTML string or `dangerouslySetInnerHTML` (docs/ui.md section 4, ADR 0010). |
 | Admin ingest | `POST /api/admin/ingest` needs `X-Admin-Key`, checked by an MVC `HandlerInterceptor` on `/api/admin/**` (not a servlet filter, so encoded paths cannot bypass it) and compared in constant time (`MessageDigest.isEqual`). If `ADMIN_API_KEY` is blank, the endpoint always returns 401 (fail closed). |
 | Assistant to MCP server | The server has no public domain (Railway private networking only). Every request except `/actuator/health` needs `X-API-Key`, checked by a servlet filter in constant time. Missing or wrong key: 401, nothing logged except the outcome. Compose also publishes the server on `127.0.0.1:8081` so the MCP Inspector on the same machine can connect (the header is still required); Postgres is not published. |
 | Booking data | Lookup needs reference + email; wrong reference and wrong email give the same `BOOKING_NOT_FOUND` (no oracle). Tools return only the caller's booking. See open question 1 for `list_bookings_by_email`. |
@@ -265,7 +265,6 @@ logging.structured.format.console: ecs
 app:
   mcp.api-key: ${MCP_API_KEY}
   admin.api-key: ${ADMIN_API_KEY:}
-  cors.allowed-origins: ${CORS_ALLOWED_ORIGINS:}
   rag: { top-k: 4, similarity-threshold: 0.42 }
   knowledge.ingest-on-startup: true                 # only when the table is empty
 ```
@@ -315,7 +314,6 @@ app:
 | `OPENAI_API_KEY` | assistant (openai) | - | yes |
 | `OPENAI_CHAT_MODEL` | assistant (openai) | `gpt-5.4-mini` | no |
 | `OLLAMA_BASE_URL` | assistant (ollama) | `http://ollama:11434` | no |
-| `CORS_ALLOWED_ORIGINS` | assistant | empty (default; our SPA is same-origin and needs none), or another origin that must call the API from a browser | no |
 | `ASSISTANT_URL` | frontend | `http://booking-assistant:8080` (compose), `http://<assistant service>.railway.internal:<port>` (Phase 4). Read once at container start by the nginx image's `envsubst` template step | no |
 
 The datasource keys map as `spring.datasource.url: ${BOOKING_DB_URL}` and so on. The Postgres superuser password is only used by the init script and compose.
@@ -379,7 +377,6 @@ booking-assistant/
     security/  AdminKeyInterceptor (MVC HandlerInterceptor on /api/admin/**; throws
                AdminUnauthorizedException, which GlobalExceptionHandler maps to the 401 ProblemDetail),
                AdminKeyConfig (registers it)
-    web/       CorsConfig (off unless CORS_ALLOWED_ORIGINS is set; the SPA does not need it)
     error/     ErrorCode (enum), Problems (failure -> code -> ProblemDetail, shared by REST and SSE),
                BookingServiceUnavailableException, GlobalExceptionHandler (extends
                ResponseEntityExceptionHandler)
@@ -395,8 +392,10 @@ frontend/                  (Phase 3b; its own npm project, not a Maven module; A
   src/
     main.tsx, App.tsx
     landing/   LandingPage (static, fictional Aurora Air, disclaimer)
-    assistant/ AssistantWidget, useChat (the only state owner), MessageList, MessageItem,
-               SourceChips, QuickReplies + quickReplies.ts (the rule), Composer, ErrorNotice,
+    assistant/ AssistantWidget (draft text, status announcement), useChat (the only owner of
+               chat state), MessageList, MessageItem, MessageText (react-markdown, allow-list),
+               SourceChips, QuickReplies + quickReplies.ts (the rule), StarterSuggestions +
+               starters.ts (the fixed texts), Composer, ErrorNotice,
                conversationId.ts (localStorage), *.module.css
     api/       types.ts (hand-written from the OpenAPI contract), sse.ts (pure parser),
                chatStream.ts (fetch + reader)
@@ -427,7 +426,7 @@ The assistant has no repository classes of its own: the session tables are used 
 - Admin key test: a RANDOM_PORT test sends the raw paths `/api/%61dmin/ingest`, `/api/admin;x=1/ingest` and `/api;x/admin/ingest` to a running server (MockMvc does not parse paths like Tomcat). That is why the key check is an MVC interceptor and not a servlet filter: it is matched by the same code that routes to the controller.
 - Assistant E2E: stub `ChatModel` (scripted `AssistantMessage` with `ToolCall`s, then text) and stub `EmbeddingModel` (`KeywordEmbeddingModel`: deterministic keyword-bucket vectors, size taken from the configured `dimensions`, never all zeros; it can be told to fail, to test rollback). The fast tests use a `FakeMcpServer`. The `*IT` tests (failsafe, `booking-assistant/src/test/java/.../e2e`) use the **real** server: its Spring Boot jar is started as a child JVM (the two apps share the package `com.example.booking` and several class names, so they cannot share one classpath), against one Testcontainers pgvector container that is set up by `infra/postgres/init/01-init.sql` (two schemas, two users). They cover search, prepare, "yes", confirm (the booking is in the `booking` schema), get, and the two-call cancel; the API key and correlation id reaching the server; server refusals (`TOKEN_INVALID`, `TOKEN_EXPIRED`, `NOT_ENOUGH_SEATS`, ...) arriving as tool results; idempotent confirm; and a prompt-injection message (the model still gets the guardrails and the server refuses an invented token). The `*IT` tests need `booking-mcp-server/target/*.jar`, so they run in `verify` after the server module has been packaged (module order in the parent pom). Other tests cover a RAG answer with a source and the "don't know" path (no chunk above the threshold, `sources` empty), Session Memory compaction and an SSE client that disconnects. No OpenAI in the default build.
 - The opt-in evaluation (`eval`-tagged `EvalSuiteIT` and its helpers in `booking-assistant/src/test/java/.../eval/`, `make eval`, `./mvnw -pl booking-assistant -am verify -Peval`) is the one accepted exception to "no test calls a real LLM" (owner decision). The default `./mvnw verify` excludes it; `-Peval` runs only it. What it measures and how: [evaluation.md](evaluation.md); results: [eval-results.md](eval-results.md). Latest key-free build: 242 server tests, 146 assistant tests, 23 real-server ITs (a snapshot; `make test` gives the current numbers).
-- Frontend (Phase 3b, docs/ui.md section 12): Vitest + React Testing Library in jsdom, no network and no real model. Unit tests for the SSE parser (chunk boundaries, one-space stripping, multi-line data), the quick-reply rule and the localStorage id; widget tests with a mocked `fetch` whose body is a `ReadableStream` of scripted `token` / `sources` / `done` / `error` events, plus the 503 problem before the stream, a non-JSON 502, Stop, "New conversation", the debug toggle and the keyboard. No browser E2E test (owner decision). The nginx config is checked by hand with `make up`. `make test` runs `./mvnw verify` and then, in `frontend/`, `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`.
+- Frontend (Phase 3b, docs/ui.md section 12): Vitest + React Testing Library in jsdom, no network and no real model. Unit tests for the SSE parser (chunk boundaries, one-space stripping, multi-line data), the quick-reply rule, the localStorage id and the Markdown rendering (bold and lists become elements; `<script>`, `<img onerror>` and a `javascript:` link never become live elements); widget tests for the starter suggestions (fill and focus, never send) and with a mocked `fetch` whose body is a `ReadableStream` of scripted `token` / `sources` / `done` / `error` events, plus the 503 problem before the stream, a non-JSON 502, Stop, "New conversation", the debug toggle and the keyboard. No browser E2E test (owner decision). The nginx config is checked by hand with `make up`. `make test` runs `./mvnw verify` and then, in `frontend/`, `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`.
 - Assistant stream tests move from GET to POST (`ChatStreamIntegrationTest`, `ChatStreamSourcesIntegrationTest`, `ChatStreamAbortIntegrationTest`, `BookingServiceUnavailableIntegrationTest`, `SameTurnConfirmationIntegrationTest`, `RetrievalIntegrationTest`, `RealStackIT`, `SameTurnConfirmationIT`), plus four new checks: a GET on `/api/chat/stream` is 405, a 400 problem+json comes back when the client sent `Accept: text/event-stream`, the stream response carries `X-Correlation-Id`, and a token that contains a newline arrives as several `data:` lines.
 - Two Docker engines: Testcontainers uses `DOCKER_HOST` (the system engine on the author's laptop), while the compose stack follows the docker CLI context (it may run on Docker Desktop). The two are independent.
 
@@ -493,7 +492,7 @@ Pages are under `https://docs.spring.io/spring-ai/reference/` (2.1.0 is the curr
 - Provider failures are `com.openai.errors.OpenAIException` subclasses (unchecked); there is no Spring AI exception wrapper. `Problems.classify` maps them to `MODEL_UNAVAILABLE`.
 - `.user(text)` is not rendered as a template unless user params are set, so a message with `{...}` is safe (tested). `.system(consumer)` merges its params into the default system text, which is how `{today}` is filled per request.
 - A stub `ChatModel` must override `getOptions()` and return `ToolCallingChatOptions`; the ChatClient adds the tool callbacks to those options (`DefaultChatClientUtils`). Without it no tool reaches the model.
-- Actuator endpoints use their own handler mapping, so the `/api/**` CORS mapping does not apply to `/api/health` (no browser needs it).
+- ~~Actuator endpoints use their own handler mapping, so the `/api/**` CORS mapping does not apply to `/api/health` (no browser needs it).~~ No longer relevant: `CorsConfig` was deleted in Phase 3b (ADR 0010).
 
 **8. Phase 2b facts (verified 2026-12-12 against the v2.1.0 sources, the tests and a manual run with the real pgvector tables as `assistant_app`).**
 - Dependencies: `spring-ai-starter-vector-store-pgvector` (auto-configures `PgVectorStore` and the bean `PgVectorStoreProperties`), `spring-ai-vector-store-advisor` (`QuestionAnswerAdvisor`), `spring-ai-markdown-document-reader` (`MarkdownDocumentReader`, brings commonmark). `TokenTextSplitter` is in `spring-ai-commons` (`TokenTextSplitter.builder().withChunkSize(..).withChunkOverlap(..)`). `RetrievalAugmentationAdvisor` and `spring-ai-rag` are not used.
@@ -531,3 +530,10 @@ Pages are under `https://docs.spring.io/spring-ai/reference/` (2.1.0 is the curr
 4. `frontend/` is a separate npm project; `make test` runs `./mvnw verify` and the frontend lint, typecheck and tests; `make up` builds the frontend image too. Maven stays Java-only.
 5. Widget: streamed tokens, source chips, "Yes"/"No" quick replies under a confirmation question (they only send that text), a debug toggle with the correlation id, "New conversation" (id in `localStorage`, messages not stored), RFC 7807 errors, accessible.
 6. One landing page for the fictional Aurora Air with the assistant as a floating widget; no booking form.
+
+### Gate 3b answers (2026-12-12)
+
+- OQ-3b-1: `CorsConfig` and `CORS_ALLOWED_ORIGINS` are deleted (the SPA is same-origin). Section 4 describes what a page on another origin now gets.
+- OQ-3b-4: assistant replies are rendered as a small Markdown subset with `react-markdown` 10.1.0 and an element allow-list, which is also the sanitiser (docs/ui.md section 4, ADR 0010).
+- OQ-3b-5: the empty widget shows three starter suggestions that fill the textarea and never send (docs/ui.md section 5).
+- OQ-3b-2, -3, -6 (Node 26.15.0 via nvm, ESLint only, TypeScript 6.0.3) are recorded in ADR 0010 and PROGRESS.md.

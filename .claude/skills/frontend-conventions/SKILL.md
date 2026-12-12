@@ -20,6 +20,7 @@ description: House rules for the React + TypeScript + Vite SPA in frontend/ - la
 **Don't**
 - Re-implement booking rules, validation or the confirmation step in the browser.
 - Use `EventSource`, put user text in a URL, or store messages in `localStorage` (only the conversation id).
+- Use `dangerouslySetInnerHTML`, or render model text any way other than `MessageText` (react-markdown with the element allow-list and no links, docs/ui.md section 4). Adding a remark or rehype plugin also means adding `rehype-sanitize` (ADR 0010).
 - Add a dependency without a reason the owner can say in one sentence.
 - Log tokens, emails or names to the console.
 

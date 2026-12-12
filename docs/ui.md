@@ -6,7 +6,7 @@ Status: contract for Phase 3b (ADR 0010). The SPA is a thin client of `POST /api
 
 One landing page for **Aurora Air (AU), a fictional airline**. Neutral look: own colours, no real airline logo, livery, fare or policy. Visible on the page (header strip and footer): "Independent demo project, not affiliated with any airline. All flights, prices and bookings are fictional." No booking form (it would need the deferred REST API, ADR 0007).
 
-Content, all static: a hero with a button "Ask the assistant" (opens the widget), a short "What you can ask" list (search flights, baggage and fare rules, book with a confirmation step, cancel), and the fictional network as plain text (Amsterdam, London, Paris, Frankfurt, Madrid, Rome, Copenhagen, Dublin, New York, the seeded airports). No external fonts, images or scripts (system font stack; the CSP in section 7 allows only `'self'`).
+Content, all static: a hero with a button "Ask the assistant" (opens the widget), a short "What you can ask" list (search flights, baggage and fare rules, book with a confirmation step, cancel), and the fictional network as plain text (Amsterdam, London, Paris, Frankfurt, Madrid, Rome, Copenhagen, Dublin, New York, the seeded airports). No external fonts, images or scripts (system font stack; the CSP in section 10 allows only `'self'`).
 
 ## 2. Components and files
 
@@ -14,12 +14,14 @@ Content, all static: a hero with a button "Ask the assistant" (opens the widget)
 |---|---|
 | `src/main.tsx`, `src/App.tsx` | Mount; `App` renders `LandingPage` and `AssistantWidget` |
 | `src/landing/LandingPage.tsx` | The static page (section 1) |
-| `src/assistant/AssistantWidget.tsx` | Bubble button bottom-right, the panel (open/close), header with title, debug toggle and "New conversation" |
-| `src/assistant/useChat.ts` | The only state owner: messages, status, `send(text)`, `stop()`, `newConversation()` |
-| `src/assistant/MessageList.tsx`, `MessageItem.tsx` | Messages; an assistant message shows its text, `SourceChips`, `ErrorNotice` and (debug on) its correlation id |
+| `src/assistant/AssistantWidget.tsx` | Bubble button bottom-right, the panel (open/close), header with title, debug toggle and "New conversation". Owns the draft text and the textarea ref (so a starter suggestion can fill and focus it) and the status announcement (section 9) |
+| `src/assistant/useChat.ts` | The only owner of chat state: messages, status, `send(text)`, `stop()`, `newConversation()` |
+| `src/assistant/MessageList.tsx`, `MessageItem.tsx` | Messages; a user message shows its text as typed; an assistant message shows `MessageText`, `SourceChips`, `ErrorNotice` and (debug on) its correlation id |
+| `src/assistant/MessageText.tsx` | Renders an assistant message's text as the small Markdown subset of section 4; the only file that imports `react-markdown` |
 | `src/assistant/SourceChips.tsx` | One chip per `sources` entry: `section` as the label, `source` (file) as secondary text, title attribute `title - section (source)` |
 | `src/assistant/QuickReplies.tsx`, `quickReplies.ts` | The "Yes"/"No" buttons and the pure rule of section 5 |
-| `src/assistant/Composer.tsx` | Textarea (`maxLength=2000`), Send button, Stop button while streaming |
+| `src/assistant/StarterSuggestions.tsx`, `starters.ts` | The starter buttons of the empty widget and their fixed texts (section 5) |
+| `src/assistant/Composer.tsx` | Controlled textarea (`maxLength=2000`; value and setter from `AssistantWidget`), Send button, Stop button while streaming |
 | `src/assistant/ErrorNotice.tsx` | Renders a `ChatError` (section 6) |
 | `src/assistant/conversationId.ts` | localStorage read/write (section 8) |
 | `src/api/types.ts` | Hand-written types from the OpenAPI contract: `ChatRequest`, `SourceRef`, `ProblemDetail` |
@@ -82,9 +84,35 @@ Events:
 
 When the body ends without `done` or `error`, the message gets status `error` with "The connection closed before the reply was complete." (no code).
 
-Message text is rendered as plain text with `white-space: pre-wrap`. No Markdown rendering and never `dangerouslySetInnerHTML`: model output is untrusted, and plain text needs no sanitiser. Markdown signs (`**`) therefore show as typed (open question in PROGRESS.md).
+### Rendering the text
 
-## 5. Quick replies ("Yes" / "No")
+User messages are shown as typed: plain text with `white-space: pre-wrap`, no Markdown.
+
+Assistant text is untrusted model output. `MessageText` renders it as a small Markdown subset with `react-markdown` (owner answer OQ-3b-4, ADR 0010):
+
+```tsx
+import Markdown from 'react-markdown';
+
+// The allow-list is the sanitiser: nothing outside it becomes an element.
+const ALLOWED = ['p', 'strong', 'em', 'ul', 'ol', 'li', 'code', 'pre', 'br'];
+
+<Markdown allowedElements={ALLOWED} unwrapDisallowed>{text}</Markdown>
+```
+
+- react-markdown parses the text into a tree and builds React elements from it. There is no HTML string, and `dangerouslySetInnerHTML` is never used anywhere in the SPA.
+- Only the allowed elements are created. Any other element (heading, link, image, blockquote, rule) is replaced by its children (`unwrapDisallowed`): its text stays, the tag goes. An element with no children, such as an image, disappears.
+- **Links are not rendered as links.** `[text](url)` shows only `text`: no anchor, no URL, nothing to click. The assistant has no reason to send links (all data is fictional), and a clickable model-written URL would be a phishing path.
+- **Raw HTML is shown as literal text.** react-markdown turns HTML in the Markdown into a text node by default, so `<script>` or `<img onerror=...>` appears as typed and never becomes an element. `skipHtml` is not set: it would drop such text, and also drop harmless text the model may write in angle brackets, such as `<email address>`.
+- No `remarkPlugins`, `rehypePlugins` or `components`, and the default `urlTransform`. Without `remark-gfm` there are no tables, strikethrough or autolinks; they stay as plain text.
+- Paragraphs and list items keep the model's single line breaks (`white-space: pre-line` on `p` and `li`, in `MessageText.module.css`). CommonMark would join those lines into one, and the model often writes one fact per line.
+- The text is rendered as it streams: each `token` event re-renders the message from the whole text so far. An unfinished `**bold` shows its `**` until the closing pair arrives. Re-parsing a reply of a few KB per token is cheap; no throttling.
+- `message.text` stays the raw text as streamed (the Markdown source). Only the display is rendered; the quick-reply rule (section 5) reads the raw text.
+
+The CSP (section 10) is unchanged: react-markdown is bundled into `/assets/`, creates elements through React, and loads nothing external. The manual check with `make up` confirms that a reply with bold text and a list causes no CSP error in the browser console.
+
+## 5. Quick replies and starter suggestions
+
+### Quick replies ("Yes" / "No")
 
 Rule (a pure function `showQuickReplies(message)` in `quickReplies.ts`, unit tested):
 
@@ -94,6 +122,24 @@ Show the two buttons under an assistant message when **all** hold:
 3. its **last non-empty line**, lowercased, contains `?` and at least one of: `yes`, `confirm`, `shall i`, `do you want`, `would you like me to`, `go ahead`.
 
 That matches the confirmation questions the system prompt asks for ("Is the email correct, and shall I book it? (yes/no)", "Cancel anyway? (yes/no)", "Do you want me to cancel it?") and not open questions like "Which flight would you like?". A false positive is harmless: a button only sends the text **"Yes"** or **"No"** as a normal user message through `send()`, exactly as if typed, so the server-side guard and the model's own check still apply. The rule never looks at prices, tokens, references or tool results (the browser does not see tool calls). After a click the buttons disappear (a new message is last) and focus goes back to the textarea.
+
+The rule reads the raw `message.text` (the Markdown source), not the rendered output. Markdown signs do not get in the way: `**Shall I book it?** (yes/no)` lowercased still contains `?` and `shall i`. The rule does not strip them.
+
+### Starter suggestions (empty widget)
+
+When the message list is empty, the widget shows three suggestions under the heading "Try asking" (owner answer OQ-3b-5). Each is a real `<button type="button">` whose label is the full text below, in a `<ul>`. A click **replaces** the textarea's text with that text and moves focus to the textarea, with the cursor at the end. It never sends: the user can edit (for example the date) and then presses Send or Enter.
+
+The texts, fixed in `starters.ts`:
+
+| Text | What it shows | Why it works with the seed data |
+|---|---|---|
+| `Find flights from Amsterdam to London tomorrow` | `search_flights`, then the two-step booking with the Yes/No quick replies | AU101 AMS-LHR flies on day offsets 0, 1, 2, 3, 5, 7, ... (V2 seed), so "tomorrow" has a flight while the database is up to two days old (when it is one day old, tomorrow's Economy Saver is sold out, which is itself a demo case). The `search_flights` description makes the model search LHR for London (docs/eval-results.md, run 3: happy-path-booking 3/3). |
+| `How many cabin bags can I bring?` | RAG answer with a source chip | Answered by `baggage.md`, section "Cabin baggage" (one cabin bag up to 8 kg plus a personal item; two for Business). The same question is used by `RetrievalIntegrationTest` and `ChatStreamSourcesIntegrationTest` (stub models); with the real embedding model, the close golden questions `cabin-bag-weight` and `business-cabin-bags` (rag-golden.yaml) keep their `baggage.md` chunk at the 0.42 threshold (eval-results.md: every answerable question kept). This exact wording has not been run against the real model. |
+| `Show my bookings. My email is jane.doe@example.com and my last name is Doe.` | `list_bookings_by_email` with both facts it requires | Seed bookings K7Q2ZP (AU101, day +5) and P9X3LM (AU102, day +6) belong to jane.doe@example.com with passenger Jane Doe. The email and name are the fictional demo account, not user data. |
+
+Like the rest of the seed, the dates age: run `make reset` before a demo. A starter is only a prompt; if the data has aged, the assistant says there are no flights, which is still a correct answer.
+
+When they show: exactly when the message list is empty. That covers a fresh widget, the state after "New conversation", and a reload with a stored id; in the last case they appear below the "Continuing your previous conversation" note (section 8), and both stay until the first message. An empty list means no request is in flight (`newConversation()` aborts first), so the buttons are never shown while streaming. They disappear as soon as a message is in the list, and come back only when the list is empty again.
 
 ## 6. Errors
 
@@ -110,7 +156,7 @@ A checkbox "Show debug info" in the widget header, off by default, kept in React
 Exactly one key: `aurora.conversationId`, a UUID.
 - On start: read it; if missing or not a UUID (same pattern as the server), create one with `crypto.randomUUID()` and store it.
 - "New conversation": abort a running stream, create and store a new UUID, clear the messages.
-- Messages are never stored. After a reload the list is empty, but the server still has the conversation for this id (7 days), so when the id came from storage the empty widget shows: "Continuing your previous conversation (earlier messages are not shown). Start a new conversation" (a button).
+- Messages are never stored. After a reload the list is empty, but the server still has the conversation for this id (7 days), so when the id came from storage the empty widget shows: "Continuing your previous conversation (earlier messages are not shown). Start a new conversation" (a button). The starter suggestions (section 5) show below this note.
 - `crypto.randomUUID()` needs a secure context: `http://localhost`, `http://127.0.0.1` and HTTPS qualify.
 
 ## 9. Accessibility
@@ -118,7 +164,8 @@ Exactly one key: `aurora.conversationId`, a UUID.
 - The bubble is a `<button>` with `aria-label="Open the Aurora Air assistant"`, `aria-expanded` and `aria-controls` pointing at the panel. The panel is a non-modal dialog (`role="dialog"`, `aria-labelledby` its title), so the page stays usable.
 - Opening moves focus to the textarea; Escape (inside the panel) closes it and returns focus to the bubble.
 - Enter sends, Shift+Enter makes a new line. The textarea has a visible `<label>` (may be visually hidden) "Message".
-- The message list is an `<ol aria-label="Conversation">` and is **not** a live region (it would read every token). One visually hidden `role="status"` element (`aria-live="polite"`) announces: "Assistant is replying" at start, the full reply text at `done`, the error detail at `error`, "Reply stopped" at abort.
+- The message list is an `<ol aria-label="Conversation">` and is **not** a live region (it would read every token). One visually hidden `role="status"` element (`aria-live="polite"`) announces: "Assistant is replying" at start, the reply at `done`, the error detail at `error`, "Reply stopped" at abort.
+- The reply is announced as the words the user sees, not the Markdown source (no "star star" for `**`). `MessageText` puts `data-message-text` on its wrapper element; after the render in which the last assistant message becomes `done`, `AssistantWidget` (in an effect) sets the status text to the `textContent` of the last `[data-message-text]` element in the list. Raw text is never announced.
 - All controls are real buttons with visible focus outlines; colour contrast at least WCAG AA; animations off under `prefers-reduced-motion`.
 
 ## 10. nginx (frontend container)
@@ -154,7 +201,9 @@ Scripts in `package.json`: `dev` (`vite`), `build` (`vite build`), `lint` (`esli
 ## 12. Tests (Vitest + React Testing Library, jsdom, no network, no real model)
 
 - `sse.ts`: chunk boundaries inside a line and inside a UTF-8 character, one-space stripping (`data:  up to` -> ` up to`), multi-line data joined with `\n`, comments and unknown events ignored, `\r\n` line ends.
-- `quickReplies.ts`: the examples in section 5 (positive and negative), and no buttons while streaming, after an error or on an older message.
+- `quickReplies.ts`: the examples in section 5 (positive and negative), a confirmation question wrapped in `**` still matches, and no buttons while streaming, after an error or on an older message.
+- `MessageText`: `**bold**` renders a `strong` element and a `- a` / `- b` list renders `ul` with two `li`; a fenced block renders `pre` > `code`; a heading `### Title` shows its text with no `h3`. Hostile model text never becomes a live element: for `<script>alert(1)</script>`, `<img src=x onerror="alert(1)">` and `[click](javascript:alert(1))`, the rendered container has no `script`, `img` or `a` element and no element with an `on*` or `href` attribute; the first two appear as literal text, the link as its text `click` only. `![x](https://example.com/x.png)` creates no `img`. A user message containing `**x**` shows the `**` as typed.
+- Starter suggestions: the empty widget shows the three buttons with the exact texts of section 5, also below the "Continuing your previous conversation" note; a click puts the text in the textarea, focuses it and calls no `fetch`; after a message is sent they are gone; after "New conversation" they are back.
 - `conversationId.ts`: created when missing or invalid, reused when valid, replaced by "New conversation".
-- Widget with a mocked `fetch` that returns a `Response` whose body is a `ReadableStream` of scripted events: tokens appear in order; chips from `sources`; `done` shows quick replies when the rule holds; clicking "Yes" posts `{"conversationId": <same id>, "message": "Yes"}`; an `error` event and a 503 problem before the stream show detail, code and correlation id; a non-JSON 502 shows the generic text; Stop leaves the partial text with the aborted note; "New conversation" clears the list and changes the stored id; the debug toggle shows the header's correlation id; Enter sends, Shift+Enter does not, Escape closes and focuses the bubble; the request body never appears in a URL.
-- nginx config is not unit tested; it is checked by hand with `make up` (stream arrives token by token, `/api/admin/ingest` gives 404, the correlation id header is present) and noted as untested in the worker report.
+- Widget with a mocked `fetch` that returns a `Response` whose body is a `ReadableStream` of scripted events: tokens appear in order; chips from `sources`; `done` shows quick replies when the rule holds; clicking "Yes" posts `{"conversationId": <same id>, "message": "Yes"}`; an `error` event and a 503 problem before the stream show detail, code and correlation id; a non-JSON 502 shows the generic text; Stop leaves the partial text with the aborted note; "New conversation" clears the list and changes the stored id; the debug toggle shows the header's correlation id; Enter sends, Shift+Enter does not, Escape closes and focuses the bubble; the request body never appears in a URL; streamed tokens `**Saver**` and ` fare` end as a `strong` element followed by text; at `done` the status region holds the rendered words (`Saver fare`), not `**`.
+- nginx config is not unit tested; it is checked by hand with `make up` (stream arrives token by token, `/api/admin/ingest` gives 404, the correlation id header is present, a reply with bold text and a list renders with no CSP error in the browser console) and noted as untested in the worker report.
