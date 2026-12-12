@@ -13,7 +13,7 @@ description: House rules for the React + TypeScript + Vite SPA in frontend/ - la
 - Type every API payload from docs/api/assistant-openapi.yaml by hand in `api/types.ts` (small, readable) rather than generating code.
 - Stream with `fetch` + `ReadableStream` + `TextDecoder`, parse SSE events line by line, and support `AbortController`: Stop, New conversation or page unload cancels the stream; closing the widget only hides it (docs/ui.md).
 - Show errors from the RFC 7807 body (`code`, `detail`, `correlationId`), not raw exceptions.
-- Accessible by default: real buttons, labels, `aria-live` on the message list, keyboard send (Enter) and focus management.
+- Accessible by default: real buttons, labels, one hidden `role="status"` region for announcements (not `aria-live` on the message list, which would read every token; docs/ui.md), keyboard send (Enter) and focus management.
 - Relative URLs only (`/api/...`). The dev server proxies `/api` to `localhost:8080` (Vite `server.proxy`); in Docker, nginx does.
 - Comments say why, not what. Simple beats clever: the owner must explain every line in an interview.
 

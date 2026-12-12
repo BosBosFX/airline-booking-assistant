@@ -2,6 +2,15 @@
 
 Resume here. Status: TODO, IN PROGRESS, GATE (waiting for owner), DONE.
 
+**Next session (owner paused after the Phase 3b contracts, 2026-12-12):** on branch `phase-3b-spa` (pushed, no PR yet).
+1. Owner: approve or change the Phase 3b contracts (ADR 0010, docs/ui.md, POST stream in docs/api/assistant-openapi.yaml) and answer the open questions OQ-3b-1 to OQ-3b-6 below.
+2. Owner: approve the CLAUDE.md changes the architect listed (frontend in the overview, `POST /api/chat/stream`, the pinned frontend stack table, npm and `make test` commands, definition of done = `make test` green). They are not applied yet.
+3. assistant-dev: switch the stream to `POST /api/chat/stream` (remove GET), move the 8 stream tests, add the 4 new tests (GET 405, 400 problem+json with Accept text/event-stream, X-Correlation-Id on the stream, multi-line token data).
+4. frontend-dev (new agent, `.claude/agents/frontend-dev.md`, skill `frontend-conventions`): build `frontend/` against docs/ui.md.
+5. devops: `frontend` compose service (nginx, 127.0.0.1:3000, ASSISTANT_URL), Makefile (`make test` = mvnw verify + npm checks, `make up` shows :3000), .gitignore.
+6. docs-writer: README, demo-script, interview-notes, rag.md follow-ups (list in the 2026-12-12 Phase 3b log line). Then qa-engineer, reviewer, PR, Gate 3b: owner tests the UI locally.
+Local state: the Docker Desktop stack runs `main` (`env -u DOCKER_HOST DOCKER_CONTEXT=desktop-linux make down` to stop); the temporary OpenAI key is still in `.env` (remove or revoke when done).
+
 | Phase | Status | Notes |
 |---|---|---|
 | 0 Setup, decisions, contracts | DONE | Contracts approved by owner 2026-12-12 |
