@@ -48,6 +48,7 @@ export DOCKER_HOST=unix:///var/run/docker.sock        # the active Docker Deskto
 ./mvnw spotless:apply                  # format
 ./mvnw -pl booking-mcp-server spring-boot:run
 make up | down | test | logs | ingest | reset
+make eval                              # opt-in real-model evaluation: needs OPENAI_API_KEY in .env, costs money (~430k chat tokens, ~5 min), judge gpt-5.4; see docs/evaluation.md
 ```
 
 ## Resuming in a new session

@@ -10,4 +10,4 @@ description: What and how to test in this repo - unit, Testcontainers integratio
 - **E2E chat:** the assistant with a scripted stub `ChatModel` (returns predetermined tool calls and text) and a stub `EmbeddingModel`. Covers search, booking with confirm and the RAG "don't know" path. No network and no OpenAI.
 - Names say behaviour: `confirmWithExpiredTokenIsRejected()`.
 - No sleeps; use Clock or Awaitility. No `@Disabled` without an issue reference in PROGRESS.md.
-- `./mvnw verify` runs everything; Docker must be available.
+- `./mvnw verify` runs every test except the opt-in `eval`-tagged suite (real OpenAI, `make eval`, docs/evaluation.md); Docker must be available. No test in the default build calls a real LLM.
