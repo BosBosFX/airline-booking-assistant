@@ -20,6 +20,7 @@
 
   <modules>
     <module>booking-mcp-server</module>
+    <module>booking-assistant</module>
   </modules>
 
   <properties>
