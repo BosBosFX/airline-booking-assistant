@@ -94,8 +94,29 @@ services:
       booking-assistant:
         condition: service_healthy
 
+  pgadmin:
+    image: dpage/pgadmin4:9.20.0
+    environment:
+      # Desktop mode: no pgAdmin login. Fine because the port is on loopback only; Postgres still
+      # asks for its own password (POSTGRES_PASSWORD in .env) when you open the server.
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+      # The image refuses to start without these two, even in desktop mode, where they are not used.
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_DEFAULT_PASSWORD: not-used-in-desktop-mode
+    ports:
+      - "127.0.0.1:5050:80"
+    volumes:
+      # Registers the airline database on first start, so it is already in the server list.
+      - ./infra/pgadmin/servers.json:/pgadmin4/servers.json:ro
+      - pgadmin-data:/var/lib/pgadmin
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   # Phase 5 (not built yet): an optional "ollama" profile with a local model server,
   # started with `docker compose --profile ollama up`.
 
 volumes:
   pgdata:
+  pgadmin-data:

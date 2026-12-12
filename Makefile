@@ -36,7 +36,7 @@ check-node:
 
 up: check-env ## Build the images and start everything; returns when all services are healthy
 	$(COMPOSE) up --build --detach --wait
-	@echo "Ready: UI http://localhost:3000, assistant API http://localhost:8080/api/health, MCP server http://127.0.0.1:8081/mcp (needs X-API-Key), Postgres localhost:5432"
+	@echo "Ready: UI http://localhost:3000, assistant API http://localhost:8080/api/health, MCP server http://127.0.0.1:8081/mcp (needs X-API-Key), Postgres localhost:5432, pgAdmin http://localhost:5050"
 
 down: ## Stop and remove the containers (the database volume is kept)
 	$(COMPOSE) down

@@ -78,6 +78,7 @@ Then open http://localhost:3000 and click the "Ask" bubble. The ports are all pu
 | http://localhost:8080 | The assistant API (curl, `make ingest`) |
 | http://localhost:8081/mcp | The MCP server (MCP Inspector, needs `X-API-Key`) |
 | `localhost:5432` | Postgres, database `airline` (psql or a GUI tool such as DBeaver) |
+| http://localhost:5050 | pgAdmin, already connected to the `airline` database (no pgAdmin login; Postgres asks for `POSTGRES_PASSWORD`) |
 
 `make up` does not need Node: the frontend is built inside Docker. Node is only needed for `make test` and for local frontend work.
 
@@ -108,7 +109,7 @@ Good to know:
 - The two DB passwords are used once, when the database is created. After changing them, run `make reset` (this deletes the data).
 - The demo data is created relative to the day the database was created (flights from today to +30 days). Run `make reset` before a demo.
 - After changing `.env` for a running stack, run `make up` again so the containers get the new values.
-- To look at the database, connect to `localhost:5432`, database `airline`, as `booking_app` or `assistant_app` (each sees its own schema) or as `postgres` (everything), with the passwords from `.env`. Without a local client: `docker compose exec postgres psql -U postgres -d airline`.
+- To look at the database, connect to `localhost:5432`, database `airline`, as `booking_app` or `assistant_app` (each sees its own schema) or as `postgres` (everything), with the passwords from `.env`. Without a local client: `docker compose exec postgres psql -U postgres -d airline`, or pgAdmin on http://localhost:5050. pgAdmin needs about 30 seconds after its first start before the page loads; open the server "Aurora Air (airline)" and enter `POSTGRES_PASSWORD` from `.env` (tick "Save Password" to keep it in the pgAdmin volume).
 
 ## Environment variables
 

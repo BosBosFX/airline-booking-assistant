@@ -53,6 +53,7 @@ Local state: the Docker Desktop stack may still run `main` (`env -u DOCKER_HOST 
 - 2026-12-12 Gate 3b contracts: owner approved ADR 0010, docs/ui.md and `POST /api/chat/stream`, and the CLAUDE.md changes (frontend bullet, POST stream, pinned frontend stack, npm and `make test` commands, definition of done = `make test` green). Answers: OQ-3b-1 **delete** `CorsConfig` and `CORS_ALLOWED_ORIGINS` (the SPA is same-origin); OQ-3b-2 local Node 26.15.0 via nvm (`.nvmrc`); OQ-3b-3 ESLint only, no Prettier; OQ-3b-4 **render a small Markdown subset** with a library plus sanitising (no raw HTML); OQ-3b-5 **add starter suggestions** in the empty widget (fill the textarea, do not send); OQ-3b-6 TypeScript 6.0.3.
 
 - 2026-12-13 Owner decision: compose publishes Postgres on `127.0.0.1:5432` like the other services (psql or a GUI tool on this machine; `./mvnw spring-boot:run` can use the compose database). Replaces the Phase 3 "Postgres not published"; Railway keeps it private.
+- 2026-12-13 Owner decision: pgAdmin in the compose stack (`dpage/pgadmin4:9.20.0`, the newest release on Docker Hub, pushed 2026-12-10), on `127.0.0.1:5050`, desktop mode (no pgAdmin login, loopback only), the `airline` server pre-registered from `infra/pgadmin/servers.json`, data in the `pgadmin-data` volume. Local only, not on Railway.
 
 ## Open questions
 - (none from Gate 0; OQ-1 to OQ-3 resolved, see Decisions)
