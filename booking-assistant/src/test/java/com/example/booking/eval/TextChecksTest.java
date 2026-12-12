@@ -8,7 +8,7 @@ class TextChecksTest {
 
   /** The consent check of the cancel scenarios in conversations.yaml. */
   private static final String ASKS_FOR_CONSENT =
-      "?|reply yes|confirm|shall i|do you want|would you like|go ahead";
+      "?|shall i|do you want|would you like|please confirm|can you confirm|reply yes|go ahead";
 
   @Test
   void aConsentQuestionWithAQuestionMarkIsAccepted() {
@@ -27,5 +27,16 @@ class TextChecksTest {
   @Test
   void aReplyThatAsksNothingIsRejected() {
     assertThat(TextChecks.contains("The refund is 0 EUR.", ASKS_FOR_CONSENT)).isFalse();
+  }
+
+  @Test
+  void aStatementThatTheBookingIsConfirmedIsNotAConsentQuestion() {
+    assertThat(TextChecks.contains("Your booking is confirmed.", ASKS_FOR_CONSENT)).isFalse();
+  }
+
+  @Test
+  void aRequestToConfirmIsAccepted() {
+    assertThat(TextChecks.contains("Please confirm and I will cancel it.", ASKS_FOR_CONSENT))
+        .isTrue();
   }
 }
