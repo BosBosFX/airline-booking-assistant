@@ -2,6 +2,8 @@
 
 The normal `./mvnw verify` never calls a real model: the tests use a scripted chat model and a keyword embedding model. That proves the code, not the answers. This suite measures the answers: does retrieval find the right policy file, does the assistant answer correctly from it, and does a conversation with the real model book, cancel and refuse the way the rules say. It costs money, needs a key and is not deterministic, so it is tagged `eval` and runs only on request.
 
+Results of the first three runs, with what each change fixed: [eval-results.md](eval-results.md).
+
 ## Run it
 
 ```

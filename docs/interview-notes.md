@@ -114,6 +114,14 @@ Packages are `flight`, `booking`, `chat`, `knowledge`, `mcp`, `error`, ..., not 
 
 Look at: `docs/architecture.md` section 8.
 
+### 18. Evaluation with a real model (opt-in)
+
+The normal build uses a scripted model, so it cannot say whether real answers are right. I added a separate suite, tagged `eval`, that runs only with `make eval`: it checks retrieval (hit@4), answers to 38 golden questions, and 12 conversation scenarios run 3 times each. The datasets are YAML files in the repo, so they are reviewed like code. The conversation checks look at side effects (tool calls and SQL on the `booking` schema) and not only at the text, and an LLM judge covers faithfulness and correctness. Because a real model varies, I read pass rates over N runs and not single replies. The trade-off is that it costs money (about 430k chat input tokens and 5 minutes per run), needs a key, and the judge is an LLM with its own strictness, so it is a measurement tool and not a CI gate.
+
+What it taught me: when the model sent `LON` instead of `LHR`, a rule in the system prompt did not help, but a sentence in the `search_flights` tool description ("3-letter airport codes, not city codes") did. The tool description beat the system prompt, because the model reads it when it fills in the arguments. The results of three runs are in `docs/eval-results.md`.
+
+Look at: `docs/evaluation.md`, `docs/eval-results.md`, `booking-assistant/src/test/resources/eval/`, `FlightTools`.
+
 ## Numbers that are in the code
 
 | Value | Where |
@@ -135,7 +143,8 @@ No performance numbers are given, because none were measured.
 - **No rate limit and no user login yet.** Anyone who can reach `/api/chat` can spend OpenAI money. Today the protection is a 2000-character limit, an unguessable `conversationId`, and a monthly budget cap that the owner sets on the OpenAI project (an account setting, not code). A per-IP rate limit is planned for Phase 4, before any public URL is shared.
 - **Bookings are protected by knowledge only.** A reference plus the contact email (plus a passenger's last name for lists) is the proof of ownership. That is a demo-level rule, not authentication. A wrong email and a wrong reference give the same answer, so references cannot be probed.
 - **The message is in the SSE URL.** `GET /api/chat/stream?message=...` can end up in proxy or platform access logs and in browser history. Our own logs never hold it, and a test checks that. The alternative is `POST` with a body read through `fetch`.
-- **Real OpenAI behaviour is not tested in CI.** The tests use a stub model. A real model can behave differently from a script: it might skip a tool, or ask a different question. Rehearse before a demo.
+- **Real OpenAI behaviour is not tested in CI.** The tests use a stub model. A real model can behave differently from a script: it might skip a tool, or ask a different question. `make eval` measures it on request, and a run is a sample (see `docs/eval-results.md`). Rehearse before a demo.
+- **The model can invent a missing email.** In one of the 9 runs of the missing-info scenario across the three evaluations, the model made up an email, `prepare_booking` succeeded, and the user saw a summary (which does not show the email) for an address they never gave. In the other runs the server refused the call (`VALIDATION_ERROR`) and the model asked. Nothing is booked before the user's yes, but the user cannot see the made-up address. Owner decision 2026-12-12: known limit, no code guard for now. Options: a guard that requires the email to appear in the user's own messages (like ADR 0009), a stronger model, or showing the email in the summary.
 - **Tokens do not hold seats.** A confirm after a long wait can fail with `NOT_ENOUGH_SEATS`. Holding seats needs a job that releases expired holds, which I did not want to add.
 - **Personal data is stored in the session tables.** Emails, names and tokens from tool results stay in the Session Memory tables until the 7-day time-to-live.
 - **One shared key between the apps.** No per-caller identity, no `Origin` check, manual rotation. This is acceptable only because the server is meant to stay private.
