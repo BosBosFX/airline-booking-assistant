@@ -1,10 +1,12 @@
 package com.example.booking.support;
 
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.Supplier;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
@@ -24,32 +26,66 @@ import reactor.core.publisher.Flux;
  */
 public class ScriptedChatModel implements ChatModel {
 
-  private final Deque<Supplier<ChatResponse>> script = new ArrayDeque<>();
+  private final Deque<Function<Prompt, ChatResponse>> script = new ArrayDeque<>();
   private final List<Prompt> prompts = new CopyOnWriteArrayList<>();
+  private final AtomicInteger streamChunksSent = new AtomicInteger();
+  private final AtomicInteger streamsCancelled = new AtomicInteger();
+  private volatile Duration streamChunkGap = Duration.ZERO;
 
   public synchronized void reset() {
     script.clear();
     prompts.clear();
+    streamChunksSent.set(0);
+    streamsCancelled.set(0);
+    streamChunkGap = Duration.ZERO;
   }
 
   public synchronized ScriptedChatModel thenReply(String text) {
-    script.add(() -> response(AssistantMessage.builder().content(text).build()));
+    script.add(prompt -> response(AssistantMessage.builder().content(text).build()));
     return this;
   }
 
   public synchronized ScriptedChatModel thenCallTool(
       String callId, String toolName, String argumentsJson) {
-    AssistantMessage.ToolCall call =
-        new AssistantMessage.ToolCall(callId, "function", toolName, argumentsJson);
-    script.add(() -> response(AssistantMessage.builder().toolCalls(List.of(call)).build()));
+    return thenCallToolWith(callId, toolName, prompt -> argumentsJson);
+  }
+
+  /**
+   * A tool call whose arguments depend on what the model has been shown so far, for example the
+   * confirmation token that an earlier tool result carried. A real model does the same: it copies
+   * the token from the conversation.
+   */
+  public synchronized ScriptedChatModel thenCallToolWith(
+      String callId, String toolName, Function<Prompt, String> argumentsFromPrompt) {
+    script.add(prompt -> {
+      AssistantMessage.ToolCall call =
+          new AssistantMessage.ToolCall(
+              callId, "function", toolName, argumentsFromPrompt.apply(prompt));
+      return response(AssistantMessage.builder().toolCalls(List.of(call)).build());
+    });
     return this;
   }
 
   public synchronized ScriptedChatModel thenFail(RuntimeException failure) {
-    script.add(() -> {
+    script.add(prompt -> {
       throw failure;
     });
     return this;
+  }
+
+  /** Streamed text arrives with this pause between chunks, so a test can disconnect mid-stream. */
+  public void streamChunksEvery(Duration gap) {
+    this.streamChunkGap = gap;
+  }
+
+  /** Chunks of text that streams have emitted since the last {@link #reset()}. */
+  public int streamChunksSent() {
+    return streamChunksSent.get();
+  }
+
+  /** Streams that the application cancelled before they finished (a client that went away). */
+  public int streamsCancelled() {
+    return streamsCancelled.get();
   }
 
   /** Every prompt received since the last {@link #reset()}, oldest first. */
@@ -64,12 +100,12 @@ public class ScriptedChatModel implements ChatModel {
   @Override
   public ChatResponse call(Prompt prompt) {
     prompts.add(prompt);
-    Supplier<ChatResponse> step;
+    Function<Prompt, ChatResponse> step;
     synchronized (this) {
       step = script.poll();
     }
     return step != null
-        ? step.get()
+        ? step.apply(prompt)
         : response(AssistantMessage.builder().content(defaultReply(prompt)).build());
   }
 
@@ -82,7 +118,14 @@ public class ScriptedChatModel implements ChatModel {
       if (message.hasToolCalls()) {
         return Flux.just(full);
       }
-      return Flux.fromArray(message.getText().split("(?<= )"))
+      Flux<String> chunks = Flux.fromArray(message.getText().split("(?<= )"));
+      Duration gap = streamChunkGap;
+      if (!gap.isZero()) {
+        chunks = chunks.delayElements(gap);
+      }
+      return chunks
+          .doOnNext(chunk -> streamChunksSent.incrementAndGet())
+          .doOnCancel(streamsCancelled::incrementAndGet)
           .map(chunk -> response(AssistantMessage.builder().content(chunk).build()));
     });
   }
