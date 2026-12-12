@@ -98,6 +98,22 @@ class ChatStreamIntegrationTest extends McpBackedIntegrationTest {
                 .contains("\"correlationId\":\"stream-corr-1\""));
   }
 
+  /**
+   * The message is in the URL of the stream (see the known limits); our own logs must not echo it.
+   */
+  @Test
+  void theMessageOfAStreamIsNotWrittenToTheApplicationLog(CapturedOutput output) throws Exception {
+    model.thenReply("Fine.");
+    stream(UUID.randomUUID().toString(), "my passport is X1234567-marker");
+    model.reset();
+    model.thenFail(new OpenAIIoException("timeout"));
+    stream(UUID.randomUUID().toString(), "another secret-marker-99");
+
+    assertThat(output.getAll())
+        .doesNotContain("X1234567-marker")
+        .doesNotContain("secret-marker-99");
+  }
+
   private static String lineWith(CapturedOutput output, String text) {
     return output.getAll().lines().filter(line -> line.contains(text)).findFirst().orElse("");
   }

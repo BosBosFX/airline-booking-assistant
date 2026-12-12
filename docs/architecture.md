@@ -160,7 +160,10 @@ sequenceDiagram
 | Logs | Correlation id, tool name, duration, outcome. Never emails, names, references, tokens or API keys. |
 | Data at rest in assistant | The session event log stores messages and tool results (names, emails, tokens). `spring.ai.session.time-to-live: P7D` limits retention. |
 
-**Known limit (demo).** The user's "yes" is enforced by the system prompt and by the token pattern (a summary always comes before the action). It is not enforced deterministically: a prompt-injected model could call confirm right after prepare. A later step could make the assistant reject a confirm whose token was issued in the same turn.
+**Known limits (demo).**
+
+- **The stream carries the message in the URL.** `GET /api/chat/stream?conversationId=...&message=...` puts the user's text (and the conversation id, which is the key to the stored conversation) in the query string, so a proxy, a load balancer or the hosting platform may write it to an access log, and a browser keeps it in its history. We accept this for the demo because the browser's `EventSource` can only make GET requests without a body, which keeps the web page to a few lines. The application's own logs never contain it: the logs hold no query string, and a test checks that a streamed message does not appear in the captured output. The alternative, if this ever matters, is `POST /api/chat/stream` with a JSON body read through `fetch` and a stream reader (more client code, no `EventSource`). Do not put real personal data in demo messages, and do not turn on access logs for the platform without removing the query string.
+- (to be replaced) The user's "yes" is enforced by the system prompt and by the token pattern (a summary always comes before the action). It is not enforced deterministically: a prompt-injected model could call confirm right after prepare. A later step could make the assistant reject a confirm whose token was issued in the same turn.
 
 ## 5. Guardrails (system prompt outline)
 
