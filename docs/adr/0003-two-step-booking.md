@@ -14,3 +14,6 @@ An LLM decides when to call tools, so a misunderstanding or a prompt injection c
 
 ## Consequences
 Every state change has a summary and a user turn before it. Seats are not held, so confirm can fail with `NOT_ENOUGH_SEATS`. Consent was first enforced by the prompt only, a known limit; ADR 0009 adds a code check in the assistant (a token issued in a chat request cannot be used in the same request), so the user always has a turn between the summary and the action.
+
+## Addendum (2026-12-12): the summary shows the contact email
+In a real-model evaluation the model once invented a contact email and prepared a booking with it. The owner chose not to add a code guard (a known limit: the server cannot tell a made-up address from a real one). Instead `prepare_booking` returns `summary.contactEmail` (validated and lower-cased), and the prompt tells the assistant to show it and ask the user to check it, so the user sees the address before saying yes. The cancel flow does not need it: the user supplies the email there to look the booking up.

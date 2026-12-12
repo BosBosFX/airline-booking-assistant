@@ -135,6 +135,7 @@ public class BookingService {
             fare.getFareClass(),
             fare.isRefundable(),
             names,
+            contactEmail,
             pricePerPassenger,
             total);
     return new PreparedBooking(

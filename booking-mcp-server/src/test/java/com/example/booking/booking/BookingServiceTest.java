@@ -153,6 +153,15 @@ class BookingServiceTest {
     }
 
     @Test
+    void summaryCarriesTheValidatedLowerCasedContactEmail() {
+      flightWithSaver(flight(), 6);
+      when(generator.newToken()).thenReturn(TOKEN);
+
+      // prepare() passes "Jane.Doe@Example.com".
+      assertThat(prepare(1).summary().contactEmail()).isEqualTo("jane.doe@example.com");
+    }
+
+    @Test
     void storesATokenBoundToTheBookActionTheFareAndTheQuotedTotal() {
       flightWithSaver(flight(), 6);
       when(generator.newToken()).thenReturn(TOKEN);

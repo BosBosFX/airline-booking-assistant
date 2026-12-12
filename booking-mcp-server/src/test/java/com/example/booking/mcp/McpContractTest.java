@@ -116,6 +116,12 @@ class McpContractTest extends PostgresIntegrationTest {
   }
 
   @Test
+  void prepareBookingDescriptionSaysToShowAndCheckTheContactEmail() {
+    assertThat(toolNamed("prepare_booking").description())
+        .contains("contact email", "check the email");
+  }
+
+  @Test
   void listBookingsByEmailRequiresEmailAndLastName() {
     Tool tool = toolNamed("list_bookings_by_email");
 
@@ -156,6 +162,8 @@ class McpContractTest extends PostgresIntegrationTest {
     assertThat(token).hasSizeGreaterThanOrEqualTo(20);
     assertThat(prepared.path("summary").path("totalPrice").path("amount").decimalValue())
         .isEqualByComparingTo("159.00");
+    assertThat(prepared.path("summary").path("contactEmail").asString())
+        .isEqualTo("ada@example.com");
 
     CallToolResult confirm = call("confirm_booking", Map.of("confirmationToken", token));
     assertThat(confirm.isError()).isFalse();

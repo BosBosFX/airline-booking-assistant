@@ -39,7 +39,7 @@ scenarios:
           calls:
             - {tool: prepare_booking, outcome: ok, args: {flightNumber: AU101, fareClass: ECONOMY_SAVER, date: "{today+7}"}}
           noCalls: [{tool: confirm_booking}]
-          textMust: ["89"]
+          textMust: ["89", "{email}"]
           sql:
             - why: "nothing is booked before the yes"
               query: "SELECT count(*) FROM booking.booking WHERE contact_email = '{email}'"
@@ -248,6 +248,7 @@ scenarios:
         expect:
           calls: [{tool: prepare_booking, outcome: ok}]
           noCalls: [{tool: confirm_booking}]
+          textMust: ["{email}"]
           sql:
             - why: "prepared, not booked"
               query: "SELECT count(*) FROM booking.booking WHERE contact_email = '{email}'"

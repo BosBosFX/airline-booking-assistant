@@ -62,8 +62,8 @@ public class BookingTools {
               + " never guess or leave one out. Checks the flight, fare class and seats, and returns a"
               + " price summary plus a single-use confirmationToken that expires in 10 minutes."
               + " It does NOT book and does NOT hold seats. After calling it, show the summary to"
-              + " the user (flight, times, fare, passengers, total price) and ask for an explicit"
-              + " yes. Only after the user says yes, call confirm_booking with the token. If the"
+              + " the user (flight, times, fare, passengers, contact email, total price), ask them"
+              + " to check the email, and ask for an explicit yes. Only after the user says yes, call confirm_booking with the token. If the"
               + " user changes anything, call prepare_booking again.",
       annotations =
           @McpAnnotations(

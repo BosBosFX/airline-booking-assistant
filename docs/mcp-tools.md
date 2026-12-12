@@ -236,7 +236,7 @@ Example error, `{"email":"not-an-email","lastName":"Doe"}`:
 
 Annotations: `readOnlyHint=false, destructiveHint=false, idempotentHint=false, openWorldHint=false`.
 
-**Description:** "Step 1 of 2 to book a flight. Every parameter is required: before calling it, ask the user for any missing detail (passenger names, contact email, fare class, date); never guess or leave one out. Checks the flight, fare class and seats, and returns a price summary plus a single-use confirmationToken that expires in 10 minutes. It does NOT book and does NOT hold seats. After calling it, show the summary to the user (flight, times, fare, passengers, total price) and ask for an explicit yes. Only after the user says yes, call confirm_booking with the token. If the user changes anything, call prepare_booking again."
+**Description:** "Step 1 of 2 to book a flight. Every parameter is required: before calling it, ask the user for any missing detail (passenger names, contact email, fare class, date); never guess or leave one out. Checks the flight, fare class and seats, and returns a price summary plus a single-use confirmationToken that expires in 10 minutes. It does NOT book and does NOT hold seats. After calling it, show the summary to the user (flight, times, fare, passengers, contact email, total price), ask them to check the email, and ask for an explicit yes. Only after the user says yes, call confirm_booking with the token. If the user changes anything, call prepare_booking again."
 
 ```json
 {
@@ -267,12 +267,15 @@ Example arguments: `{"flightNumber":"AU101","date":"2026-12-20","fareClass":"ECO
     "departureTime": "2026-12-20T08:30:00+01:00", "arrivalTime": "2026-12-20T08:45:00Z",
     "fareClass": "ECONOMY_SAVER", "refundable": false,
     "passengers": [{"firstName": "Jane", "lastName": "Doe"}],
+    "contactEmail": "jane.doe@example.com",
     "pricePerPassenger": {"amount": 89.00, "currency": "EUR"},
     "totalPrice": {"amount": 89.00, "currency": "EUR"}
   },
   "nextStep": "Show this summary to the user and ask for an explicit yes. Then call confirm_booking with confirmationToken."
 }
 ```
+`summary.contactEmail` is the validated, lower-cased email (the example input `Jane.Doe@example.com` comes back as `jane.doe@example.com`). It is in the summary so the user sees which address the booking will use and can catch one the model made up (ADR 0003). It is not logged.
+
 Errors: `VALIDATION_ERROR`, `FLIGHT_NOT_FOUND`, `FLIGHT_NOT_BOOKABLE`, `NOT_ENOUGH_SEATS`.
 
 Example error (AU101 two days from the seed day has no Economy Saver seats left):
