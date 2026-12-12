@@ -271,7 +271,7 @@ Example arguments: `{"flightNumber":"AU101","date":"2026-12-20","fareClass":"ECO
     "pricePerPassenger": {"amount": 89.00, "currency": "EUR"},
     "totalPrice": {"amount": 89.00, "currency": "EUR"}
   },
-  "nextStep": "Show this summary to the user and ask for an explicit yes. Then call confirm_booking with confirmationToken."
+  "nextStep": "Show this summary to the user, ask the user to check the contact email, and ask for an explicit yes. Then call confirm_booking with confirmationToken."
 }
 ```
 `summary.contactEmail` is the validated, lower-cased email (the example input `Jane.Doe@example.com` comes back as `jane.doe@example.com`). It is in the summary so the user sees which address the booking will use and can catch one the model made up (ADR 0003). It is not logged.

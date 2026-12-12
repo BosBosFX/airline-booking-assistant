@@ -22,13 +22,14 @@ public class FlightTools {
   @McpTool(
       name = "search_flights",
       description =
-          "Searches Aurora Air flights from an origin to a destination airport on one date."
-              + " Origin and destination are 3-letter airport codes, not city codes or names: map"
-              + " the city the user names to its airport. Returns up to 10 flights, ordered by departure time, with the fare classes that"
-              + " still have enough seats for the given number of passengers, and the price per"
-              + " passenger and in total. Use this before prepare_booking. Use it for availability"
-              + " and prices, not for the live status of a flight (use get_flight_status)."
-              + " Returns an empty list when nothing is available; do not invent flights.",
+          "Searches Aurora Air flights from an origin to a destination airport on one date. Origin"
+              + " and destination are 3-letter airport codes, not city codes or names: map the city"
+              + " the user names to its airport. Returns up to 10 flights, ordered by departure"
+              + " time, with the fare classes that still have enough seats for the given number of"
+              + " passengers, and the price per passenger and in total. Use this before"
+              + " prepare_booking. Use it for availability and prices, not for the live status of a"
+              + " flight (use get_flight_status). Returns an empty list when nothing is available;"
+              + " do not invent flights.",
       annotations =
           @McpAnnotations(readOnlyHint = true, idempotentHint = true, openWorldHint = false))
   public CallToolResult searchFlights(
