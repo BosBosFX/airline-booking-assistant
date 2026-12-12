@@ -38,6 +38,7 @@ public class Flight {
 
   protected Flight() {}
 
+  // Used by test fixtures; production never creates flight data (the seed migration does).
   public Flight(
       String flightNumber,
       Airport origin,

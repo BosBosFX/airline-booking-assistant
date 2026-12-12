@@ -62,6 +62,8 @@ public class FlightService {
       throw validation("origin and destination must be different airports");
     }
 
+    // findAll() also puts every Airport into the persistence context, so the lazy
+    // flight.getOrigin() and getDestination() later need no extra query.
     Map<String, ZoneId> zones =
         airports.findAll().stream()
             .collect(Collectors.toMap(Airport::getCode, Airport::getTimeZone));

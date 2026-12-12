@@ -192,19 +192,10 @@ class BookingServiceTest {
     }
 
     @Test
-    void aFlightFlightServiceCallsNotBookableIsRefused() {
-      Flight cancelled = flight(DEPARTURE, "CANCELLED");
-      when(flightService.findFlight("AU101", DAY)).thenReturn(cancelled);
-      when(flightService.isBookable(cancelled)).thenReturn(false);
-
-      assertCode(() -> prepare(1), ErrorCode.FLIGHT_NOT_BOOKABLE);
-    }
-
-    @Test
-    void aFlightInsideTheCutoffIsRefusedAndNoTokenIsIssued() {
-      Flight soon = flight(NOW.plus(Duration.ofHours(1)), "SCHEDULED");
-      when(flightService.findFlight("AU101", DAY)).thenReturn(soon);
-      when(flightService.isBookable(soon)).thenReturn(false);
+    void aFlightThatFlightServiceCallsNotBookableIsRefusedAndNoTokenIsIssued() {
+      Flight notBookable = flight(DEPARTURE, "CANCELLED");
+      when(flightService.findFlight("AU101", DAY)).thenReturn(notBookable);
+      when(flightService.isBookable(notBookable)).thenReturn(false);
 
       assertCode(() -> prepare(1), ErrorCode.FLIGHT_NOT_BOOKABLE);
       verify(tokens, never()).save(any());

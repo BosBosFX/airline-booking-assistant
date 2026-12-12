@@ -40,6 +40,7 @@ public class Fare {
 
   protected Fare() {}
 
+  // Used by test fixtures; production never creates flight data (the seed migration does).
   public Fare(
       Flight flight,
       FareClass fareClass,

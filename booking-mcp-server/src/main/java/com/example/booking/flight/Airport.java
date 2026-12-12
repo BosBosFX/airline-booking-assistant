@@ -14,6 +14,7 @@ public class Airport {
 
   protected Airport() {}
 
+  // Used by test fixtures; production never creates flight data (the seed migration does).
   public Airport(String code, ZoneId timeZone) {
     this.code = code;
     this.timeZone = timeZone;

@@ -415,6 +415,8 @@ Pages are under `https://docs.spring.io/spring-ai/reference/` (2.1.0 is the curr
 - Lock scope: `Locking.Scope.ROOT_ONLY` locks only the rows of the queried entity's own (non-collection) state; `INCLUDE_FETCHES` would also lock join-fetched tables. - Hibernate 7.4 Javadoc `Locking.Scope`
 - JSON: `JacksonIntegration` (7.4) loads `Jackson3JsonFormatMapper` when `tools.jackson.databind.json.JsonMapper` is on the classpath (Hibernate 7.3 added Jackson 3 support). So `@JdbcTypeCode(SqlTypes.JSON) List<PassengerName>` needs no extra config. - source `JacksonIntegration.java`, in.relation.to/2026/04/07/orm-73
 - Not from official docs (Hibernate forum, consistent reports): a locking query that returns an entity already in the persistence context takes the row lock but does **not** refresh the entity's state. Hence the rule "the locked read is the first load of that row in the transaction" (ADR 0008). The two-cancel concurrency test pins it.
+- Lock SQL, captured once with the SQL log in a local run (Hibernate 7.4.15, Postgres 18): the locked booking read renders `select b1_0.id,... from booking b1_0 where b1_0.reference=? and b1_0.contact_email=? for no key update of b1_0` (no joins), and the token read `select ct1_0.token,... from confirmation_token ct1_0 where ct1_0.token=? for no key update of ct1_0`. Booking is locked before the token. - local run, JPA refactor
+- JSON mapper: Hibernate picks `org.hibernate.type.format.jackson.Jackson3JsonFormatMapper` for the `jsonb` column. - local run, JPA refactor
 
 **Other facts.** OpenAI keys: `spring.ai.openai.api-key`, `spring.ai.openai.chat.model` (default `gpt-5-mini`; GPT-5 models reject `temperature`, so we don't set it), `spring.ai.openai.embedding.model`. Streaming "is only supported via the Reactive stack"; imperative apps add `spring-boot-starter-webflux`. - api/chat/openai-chat.html, api/chatclient.html
 
@@ -425,8 +427,6 @@ Pages are under `https://docs.spring.io/spring-ai/reference/` (2.1.0 is the curr
 - Exact JSON schema generated for a `List<PassengerName>` parameter. The contract test pins it. Phase 1.
 - MCP Inspector custom header support for `X-API-Key`. Phase 1 demo script.
 - Ollama property keys and the embedding dimension. Phase 5.
-- Whether Hibernate 7.4 picks Jackson 2 or Jackson 3 for the `jsonb` column when both are on the classpath (the MCP SDK may bring Jackson 2). Both handle records; the integration test pins the round trip. JPA refactor.
-- The exact lock SQL for the locked booking read (`for no key update of b1_0` expected). Check once with the SQL log in a local run, never in CI logs. JPA refactor.
 
 ## 12. Owner decisions at Gate 0 (2026-12-12)
 
