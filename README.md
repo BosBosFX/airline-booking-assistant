@@ -76,7 +76,8 @@ On the author's laptop a warm `make up` took about 35 seconds and the first buil
 | `make logs` | Follow the logs of all services |
 | `make down` | Stop and remove the containers. The database volume is kept |
 | `make reset` | Delete the database volume and start fresh (new 30-day seed, documents ingested again) |
-| `make test` | `./mvnw verify`: format check, build, all tests |
+| `make test` | `./mvnw verify`: format check, build, all tests except the opt-in eval |
+| `make eval` | Opt-in real-model evaluation (OpenAI), costs money, see [docs/evaluation.md](docs/evaluation.md) |
 | `make help` | List the commands |
 
 Good to know:
@@ -255,7 +256,7 @@ Compose publishes the server only on `127.0.0.1:8081`, so only your machine can 
 ## Run the tests
 
 ```bash
-make test                                  # ./mvnw verify: Spotless format check, build, all tests
+make test                                  # ./mvnw verify: Spotless format check, build, all tests except the opt-in eval
 ./mvnw -pl booking-assistant -am verify    # only the assistant (and the server it needs)
 ./mvnw spotless:apply                      # fix formatting
 ```
@@ -287,6 +288,8 @@ Both apps use the package root `com.example.booking`, organised by feature (`fli
 | [docs/mcp-tools.md](docs/mcp-tools.md) | The 7 tools with example calls and error codes |
 | [docs/api/assistant-openapi.yaml](docs/api/assistant-openapi.yaml) | Reference contract of the assistant API (not served by the app) |
 | [docs/rag.md](docs/rag.md) | How the policy documents are ingested and retrieved |
+| [docs/evaluation.md](docs/evaluation.md) | The opt-in evaluation with a real model: what it measures and how to run it |
+| [docs/eval-results.md](docs/eval-results.md) | Results of four evaluation runs and what each change fixed |
 | [docs/db-schema.md](docs/db-schema.md) | Tables of both schemas |
 | [docs/adr/](docs/adr/) | Decisions 0001 to 0009 |
 | [docs/demo-script.md](docs/demo-script.md) | A 7-minute live demo and what to do if it fails |
