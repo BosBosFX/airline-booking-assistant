@@ -7,6 +7,10 @@ info:
     Independent demo with fictional data; not production software.
     All responses carry an `X-Correlation-Id` header (taken from the request if valid, else generated).
     Errors use RFC 9457 / 7807 Problem Details with an extra `code` and `correlationId`.
+    The contract has one 4xx code: other client errors from Spring MVC (404 unknown path, 405 wrong method, 415 wrong media type) also use `VALIDATION_ERROR`.
+    A request with an unknown JSON field is invalid (400). `conversationId` is case-insensitive (upper and lower case spellings are the same conversation).
+    If the MCP server dies after the tools were listed, a tool call that fails on the network also ends the request with 503 (the model never sees that failure).
+    Streaming tool calls carry no `X-Correlation-Id` to the MCP server (see architecture.md section 9).
     Tool errors (for example an expired confirmation token) are not HTTP errors: the model explains
     them in `reply` with status 200.
 servers:
@@ -52,7 +56,8 @@ paths:
         - `event: token`, `data: <text chunk>` (repeated)
         - `event: done`, `data: {"conversationId":"..."}` (once, then the stream closes)
         - `event: error`, `data: <ProblemDetail JSON>` (if the model or tools fail after the stream started)
-        Validation errors happen before the stream starts and return 400 `application/problem+json`.
+        Errors that happen before the first event return a normal `application/problem+json` response: 400 for validation, and 503 if the booking service cannot be reached (the tools are listed before streaming starts).
+        Spring writes `data: ` with one space before the text, which SSE clients strip, so a chunk that starts with a space (` up to`) arrives intact.
         Citations appear inline in the text; the structured `sources` list is only in POST /api/chat.
       parameters:
         - $ref: '#/components/parameters/CorrelationId'
@@ -82,6 +87,7 @@ paths:
                 event: done
                 data: {"conversationId":"6f1c2a9e-3b4d-4c8e-9f20-7a1b2c3d4e5f"}
         '400': { $ref: '#/components/responses/ValidationError' }
+        '503': { $ref: '#/components/responses/BookingServiceUnavailable' }
         '500': { $ref: '#/components/responses/InternalError' }
   /api/health:
     get:
@@ -97,6 +103,7 @@ paths:
                 properties:
                   status: { type: string, enum: [UP] }
               example: { status: UP }
+              # Boot also adds "groups": ["liveness","readiness"]; clients should only read "status".
         '503':
           description: Down (for example the database is unreachable).
           content:

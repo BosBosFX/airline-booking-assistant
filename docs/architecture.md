@@ -166,7 +166,7 @@ sequenceDiagram
 
 File: `booking-assistant/src/main/resources/prompts/system.st`.
 
-1. Identity: "You are the booking assistant of Aurora Air (AU), a fictional airline in a demo." Answer in the user's language, briefly.
+1. Identity: "You are the booking assistant of Aurora Air (AU), a fictional airline in a demo." Answer in the user's language, briefly. The prompt also states today's date (`{today}`, set per request from the injected `Clock`), because the model has no clock and users say "tomorrow" or "20 Dec". This is the only placeholder, so the file must not contain other curly braces.
 2. Scope: flights, bookings and Aurora Air travel policies. Politely decline anything else.
 3. Truth: flight, price, seat, booking and status data comes **only** from tool results. Never invent flights, prices, references or tokens.
 4. Booking: collect origin, destination, date, passenger first and last names, contact email and fare class. Search, let the user choose, call `prepare_booking`, show the summary (flight, times, fare, passengers, total, expiry) and ask an explicit yes/no question. Call `confirm_booking` **only** after the user's explicit yes in a later message. If the user changes anything, prepare again. Never show the token to the user.
@@ -204,7 +204,7 @@ The default template is not used because it tells the model to refuse anything n
 | Memory | `SessionAdvisors` (Session Memory, JDBC), compaction `TurnCountTrigger(20)` + `WindowCompactionStrategy.lastTurns(10)` | Tool calls and tool results are stored in the session, so the token from prepare is still there when the user says yes. |
 | Vector tables | One table per profile: `vector_store_openai` (1536), `vector_store_ollama` (768), both created by one static Flyway migration | No mixing of vectors. Not done with Flyway placeholders: a versioned migration runs once per database, so it would only ever create the first profile's table. |
 | Session tables | Owned by Flyway (verbatim copy of Spring AI 2.1.0's `schema-postgresql.sql`), `initialize-schema: never` | All DDL in one place, and the app user needs no DDL at runtime. A Spring AI upgrade that changes this schema needs a new migration (check it on upgrade). |
-| Streaming | `GET /api/chat/stream` returns `Flux<ServerSentEvent<String>>` from a WebMVC controller; needs `spring-boot-starter-webflux` on the classpath (Spring AI docs require the reactive stack for streaming) | No WebFlux server; only Reactor types. |
+| Streaming | `GET /api/chat/stream` returns `Flux<ServerSentEvent<Object>>` from a WebMVC controller (`token` events carry a string, `done` and `error` a map or `ProblemDetail`, written as JSON). The reactive classes (Reactor, `spring-webflux`) already arrive through the OpenAI starter, so no extra dependency is declared | No WebFlux server; only Reactor types. |
 | Health | Assistant: `management.endpoints.web.base-path=/api`, so Actuator health is `GET /api/health`. Server: `/actuator/health`. | One property instead of a custom controller. |
 
 ## 7. Configuration and profiles
@@ -218,7 +218,7 @@ The default template is not used because it tells the model to refuse anything n
 | `spring.ai.vectorstore.pgvector.table-name` | `vector_store_openai` | `vector_store_ollama` | `vector_store_openai` |
 | `spring.ai.vectorstore.pgvector.dimensions` | `1536` | `768` | `1536` |
 
-`application.yml` sets `spring.profiles.default: openai`. Profile files: `application-openai.yml`, `application-ollama.yml`. After switching provider, run `make ingest`.
+`application.yml` sets `spring.profiles.default: openai`. Profile files: `application-openai.yml` (`spring.ai.model.chat/embedding`, `spring.ai.openai.api-key/chat.model/embedding.model`), `application-ollama.yml`. After switching provider, run `make ingest`. The message limit (2000) is a constant on `ChatRequest` (an annotation cannot read config), not a property.
 
 Common assistant settings (`application.yml`):
 
@@ -228,8 +228,10 @@ spring:
     hikari.connection-init-sql: SET search_path TO assistant, public   # public holds the vector type
   flyway.schemas: assistant
   ai:
+    model: { image: none, moderation: none, decision: none, audio: { speech: none, transcription: none } }   # only chat + embedding are used; the others would each need credentials at start-up
     mcp.client:
       type: SYNC
+      initialized: false      # do not contact the server at start-up; the first chat request lists the tools
       request-timeout: 30s
       streamable-http.connections.booking.url: ${MCP_SERVER_URL:http://localhost:8081}   # endpoint defaults to /mcp
     session:
@@ -241,6 +243,8 @@ spring:
       schema-validation: true
       index-type: HNSW
       distance-type: COSINE_DISTANCE
+spring.jackson.deserialization.fail-on-unknown-properties: true   # the contract says unknown request fields are invalid
+spring.mvc.async.request-timeout: 120s   # SSE with tool calls can outlast Tomcat's 30 s async default
 management.endpoints.web:
   base-path: /api
   exposure.include: health
@@ -249,7 +253,6 @@ app:
   mcp.api-key: ${MCP_API_KEY}
   admin.api-key: ${ADMIN_API_KEY:}
   cors.allowed-origins: ${CORS_ALLOWED_ORIGINS:}
-  chat.max-message-length: 2000
   rag: { top-k: 4, similarity-threshold: 0.45 }
   knowledge.ingest-on-startup: true                 # only when the table is empty
 ```
@@ -335,15 +338,21 @@ booking-mcp-server/
 booking-assistant/
   src/main/java/com/example/booking/
     BookingAssistantApplication.java
-    chat/      ChatController, ChatService, ChatClientConfig, ChatRequest, ChatResponse, SourceRef
+    chat/      ChatController (POST + SSE), ChatService, ChatClientConfig (system prompt, session advisors,
+               tools), ChatRequest (validation), ChatResponse, SourceRef
     knowledge/ KnowledgeIngestionService, StartupIngestion (ApplicationRunner), AdminController,
                RagConfig (QuestionAnswerAdvisor bean)
     mcp/       McpClientConfig (request customizer: X-API-Key + X-Correlation-Id;
-               McpClientCustomizer<McpClient.SyncSpec> for the transport context)
+               McpClientCustomizer<McpClient.SyncSpec> for the transport context),
+               LoggingToolCallbackProvider (wraps the MCP tools: name/outcome/duration log line, and
+               "server unreachable" becomes BookingServiceUnavailableException)
     security/  AdminKeyFilter
-    web/       CorsConfig, GlobalExceptionHandler (ProblemDetail)
+    web/       CorsConfig
+    error/     ErrorCode (enum), Problems (failure -> code -> ProblemDetail, shared by REST and SSE),
+               BookingServiceUnavailableException, GlobalExceptionHandler (extends
+               ResponseEntityExceptionHandler)
     logging/   CorrelationIdFilter
-    config/    AppProperties
+    config/    AppProperties, ClockConfig
   src/main/resources/application.yml, application-openai.yml, application-ollama.yml,
     prompts/system.st, prompts/rag.st, knowledge/*.md,
     db/migration/V1__session_memory.sql, V2__vector_store.sql
@@ -354,7 +363,8 @@ The assistant has no repository classes of its own: the session tables are used 
 ## 9. Observability
 
 - **Correlation id.** The assistant's `CorrelationIdFilter` accepts `X-Correlation-Id` if it matches `[A-Za-z0-9-]{1,64}`, otherwise it generates a UUID. It puts the id in MDC (`correlationId`) and echoes it in the response header and in every `ProblemDetail`. For MCP calls, a `McpClientCustomizer<McpClient.SyncSpec>` sets `transportContextProvider(() -> McpTransportContext.create(Map.of("correlationId", MDC.get(...))))`, and the `McpSyncHttpClientRequestCustomizer` bean copies it into the `X-Correlation-Id` header. The server's `CorrelationIdFilter` reads it into MDC.
-- **Tool log line** (server, `ToolExecutor`; also logged by the assistant around each tool callback): `tool=prepare_booking outcome=ok durationMs=42` or `outcome=TOKEN_EXPIRED`. No arguments.
+- **Tool log line** (server, `ToolExecutor`; also logged by the assistant around each tool callback, in `LoggingToolCallbackProvider`): `tool=prepare_booking outcome=ok durationMs=42`, `outcome=TOKEN_EXPIRED` (the code is read from the server's error text), or `outcome=UNAVAILABLE` when the server could not be reached. No arguments.
+- **Streaming and the correlation id (verified in Phase 2).** `transportContextProvider` is called on the thread that makes the tool call. On `POST /api/chat` that is the request thread, so the id reaches the server (tested). On `GET /api/chat/stream` the tool loop runs on a Reactor thread without the MDC, so the MCP call carries **no** `X-Correlation-Id` and the server logs its own id; the assistant's own tool log line also lacks the id there. Known limit; a fix would need context-propagation for the MDC.
 - **Health.** Actuator health with DB checks; details are not shown publicly.
 - **Structured logs.** `logging.structured.format.console=ecs`.
 
@@ -418,12 +428,23 @@ Pages are under `https://docs.spring.io/spring-ai/reference/` (2.1.0 is the curr
 - Lock SQL, captured once with the SQL log in a local run (Hibernate 7.4.15, Postgres 18): the locked booking read renders `select b1_0.id,... from booking b1_0 where b1_0.reference=? and b1_0.contact_email=? for no key update of b1_0` (no joins), and the token read `select ct1_0.token,... from confirmation_token ct1_0 where ct1_0.token=? for no key update of ct1_0`. Booking is locked before the token. - local run, JPA refactor
 - JSON mapper: Hibernate picks `org.hibernate.type.format.jackson.Jackson3JsonFormatMapper` for the `jsonb` column. - local run, JPA refactor
 
-**Other facts.** OpenAI keys: `spring.ai.openai.api-key`, `spring.ai.openai.chat.model` (default `gpt-5-mini`; GPT-5 models reject `temperature`, so we don't set it), `spring.ai.openai.embedding.model`. Streaming "is only supported via the Reactive stack"; imperative apps add `spring-boot-starter-webflux`. - api/chat/openai-chat.html, api/chatclient.html
+**7. Phase 2a facts (verified 2026-12-12 against the v2.1.0 sources and a real run).**
+- `SessionAdvisors.builder(sessionService).compaction(trigger, strategy).build()` returns a `List<Advisor>` (turn advisor + memory advisor), so it goes straight into `defaultAdvisors(...)`. `TurnCountTrigger` and `WindowCompactionStrategy` are in `org.springframework.ai.session.compaction`; `SessionAdvisors`, `SessionService` in `org.springframework.ai.session[.advisor]`. A session that does not exist is created on first use; `spring.ai.session.time-to-live` sets `expires_at` (checked in the table: 7 days). `spring.ai.session.allow-system-messages` is false by default, so the system prompt is sent on every request and is not stored. - `SessionAdvisors.java`, `SessionMemoryAdvisor.java`, `SessionServiceProperties.java`
+- The ChatClient resolves `ToolCallbackProvider`s on every request (`DefaultChatClientUtils`). `SyncMcpToolCallbackProvider` lists the server's tools on the first request, keeps them until a tools-changed event, and does not cache a failed listing. So a server that starts later is picked up, and a server that changes its tools needs an assistant restart. - `SyncMcpToolCallbackProvider.java`
+- A tool result with `isError=true` becomes a `ToolExecutionException` whose message holds the server's error JSON; Spring AI's default processor gives that text to the model. A connection failure is also a `ToolExecutionException` (cause `java.net.ConnectException`), which is why `LoggingToolCallbackProvider` checks the cause chain for `IOException`/`TimeoutException` and turns it into a 503. - `SyncMcpToolCallback.java`
+- `McpSyncHttpClientRequestCustomizer` (a lambda bean) is applied to every request, including `initialize` and `tools/list`. `McpClientCustomizer<McpClient.SyncSpec>` sets `transportContextProvider`. Both are picked up by the starter with no extra property. The client names its tools exactly as the server does (all 7 seen by the model in a manual run against the real server).
+- The OpenAI starter also auto-configures image, moderation, decision and the two audio models, each of which fails at start-up without credentials: they are switched off with `spring.ai.model.image|moderation|decision|audio.speech|audio.transcription=none`. `spring.ai.openai.base-url` points the client at any OpenAI-compatible endpoint (used for a manual run with a fake). - `OpenAi*AutoConfiguration` sources, `SpringAIModelProperties.java`
+- Provider failures are `com.openai.errors.OpenAIException` subclasses (unchecked); there is no Spring AI exception wrapper. `Problems.classify` maps them to `MODEL_UNAVAILABLE`.
+- `.user(text)` is not rendered as a template unless user params are set, so a message with `{...}` is safe (tested). `.system(consumer)` merges its params into the default system text, which is how `{today}` is filled per request.
+- A stub `ChatModel` must override `getOptions()` and return `ToolCallingChatOptions`; the ChatClient adds the tool callbacks to those options (`DefaultChatClientUtils`). Without it no tool reaches the model.
+- Actuator endpoints use their own handler mapping, so the `/api/**` CORS mapping does not apply to `/api/health` (no browser needs it).
+
+**Other facts.** OpenAI keys: `spring.ai.openai.api-key`, `spring.ai.openai.chat.model` (default `gpt-5-mini`; GPT-5 models reject `temperature`, so we don't set it), `spring.ai.openai.embedding.model`. Streaming "is only supported via the Reactive stack"; here the reactive classes come in transitively with the OpenAI starter. - api/chat/openai-chat.html, api/chatclient.html
 
 **Not verified (checked in the phase that builds it):**
 - Whether MDC set by the server's servlet filter is visible inside the stateless tool method (the tool may run on another thread). Fallback: a `McpServerCustomizer<WebMvcStatelessServerTransport.Builder>` with a `contextExtractor` that copies the header into `McpTransportContext`; the builder has this option in the v2.1.0 source. Phase 1.
-- Whether the transport context provider sees the MDC on the streaming path (tool calls inside `stream()` may run on a Reactor thread). If not, the SSE path sends no correlation id and the server generates one. Phase 2.
-- Assistant startup when the MCP server is down (`initialized: true`). Compose uses `depends_on: condition: service_healthy`. Phase 2/3.
+- ~~Whether the transport context provider sees the MDC on the streaming path.~~ Verified in Phase 2: it does not (see section 9).
+- ~~Assistant startup when the MCP server is down.~~ Verified in Phase 2: with `initialized: false` the assistant starts and `/api/health` is UP; chat answers 503 until the server is back (integration test and a manual run). With the default `true`, `client.initialize()` would throw at start-up.
 - Exact JSON schema generated for a `List<PassengerName>` parameter. The contract test pins it. Phase 1.
 - MCP Inspector custom header support for `X-API-Key`. Phase 1 demo script.
 - Ollama property keys and the embedding dimension. Phase 5.
