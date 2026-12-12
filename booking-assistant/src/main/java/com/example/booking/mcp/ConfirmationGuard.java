@@ -1,5 +1,6 @@
 package com.example.booking.mcp;
 
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -45,8 +46,7 @@ final class ConfirmationGuard {
     }
     return Optional.of(
         JSON.writeValueAsString(
-            java.util.Map.of(
-                "error", java.util.Map.of("code", REFUSED_CODE, "message", REFUSED_MESSAGE))));
+            Map.of("error", Map.of("code", REFUSED_CODE, "message", REFUSED_MESSAGE))));
   }
 
   /** Notes the token in a tool result, if there is one. Called after every successful tool call. */
