@@ -96,16 +96,23 @@ public class ChatService {
             .build();
     return tokens
         .concatWith(Flux.just(done))
-        .doOnComplete(() -> log.info("chat stream outcome=ok durationMs={}", millisSince(start)))
+        .doOnComplete(() -> {
+          // These callbacks run on Reactor threads, which have no MDC: put the id back.
+          try (var ignored = MDC.putCloseable(CorrelationIdFilter.MDC_KEY, correlationId)) {
+            log.info("chat stream outcome=ok durationMs={}", millisSince(start));
+          }
+        })
         .onErrorResume(failure -> Flux.just(errorEvent(failure, correlationId)));
   }
 
   private ServerSentEvent<Object> errorEvent(Throwable failure, String correlationId) {
     ErrorCode code = Problems.classify(failure);
-    if (code == ErrorCode.INTERNAL_ERROR) {
-      log.error("chat stream failed", failure);
-    } else {
-      log.warn("chat stream failed code={} cause={}", code, failure.getClass().getSimpleName());
+    try (var ignored = MDC.putCloseable(CorrelationIdFilter.MDC_KEY, correlationId)) {
+      if (code == ErrorCode.INTERNAL_ERROR) {
+        log.error("chat stream failed", failure);
+      } else {
+        log.warn("chat stream failed code={} cause={}", code, failure.getClass().getSimpleName());
+      }
     }
     return ServerSentEvent.<Object>builder(Problems.of(code, "/api/chat/stream", correlationId))
         .event("error")

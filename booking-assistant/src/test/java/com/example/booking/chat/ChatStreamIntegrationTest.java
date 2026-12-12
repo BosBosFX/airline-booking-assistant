@@ -1,6 +1,7 @@
 package com.example.booking.chat;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -11,14 +12,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.example.booking.support.FakeMcpServer.ToolOutput;
 import com.example.booking.support.McpBackedIntegrationTest;
 import com.openai.errors.OpenAIIoException;
+import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 
 /**
  * GET /api/chat/stream: token events, then done; failures after the start become an error event.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class ChatStreamIntegrationTest extends McpBackedIntegrationTest {
 
   /** Runs the request and returns the complete event stream text once the stream has closed. */
@@ -65,6 +71,35 @@ class ChatStreamIntegrationTest extends McpBackedIntegrationTest {
     stream(id, "London");
 
     assertThat(model.lastPrompt().getInstructions()).anyMatch(m -> "Where to?".equals(m.getText()));
+  }
+
+  @Test
+  void theLogLinesOfAStreamCarryTheCorrelationId(CapturedOutput output) throws Exception {
+    model.thenReply("Fine.");
+    stream(UUID.randomUUID().toString(), "hi");
+
+    // The line is written on a Reactor thread, where the MDC starts empty.
+    await()
+        .atMost(Duration.ofSeconds(5))
+        .untilAsserted(() ->
+            assertThat(lineWith(output, "chat stream outcome=ok"))
+                .contains("\"correlationId\":\"stream-corr-1\""));
+  }
+
+  @Test
+  void theFailureLineOfAStreamCarriesTheCorrelationIdToo(CapturedOutput output) throws Exception {
+    model.thenFail(new OpenAIIoException("timeout"));
+    stream(UUID.randomUUID().toString(), "hi");
+
+    await()
+        .atMost(Duration.ofSeconds(5))
+        .untilAsserted(() ->
+            assertThat(lineWith(output, "chat stream failed code=MODEL_UNAVAILABLE"))
+                .contains("\"correlationId\":\"stream-corr-1\""));
+  }
+
+  private static String lineWith(CapturedOutput output, String text) {
+    return output.getAll().lines().filter(line -> line.contains(text)).findFirst().orElse("");
   }
 
   @Test

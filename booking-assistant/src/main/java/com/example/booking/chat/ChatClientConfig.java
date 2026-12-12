@@ -1,6 +1,6 @@
 package com.example.booking.chat;
 
-import com.example.booking.mcp.LoggingToolCallbackProvider;
+import com.example.booking.mcp.McpToolCallbacks;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
 import org.springframework.ai.session.SessionService;
@@ -34,7 +34,7 @@ class ChatClientConfig {
     ToolCallbackProvider[] tools =
         toolProviders
             .orderedStream()
-            .map(LoggingToolCallbackProvider::new)
+            .map(McpToolCallbacks::new)
             .toArray(ToolCallbackProvider[]::new);
     return builder
         .defaultSystem(systemPrompt)
