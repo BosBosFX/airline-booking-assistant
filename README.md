@@ -16,7 +16,7 @@ It is two Spring Boot apps and one Postgres. Java 21, Spring Boot 4.2.0, Spring 
 
 | Part | Role | Who can reach it |
 |---|---|---|
-| `booking-assistant` | Chat API, conversation memory, RAG, MCP client | Public, port 8080 |
+| `booking-assistant` | Chat API, conversation memory, RAG, MCP client | Public app, port 8080. Compose publishes it on `127.0.0.1` only (no login or rate limit yet) |
 | `booking-mcp-server` | Owns flights and bookings, applies the booking rules, exposes 7 MCP tools. MCP only: no REST API, no Swagger | Private network, needs an `X-API-Key` header |
 | Postgres 18 + pgvector | One database `airline`, schema `booking` and schema `assistant`, one DB user per app | Private, not published |
 
@@ -111,7 +111,7 @@ There is no Swagger. The reference contract is [docs/api/assistant-openapi.yaml]
 A conversation is identified by a `conversationId`. It must be a UUID that the client makes up. Use a new one for a new conversation.
 
 ```bash
-CID=$(uuidgen)
+CID=$(uuidgen)   # or, without uuidgen: CID=$(cat /proc/sys/kernel/random/uuid)
 ```
 
 ### POST /api/chat
@@ -191,7 +191,8 @@ Returns `{"status":"UP", ...}`. Details are not shown.
 
 ```bash
 make ingest
-# the same thing by hand:
+# the same thing by hand (first load the keys from .env into the shell):
+set -a; . ./.env; set +a
 curl -sS -X POST -H "X-Admin-Key: $ADMIN_API_KEY" http://localhost:8080/api/admin/ingest
 ```
 
@@ -207,7 +208,7 @@ curl -sS -X POST http://localhost:8080/api/chat -H 'Content-Type: application/js
 ```
 
 ```json
-{"type":"about:blank","title":"Bad Request","status":400,"detail":"Request validation failed.",
+{"title":"Bad Request","status":400,"detail":"Request validation failed.",
  "instance":"/api/chat","code":"VALIDATION_ERROR","correlationId":"...",
  "errors":[{"field":"conversationId","message":"must be a valid UUID"}]}
 ```
