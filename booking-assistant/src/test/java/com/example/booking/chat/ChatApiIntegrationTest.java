@@ -144,7 +144,8 @@ class ChatApiIntegrationTest extends McpBackedIntegrationTest {
             options ->
                 assertThat(options.getToolCallbacks())
                     .extracting(t -> t.getToolDefinition().name())
-                    .containsExactly("search_flights", "prepare_booking", "confirm_booking"));
+                    .containsExactly(
+                        "search_flights", "prepare_booking", "confirm_booking", "cancel_booking"));
     assertThat(toolResults(model.lastPrompt().getInstructions()))
         .anyMatch(r -> r.contains("AU101"));
     // The call reached the server with the key and the id of this request.
