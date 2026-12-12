@@ -1,0 +1,154 @@
+# Interview notes
+
+Independent demo project with a fictional airline (Aurora Air). It is an MVP demo, not production software, and it has no real users. These notes are for explaining the design out loud: each choice has what was chosen, why, and the trade-off. The limitations come last and are meant honestly.
+
+Each item ends with where to look in the code or docs.
+
+## The 30-second version
+
+A user chats with an assistant (Spring AI). The assistant has no booking logic. It calls tools on a separate MCP server that owns the flights, the bookings and the rules. Booking and cancelling are always two calls with a single-use token, and the user must answer in a new message between them. Policy questions are answered from documents stored in pgvector.
+
+## Design choices
+
+### 1. A separate MCP server for booking data and rules
+
+I split the booking logic into its own Spring Boot app that speaks MCP, and the assistant reaches it only through an MCP client. The reason is that the rules (seats, tokens, idempotency) can be tested without any LLM, and MCP becomes a real boundary that other clients, like the MCP Inspector, can use too. The trade-off is two deployables, two DB users, a shared key and a tool contract that must be kept in sync, where one app with local `@Tool` methods would be simpler to run.
+
+Look at: `docs/adr/0001-separate-mcp-server.md`, `docs/mcp-tools.md`.
+
+### 2. MCP only: no REST API on the server
+
+The server exposes tools and nothing else: no controllers, no Swagger. I did this to keep one API surface to test and to keep the server private, because a REST API would push toward a public domain, CORS and a second auth scheme. The trade-off is that today the only way to call the server directly is an MCP client; if a web UI needs plain REST later, the plan is a small backend-for-frontend in the assistant that calls the same tools, at the cost of one more hop.
+
+Look at: `docs/adr/0007-mcp-only-server-rest-deferred.md`.
+
+### 3. STATELESS MCP protocol
+
+The server runs the MCP "stateless" streamable HTTP mode. Everything that matters (tokens, bookings) is already in Postgres, so a restart or redeploy cannot break a client session, and each tool call is a plain HTTP POST that is easy to try. The trade-off is that the server cannot send requests to the client (sampling, elicitation), which this project does not use.
+
+Look at: `docs/architecture.md` section 11, item 1.
+
+### 4. A shared API key between the two services
+
+Spring AI's MCP HTTP transports have no authentication by default, so a small servlet filter on the server requires an `X-API-Key` header on every path except the health check, and compares it in constant time. If no key is configured, it rejects everything. The key is one shared secret, so there are no per-caller identities and rotating it means restarting both apps; I chose it over the community MCP security module (marked work in progress) and OAuth2 because I can explain every line of it.
+
+Look at: `booking-mcp-server/.../security/ApiKeyFilter.java`, `docs/adr/0006-api-key-between-services.md`.
+
+### 5. JPA, package-private repositories and a feature boundary
+
+The server uses Spring Data JPA (Hibernate), with entities that never leave the service layer: services return records built inside their transaction. Repositories are package-private, so `booking` cannot reach flight tables and has to go through `FlightService`; the compiler enforces the boundary, and `BookingServiceTest` mocks one service. The trade-off is the persistence-context rules that come with JPA (for example, a locked read must be the first load of that row in the transaction), which I have to know and explain; ADR 0008 lists them. Flyway owns the schema (`ddl-auto=none`), so drift between entities and migrations is caught by the integration tests, not at start-up.
+
+Look at: `docs/adr/0008-jpa-persistence.md`, `FlightService`, `BookingRepository`.
+
+### 6. A conditional seat UPDATE and row locks
+
+Taking seats is one statement, `update fare set seats_available = seats_available - :n where id = :id and seats_available >= :n`, and one updated row means success. Two buyers of the last seat cannot both win, because the second update waits for the first and then matches nothing. Confirming a token locks the token row, and cancelling locks the booking row first and then the token row, always in that order; the cost is that concurrent requests on the same row wait. Tests start two threads on the last seat and on the same token, and when I removed the lock in a mutation check the tests failed. The database `CHECK (seats_available BETWEEN 0 AND seats_total)` is the second safety net.
+
+Look at: `FareRepository.decrementSeats`, `BookingService.confirmBooking` and `completeCancellation`, `BookingConcurrencyIntegrationTest`, `BookingCancelConcurrencyIntegrationTest`.
+
+### 7. Two-step tokens and the same-request guard
+
+An LLM decides when to call tools, so booking and cancelling are two calls: `prepare_booking` returns a summary and a random single-use token (10 minutes), and `confirm_booking` needs that token and is idempotent. On top of that, the assistant refuses `confirm_booking`, or `cancel_booking` with a token, when the token was issued in the same chat request, so the user always gets a turn between the summary and the action. This works on structure and needs no language understanding, but it does not check that the user's next message really means yes; I rejected a code-based yes classifier because it needs language handling and still trusts the model to attach the right token.
+
+Look at: `docs/adr/0003-two-step-booking.md`, `docs/adr/0009-same-turn-confirmation-guard.md`, `ConfirmationGuard`, `SameTurnConfirmationIT`.
+
+### 8. Session Memory (JDBC)
+
+Conversation history uses Spring AI 2.1 Session Memory with a JDBC repository, because `ChatMemory` is deprecated in 2.1. It stores tool calls and results too, which is what lets the model still have the confirmation token when the user says yes in the next request. The trade-offs: it is a newer API with less community material, personal data and tokens sit in the session tables until the 7-day time-to-live removes them, a Spring AI upgrade can change the table schema (Flyway owns a copy of it), and the `conversationId` is the only key to a history, so the API requires a UUID.
+
+Look at: `docs/adr/0005-session-memory-jdbc.md`, `ChatClientConfig`.
+
+### 9. RAG with pgvector and QuestionAnswerAdvisor
+
+Policy answers come from seven fictional markdown documents. They are split by heading, each chunk starts with a `[Source: file - title - section]` line, and chunks are stored in pgvector inside the same Postgres. `QuestionAnswerAdvisor` retrieves the top 4 chunks with similarity of at least 0.45 and I wrote my own prompt template for it; the default one tells the model to refuse anything outside the context, which would block tool use. The trade-off is that every user message costs one embedding call, including "yes", because the code does not decide which messages are policy questions; and the threshold is a starting value, not a tuned one.
+
+Look at: `docs/rag.md`, `KnowledgeIngestionService`, `prompts/rag.st`, `docs/adr/0002-pgvector.md`.
+
+### 10. One vector table per embedding model
+
+Each model profile has its own table and vector size (`vector_store_openai` with 1536, `vector_store_ollama` with 768), set in the profile file. This way vectors from different models are never mixed, and `schema-validation: true` stops the start-up if the table or the size is wrong. The trade-off is one Flyway migration per embedding model and a re-ingest when switching. The Ollama profile is planned for Phase 5 and does not exist yet.
+
+Look at: `docs/adr/0004-model-profiles.md`, `application-openai.yml`.
+
+### 11. 503 when the tools cannot be reached
+
+If the assistant cannot reach the MCP server, when listing tools or when calling one, the request ends with 503 `BOOKING_SERVICE_UNAVAILABLE`, not 500 and not a model answer. A failed network call is not given to the model, because for `confirm_booking` the outcome is unknown and the model could tell the user something false. The assistant also starts when the server is down (`initialized: false`), and it finds the server again by itself; the trade-off is that a chat request fails as a whole even if the question did not need a tool.
+
+Look at: `McpToolCallbacks`, `docs/architecture.md` section 11, item 7.
+
+### 12. Correlation ids across services
+
+A filter takes `X-Correlation-Id` from the request (if it matches `[A-Za-z0-9-]{1,64}`, otherwise it makes a UUID), puts it in the log context and echoes it in the response and in every error. The assistant passes it to the MCP server in a header, so one id finds the lines in both apps. For streaming, the tool loop runs on another thread without the log context, so the id is read on the request thread and put back around each tool call. The trade-off is hand-written plumbing, kept small on purpose, instead of a tracing library; there are no traces or metrics beyond logs and the health endpoint.
+
+Look at: `CorrelationIdFilter` (both apps), `McpClientConfig`, `McpToolCallbacks`.
+
+### 13. No PII in logs
+
+Tool calls are logged as name, outcome and duration, never arguments or results. The Postgres driver is set not to put the failing row into exceptions, and Hibernate SQL and bind logging are off. The reviewer found a real leak in Phase 1: the Postgres error detail put emails into the logs, which led to `logServerErrorDetail=false`. The trade-off is that debugging a bad tool call is harder; you have the correlation id and the outcome code, but not the input. The session tables do hold emails and names for 7 days, so "no PII in logs" does not mean "no PII stored".
+
+Look at: `ToolExecutor`, `application.yml` (`logServerErrorDetail`), `docs/architecture.md` section 4.
+
+### 14. Admin key as an MVC interceptor
+
+`POST /api/admin/ingest` needs `X-Admin-Key`; with no key configured it always answers 401. The check is an interceptor on `/api/admin/**`, not a servlet filter, because a filter on the raw URI could be bypassed with paths like `/api/%61dmin/ingest`, which Spring still routes to the controller. The reviewer found that bug, and a test sends those raw paths to a running server. The trade-off is that it is one static key with no roles, which is enough for one owner action.
+
+Look at: `AdminKeyInterceptor`, `AdminKeyConfig`.
+
+### 15. Testcontainers and the real-server integration tests
+
+Server tests run against a real Postgres (`pgvector/pgvector:pg18` through Testcontainers) with the real Flyway migrations, because the seat and token rules depend on how the database behaves. On the assistant side, a scripted stub model replaces OpenAI, and the `*IT` tests start the real MCP server jar as a child process; they cannot share a classpath because both apps use the same package and several class names. This keeps OpenAI out of the build, so the tests are deterministic and free; the trade-off is that they prove the plumbing and the rules, not how a real model behaves. They need Docker and take minutes.
+
+Last counts recorded in `docs/PROGRESS.md` (end of Phase 2): 238 server tests, 128 assistant unit and integration tests, 23 real-server ITs. Run `make test` for the current numbers.
+
+Look at: `McpContractTest`, `booking-assistant/src/test/.../e2e/`, `RealMcpServer`.
+
+### 16. Spotless (one formatter)
+
+Spotless with google-java-format runs a check in `verify`, and `./mvnw spotless:apply` fixes the code. I chose one formatter and no Checkstyle so style is not a topic in reviews and there is one tool to explain. The trade-off is that it only covers formatting, not design rules.
+
+Look at: the parent `pom.xml`.
+
+### 17. Package by feature
+
+Packages are `flight`, `booking`, `chat`, `knowledge`, `mcp`, `error`, ..., not `controller`, `service`, `repository`. A feature's tools, service, entities and records sit together, and package-private visibility can hide the repositories. The trade-off is that some packages hold several kinds of class, which people used to layers find odd at first.
+
+Look at: `docs/architecture.md` section 8.
+
+## Numbers that are in the code
+
+| Value | Where |
+|---|---|
+| 7 MCP tools | `FlightTools` (2), `BookingTools` (5) |
+| Token lifetime 10 minutes, booking and cancel cutoff 2 hours before departure | `application.yml` of the server (`app.booking`) |
+| Max 6 passengers | `Inputs.MAX_PASSENGERS`, DB `CHECK` on `booking` |
+| Message max 2000 characters, `conversationId` must be a UUID | `ChatRequest` |
+| RAG: top 4 chunks, similarity at least 0.45, chunk size 600 tokens, overlap 40 | `application.yml` of the assistant, `KnowledgeIngestionService` |
+| Session time-to-live 7 days; after 20 turns the model gets the last 10 | `application.yml`, `ChatClientConfig` |
+| MCP client timeout 30 s; streaming request timeout 120 s | `application.yml` of the assistant |
+
+No performance numbers are given, because none were measured.
+
+## Honest limitations
+
+- **Consent is only partly enforced in code.** Code guarantees a user message between the summary and the confirm (ADR 0009). The prompt and the model still decide that the message is a yes. A user who is tricked into typing yes, or a model that reads "maybe" as yes, can confirm. The guard also fails open if the tool result format changes so that the token is not found (the real-server tests would fail first).
+- **The RAG threshold (0.45) is untuned.** It was never checked against the real embedding model. Real questions may get "I don't know", or unrelated chunks may get through. The knob is `app.rag.similarity-threshold`.
+- **No rate limit and no user login yet.** Anyone who can reach `/api/chat` can spend OpenAI money. Today the protection is a 2000-character limit, an unguessable `conversationId`, and a monthly budget cap that the owner sets on the OpenAI project (an account setting, not code). A per-IP rate limit is planned for Phase 4, before any public URL is shared.
+- **Bookings are protected by knowledge only.** A reference plus the contact email (plus a passenger's last name for lists) is the proof of ownership. That is a demo-level rule, not authentication. A wrong email and a wrong reference give the same answer, so references cannot be probed.
+- **The message is in the SSE URL.** `GET /api/chat/stream?message=...` can end up in proxy or platform access logs and in browser history. Our own logs never hold it, and a test checks that. The alternative is `POST` with a body read through `fetch`.
+- **Real OpenAI behaviour is not tested in CI.** The tests use a stub model. A real model can behave differently from a script: it might skip a tool, or ask a different question. Rehearse before a demo.
+- **Tokens do not hold seats.** A confirm after a long wait can fail with `NOT_ENOUGH_SEATS`. Holding seats needs a job that releases expired holds, which I did not want to add.
+- **Personal data is stored in the session tables.** Emails, names and tokens from tool results stay in the Session Memory tables until the 7-day time-to-live.
+- **One shared key between the apps.** No per-caller identity, no `Origin` check, manual rotation. This is acceptable only because the server is meant to stay private.
+- **Demo data ages.** The seed is relative to the day the database was created, so run `make reset` before a demo. "Today" in the prompt is the UTC date.
+- **Tools are listed once per assistant start.** If the server changes its tools, restart the assistant.
+- **Ingestion cleanup is partial.** A knowledge file that is deleted keeps its old chunks until someone clears the table. Embedding runs inside the ingest transaction, which is fine for a few dozen chunks and not for a large corpus.
+- **No UI, payments or user accounts.** Out of scope for the MVP.
+- **No CI, no deployment and no Ollama yet.** They are Phase 4 and Phase 5. Nothing here has been run under load or by real users.
+
+## Questions I should expect
+
+- Why not let the model call `confirm_booking` directly after the user said yes in the same message? Because then the user never saw the summary. The token flow gives the user a turn, and code enforces the turn.
+- What if two people book the last seat? One conditional UPDATE: the second gets `NOT_ENOUGH_SEATS`, and a test covers it.
+- What if the model invents a price? It can say anything, but prices that matter come from the tool result, and the booking total comes from the database, not from the chat.
+- How would you add a web UI? The assistant already has CORS configuration and an SSE endpoint. For non-chat screens, add a small backend-for-frontend in the assistant that calls the same MCP tools.
+- What would you do next? A rate limit, tune the RAG threshold with real questions, seat holds with expiry, real authentication, CI.

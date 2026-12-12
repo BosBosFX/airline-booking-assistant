@@ -129,7 +129,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/IngestResponse' }
-              example: { documents: 6, chunks: 31, vectorTable: vector_store_openai }
+              example: { documents: 7, chunks: 42, vectorTable: vector_store_openai }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '502': { $ref: '#/components/responses/ModelUnavailable' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -192,7 +192,9 @@ components:
         vectorTable: { type: string }
     ProblemDetail:
       type: object
-      required: [type, title, status, code]
+      # `type` is left out when it would be about:blank (RFC 9457: a missing type means about:blank),
+      # so real responses carry no `type` field. The examples below show it for completeness.
+      required: [title, status, code]
       properties:
         type: { type: string, format: uri-reference, default: about:blank }
         title: { type: string }

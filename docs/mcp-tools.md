@@ -13,7 +13,7 @@ Success: `CallToolResult` with `isError: false` and one text content holding the
 Error: `CallToolResult` with `isError: true` and one text content:
 
 ```json
-{"error": {"code": "TOKEN_EXPIRED", "message": "The confirmation token has expired. Call prepare_booking again to get a new summary and token."}}
+{"error": {"code": "TOKEN_EXPIRED", "message": "The confirmation token has expired. Call the first step again to get a new summary and token."}}
 ```
 
 Messages are short, contain no stack trace or internal ids, and tell the model the next step. Full JSON-RPC example:
@@ -26,6 +26,45 @@ Messages are short, contain no stack trace or internal ids, and tell the model t
 ```
 
 The examples below show only `arguments` and the parsed `text`.
+
+## The 7 tools at a glance
+
+| Tool | Changes data | Needs |
+|---|---|---|
+| `search_flights` | no | origin, destination, date, optional passengers |
+| `get_flight_status` | no | flight number, date |
+| `get_booking` | no | reference + contact email |
+| `list_bookings_by_email` | no | contact email + a passenger's last name |
+| `prepare_booking` | no (issues a token) | flight, date, fare class, passengers, email |
+| `confirm_booking` | yes (books) | the token from `prepare_booking` |
+| `cancel_booking` | yes (cancels, on the second call) | reference + email, then the token |
+
+## Try the tools
+
+With the stack running (`make up`), use the MCP Inspector (`npx @modelcontextprotocol/inspector`): transport Streamable HTTP, URL `http://localhost:8081/mcp`, custom header `X-API-Key` set to `MCP_API_KEY` from `.env`. The same call with curl (the server is stateless, so no session is needed):
+
+```bash
+set -a; . ./.env; set +a
+curl -sS http://localhost:8081/mcp \
+  -H "X-API-Key: $MCP_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_booking","arguments":{"reference":"K7Q2ZP","email":"jane.doe@example.com"}}}'
+```
+
+The reply is plain JSON (the server is stateless, there is no event stream). The tool result is a JSON string inside it; to read it, pipe the reply through `| jq -r '.result.content[0].text' | jq`.
+
+Demo data (created by the seed migration; dates are relative to the day the database was created, so the example dates in this file are only illustrative):
+
+| What | Value |
+|---|---|
+| Booking K7Q2ZP | jane.doe@example.com, passenger Jane Doe, AU101 AMS-LHR in 5 days, Economy Saver (refund 0) |
+| Booking P9X3LM | jane.doe@example.com, passenger Jane Doe, AU102 LHR-AMS in 6 days, Economy Flex (full refund) |
+| Booking R4T8WN | john.roe@example.com, passengers John and Mary Roe, AU201 AMS-CDG in 3 days, Economy Flex |
+| AU101 today | `DELAYED`, 45 minutes |
+| AU201 today | `CANCELLED` |
+| AU101 in 2 days | Economy Saver is sold out |
+| AU101 in 3 days | Business has 1 seat left |
 
 ## Error codes
 
@@ -65,7 +104,7 @@ Annotations: `readOnlyHint=true, idempotentHint=true, openWorldHint=false`.
 }
 ```
 
-Output:
+Example arguments: `{"origin":"AMS","destination":"LHR","date":"2026-12-20","passengers":1}`. Codes are upper-cased by the server, so `"ams"` works too. `passengers` can be left out (1). Output:
 ```json
 {
   "origin": "AMS", "destination": "LHR", "date": "2026-12-20", "passengers": 1,
@@ -87,6 +126,11 @@ Output:
 }
 ```
 Rules: flights that are cancelled or within the cutoff are excluded, and so are fares with `seatsAvailable < passengers`. Errors: `VALIDATION_ERROR`, `AIRPORT_NOT_SERVED`.
+
+Example error, `{"origin":"XXX","destination":"LHR","date":"2026-12-20"}`:
+```json
+{"error": {"code": "AIRPORT_NOT_SERVED", "message": "Airport XXX is not served by Aurora Air. Served airports: AMS, CDG, CPH, DUB, FCO, FRA, JFK, LHR, MAD."}}
+```
 
 ## 2. get_flight_status
 
@@ -113,6 +157,11 @@ Example: `{"flightNumber":"AU101","date":"2026-12-12"}` returns
 ```
 Errors: `VALIDATION_ERROR`, `FLIGHT_NOT_FOUND`.
 
+Example error, `{"flightNumber":"AU999","date":"2026-12-12"}`:
+```json
+{"error": {"code": "FLIGHT_NOT_FOUND", "message": "No flight AU999 on 2026-12-12. Check the flight number and date."}}
+```
+
 ## 3. get_booking
 
 Annotations: `readOnlyHint=true, idempotentHint=true, openWorldHint=false`.
@@ -130,7 +179,7 @@ Annotations: `readOnlyHint=true, idempotentHint=true, openWorldHint=false`.
 }
 ```
 
-Output (the **Booking** shape, also returned by confirm_booking):
+Example arguments: `{"reference":"K7Q2ZP","email":"jane.doe@example.com"}`. The reference is upper-cased and the email lower-cased by the server. Output (the **Booking** shape, also returned by confirm_booking):
 ```json
 {
   "reference": "K7Q2ZP", "status": "CONFIRMED",
@@ -144,6 +193,11 @@ Output (the **Booking** shape, also returned by confirm_booking):
 }
 ```
 Errors: `VALIDATION_ERROR`, `BOOKING_NOT_FOUND`.
+
+Example error (right reference, wrong email: the answer is the same for a wrong reference), `{"reference":"K7Q2ZP","email":"someone.else@example.com"}`:
+```json
+{"error": {"code": "BOOKING_NOT_FOUND", "message": "No booking found for this reference and email. Ask the user to check both."}}
+```
 
 ## 4. list_bookings_by_email
 
@@ -172,6 +226,11 @@ Example: `{"email":"jane.doe@example.com","lastName":"Doe"}` returns
 ]}
 ```
 Rules: at most 20 bookings, ordered by departure. A wrong email and a wrong last name both give `{"bookings": []}`. Errors: `VALIDATION_ERROR`.
+
+Example error, `{"email":"not-an-email","lastName":"Doe"}`:
+```json
+{"error": {"code": "VALIDATION_ERROR", "message": "email must be a valid email address"}}
+```
 
 ## 5. prepare_booking
 
@@ -216,6 +275,11 @@ Example arguments: `{"flightNumber":"AU101","date":"2026-12-20","fareClass":"ECO
 ```
 Errors: `VALIDATION_ERROR`, `FLIGHT_NOT_FOUND`, `FLIGHT_NOT_BOOKABLE`, `NOT_ENOUGH_SEATS`.
 
+Example error (AU101 two days from the seed day has no Economy Saver seats left):
+```json
+{"error": {"code": "NOT_ENOUGH_SEATS", "message": "There are not enough seats left in this fare class for all passengers. Search again for other options."}}
+```
+
 ## 6. confirm_booking
 
 Annotations: `readOnlyHint=false, destructiveHint=false, idempotentHint=true, openWorldHint=false`.
@@ -231,7 +295,29 @@ Annotations: `readOnlyHint=false, destructiveHint=false, idempotentHint=true, op
   "required": ["confirmationToken"]
 }
 ```
+Example arguments (the token from the `prepare_booking` example above; leading and trailing spaces are ignored): `{"confirmationToken":"q3J9xW0b5mVfT1cK8rYpLzA2sDhE7uNiG4oQ6tXwB1M"}` returns
+```json
+{
+  "reference": "H7K3NQ", "status": "CONFIRMED",
+  "flight": {"flightNumber": "AU101", "origin": "AMS", "destination": "LHR",
+             "departureTime": "2026-12-20T08:30:00+01:00", "arrivalTime": "2026-12-20T08:45:00Z", "status": "SCHEDULED"},
+  "fareClass": "ECONOMY_SAVER", "refundable": false,
+  "passengers": [{"firstName": "Jane", "lastName": "Doe"}],
+  "totalPrice": {"amount": 89.00, "currency": "EUR"},
+  "refundAmount": null,
+  "createdAt": "2026-12-12T10:16:42Z"
+}
+```
+Calling it again with the same token returns the same booking and the same reference, also after the token's expiry time.
+
 Output: the **Booking** shape (see get_booking) with `status: "CONFIRMED"` and a new `reference`. Errors: `VALIDATION_ERROR`, `TOKEN_INVALID`, `TOKEN_EXPIRED`, `NOT_ENOUGH_SEATS` (sold out since prepare; the token stays unused), `FLIGHT_NOT_BOOKABLE`.
+
+Example error, an unknown token (any 20 to 64 character string):
+```json
+{"error": {"code": "TOKEN_INVALID", "message": "The confirmation token is not valid for this action. Start again from the first step."}}
+```
+
+The assistant refuses this tool, and `cancel_booking` with a token, when the token was issued in the same chat request. The model then gets `USER_CONFIRMATION_REQUIRED` and the call never reaches the server (see the error table).
 
 ## 7. cancel_booking (two calls)
 
@@ -271,5 +357,10 @@ Second call, the same arguments plus `"confirmationToken":"Zp8Yt..."`:
  "cancelledAt": "2026-12-12T10:21:30Z", "confirmationToken": null, "expiresAt": null, "nextStep": null}
 ```
 Rules: refund = total if the fare is refundable, else 0. The token is bound to this booking and the CANCEL action. A token call on an already cancelled booking with the same, used token returns the `CANCELLED` result again (idempotent). Errors: `VALIDATION_ERROR`, `BOOKING_NOT_FOUND`, `BOOKING_ALREADY_CANCELLED` (first call only), `CANCELLATION_NOT_ALLOWED`, `TOKEN_INVALID`, `TOKEN_EXPIRED`.
+
+Example error, the first call (no token) on a booking that is already cancelled (for example K7Q2ZP after you cancelled it), `{"reference":"K7Q2ZP","email":"jane.doe@example.com"}`:
+```json
+{"error": {"code": "BOOKING_ALREADY_CANCELLED", "message": "This booking is already cancelled."}}
+```
 
 Why one tool with two calls: the tool list is fixed, and it mirrors prepare/confirm (summary, yes, action with a token) without a separate `prepare_cancel` tool.

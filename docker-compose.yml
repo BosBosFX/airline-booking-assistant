@@ -1,0 +1,78 @@
+# Whole demo with one command: `make up` (needs a .env, copy it from .env.example).
+# Secrets come from .env (compose reads it by itself, for the ${...} below). Each service gets
+# only the variables it needs: OPENAI_API_KEY and ADMIN_API_KEY stay out of the MCP server.
+# Inside compose the URLs use service names, so the localhost values in .env are not used here.
+# The Dockerfiles define the HEALTHCHECKs (/actuator/health on the server, /api/health on the
+# assistant); depends_on waits for them.
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_DB: airline
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      # Read by infra/postgres/init/01-init.sql (psql \getenv) to create the two app roles.
+      BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD:?Set BOOKING_DB_PASSWORD in .env}
+      ASSISTANT_DB_PASSWORD: ${ASSISTANT_DB_PASSWORD:?Set ASSISTANT_DB_PASSWORD in .env}
+    volumes:
+      # pg18 images keep the data in a version folder below /var/lib/postgresql, so the volume
+      # is mounted there and not at /var/lib/postgresql/data.
+      - pgdata:/var/lib/postgresql
+      # The init scripts run once, on an empty data directory (see `make reset`).
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # -h 127.0.0.1 forces TCP: the temporary server of the init phase listens on the socket
+      # only, so a socket check would report "ready" before 01-init.sql has run.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d airline"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  booking-mcp-server:
+    build:
+      context: .
+      dockerfile: booking-mcp-server/Dockerfile
+    environment:
+      BOOKING_DB_URL: jdbc:postgresql://postgres:5432/airline
+      BOOKING_DB_USER: booking_app
+      BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD:?Set BOOKING_DB_PASSWORD in .env}
+      MCP_API_KEY: ${MCP_API_KEY:?Set MCP_API_KEY in .env}
+    ports:
+      # Only on the loopback interface, so the MCP Inspector on this machine can connect to
+      # http://localhost:8081/mcp (send the X-API-Key header). Other machines cannot reach it.
+      # Delete this block to keep the server on the internal network only, as on Railway.
+      - "127.0.0.1:8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  booking-assistant:
+    build:
+      context: .
+      dockerfile: booking-assistant/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-openai}
+      ASSISTANT_DB_URL: jdbc:postgresql://postgres:5432/airline
+      ASSISTANT_DB_USER: assistant_app
+      ASSISTANT_DB_PASSWORD: ${ASSISTANT_DB_PASSWORD:?Set ASSISTANT_DB_PASSWORD in .env}
+      MCP_SERVER_URL: http://booking-mcp-server:8081
+      MCP_API_KEY: ${MCP_API_KEY:?Set MCP_API_KEY in .env}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-5-mini}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+    ports:
+      # Loopback only: the chat has no login and no rate limit yet and spends the OpenAI key, so
+      # other machines on the network must not reach it. Public exposure is Railway's job (Phase 4).
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      booking-mcp-server:
+        condition: service_healthy
+
+  # Phase 5 (not part of this phase): an optional "ollama" profile with a local model server,
+  # started with `docker compose --profile ollama up`.
+
+volumes:
+  pgdata:
