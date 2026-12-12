@@ -192,7 +192,9 @@ components:
         vectorTable: { type: string }
     ProblemDetail:
       type: object
-      required: [type, title, status, code]
+      # `type` is left out when it would be about:blank (RFC 9457: a missing type means about:blank),
+      # so real responses carry no `type` field. The examples below show it for completeness.
+      required: [title, status, code]
       properties:
         type: { type: string, format: uri-reference, default: about:blank }
         title: { type: string }
