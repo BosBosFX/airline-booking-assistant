@@ -5,6 +5,9 @@
 #   export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
 #   export DOCKER_HOST=unix:///var/run/docker.sock
 #
+# `make test` also runs the frontend checks with `npm` from the PATH: Node 26 (frontend/.nvmrc).
+# With nvm, run `nvm use` in frontend/ in your shell first (make does not load nvm itself).
+#
 # `make up` and the other compose targets use whichever engine the docker CLI points to. On a
 # machine with two engines (Docker Desktop and the system engine) they are separate: the stack can
 # run on Docker Desktop (env -u DOCKER_HOST DOCKER_CONTEXT=desktop-linux make up) while the tests use the system engine.
@@ -13,24 +16,37 @@
 
 COMPOSE := docker compose
 
-.PHONY: help up down test eval logs ingest reset check-env
+.PHONY: help up down test test-frontend eval logs ingest reset check-env check-node
 .DEFAULT_GOAL := help
 
 help: ## List the commands
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-8s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
 
 check-env:
 	@test -f .env || { echo "No .env file. Run: cp .env.example .env  (then fill in the values)"; exit 1; }
 
+# Fails before the slow steps and says how to fix it. Keep in step with frontend/.nvmrc (26.15.0);
+# npm ci (engine-strict) then enforces the exact minimum from package.json engines.
+check-node:
+	@v=$$(node --version 2>/dev/null); \
+	case "$$v" in v26.*) ;; \
+	  *) echo "Node 26 is required for the frontend checks (found: $${v:-no node on the PATH})."; \
+	     echo "Run 'nvm use' in frontend/ (it reads frontend/.nvmrc), then run make again."; exit 1;; \
+	esac
+
 up: check-env ## Build the images and start everything; returns when all services are healthy
 	$(COMPOSE) up --build --detach --wait
-	@echo "Ready: assistant http://localhost:8080/api/health, MCP server http://127.0.0.1:8081/mcp (needs X-API-Key)"
+	@echo "Ready: UI http://localhost:3000, assistant API http://localhost:8080/api/health, MCP server http://127.0.0.1:8081/mcp (needs X-API-Key)"
 
 down: ## Stop and remove the containers (the database volume is kept)
 	$(COMPOSE) down
 
-test: ## Format check, build and all tests except the opt-in eval (./mvnw verify)
+test: check-node ## Backend (./mvnw verify, no eval) then the frontend checks
 	./mvnw verify
+	$(MAKE) test-frontend
+
+test-frontend: check-node ## Frontend only: npm ci, lint, typecheck, tests, build
+	cd frontend && npm ci && npm run lint && npm run typecheck && npm test && npm run build
 
 eval: check-env ## Evaluate RAG answers and conversations with the real OpenAI model (costs money; see docs/evaluation.md)
 	set -a; . ./.env; set +a; ./mvnw -pl booking-assistant -am verify -Peval

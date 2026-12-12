@@ -1,6 +1,6 @@
 # Architecture
 
-Status: accepted (Gate 0, 2026-12-12); kept current with each phase.
+Status: accepted (Gate 0, 2026-12-12); kept current with each phase. The Phase 3b parts (frontend, `POST /api/chat/stream`, ADR 0010, docs/ui.md) are built on the branch `phase-3b-spa`.
 
 An independent demo of a chat assistant for a fictional airline, **Aurora Air (AU)**. All data is fictional. This is not production software.
 
@@ -8,7 +8,8 @@ An independent demo of a chat assistant for a fictional airline, **Aurora Air (A
 
 | Part | Role | Exposure |
 |---|---|---|
-| `booking-assistant` | Spring AI `ChatClient`: chat API, Session Memory (JDBC), RAG over policy docs (pgvector), MCP client | Public (the only public app) |
+| `frontend` (Phase 3b, ADR 0010) | nginx serving the React SPA (landing page + assistant widget) and proxying the public `/api` endpoints to the assistant, so the browser sees one origin | Public on Railway (Phase 4); compose: `127.0.0.1:3000` |
+| `booking-assistant` | Spring AI `ChatClient`: chat API, Session Memory (JDBC), RAG over policy docs (pgvector), MCP client | Public API, reached through the frontend's proxy; compose also publishes it on `127.0.0.1:8080` for curl. On Railway it can become private (Phase 4) |
 | `booking-mcp-server` | Owns flights, fares, bookings and the booking rules. Exposes 7 MCP tools. **MCP only**: no REST, no Swagger. | Private network only, `X-API-Key` required |
 | Postgres 18 + pgvector | One database `airline` with schema `booking` (server) and schema `assistant` (assistant). One DB user per app. No shared tables. | Private |
 | LLM provider | OpenAI (profile `openai`, default). Ollama later (profile `ollama`). | External |
@@ -19,10 +20,16 @@ An independent demo of a chat assistant for a fictional airline, **Aurora Air (A
 
 ```mermaid
 flowchart LR
-  user([User / curl / web page]) -->|HTTPS<br/>POST /api/chat<br/>GET /api/chat/stream| ctl
+  browser([Browser]) -->|HTTPS, same origin<br/>GET / static files<br/>POST /api/chat/stream| nginx
+  curl([curl / demo script]) -->|POST /api/chat<br/>POST /api/chat/stream| ctl
   admin([Owner]) -->|POST /api/admin/ingest<br/>X-Admin-Key| adm
 
-  subgraph A[booking-assistant - public]
+  subgraph F[frontend - nginx, public]
+    nginx[nginx<br/>static SPA + proxy of<br/>/api/chat, /api/chat/stream, /api/health]
+  end
+  nginx -->|HTTP/1.1, no buffering<br/>private network| ctl
+
+  subgraph A[booking-assistant]
     ctl[ChatController] --> svc[ChatService]
     svc --> cc[ChatClient]
     cc --> sess[SessionAdvisors<br/>Session Memory]
@@ -54,6 +61,8 @@ flowchart LR
   cc -->|chat + embeddings| llm[(OpenAI / Ollama)]
   ing -->|embeddings| llm
 ```
+
+The browser only talks to nginx: it loads the SPA and calls `POST /api/chat/stream` with a relative URL, and nginx forwards the call unchanged to booking-assistant. curl, `make ingest` and the demo script call the assistant directly on `127.0.0.1:8080` (compose only). The admin endpoint is never proxied by nginx. A browser turn is the same as the flows below, with the reply arriving as `token` events, then `sources`, then `done` (docs/ui.md section 4).
 
 ## 3. Request flows
 
@@ -150,7 +159,10 @@ sequenceDiagram
 
 | Boundary | Control |
 |---|---|
-| Internet to assistant | Only `/api/**` is served. Compose publishes the assistant on `127.0.0.1:8080` only (no login or rate limit yet, so it must not be reachable from the network). CORS allow-list from `CORS_ALLOWED_ORIGINS` (empty means no cross-origin calls). Request validation: `message` 1 to 2000 chars, `conversationId` must be a UUID (unguessable, so one user cannot continue another user's session). |
+| Browser to frontend (nginx) | Compose publishes the frontend on `127.0.0.1:3000` only (no login or rate limit yet). nginx serves the static SPA and proxies exactly three paths to the assistant: `/api/chat`, `/api/chat/stream`, `/api/health` (exact-match locations); every other `/api/` path is a 404 from nginx, so `/api/admin/ingest` is not reachable through the public entry point. nginx picks the location on the normalised path but forwards the original request path (no URI part in `proxy_pass`), so for example `/api/./chat` reaches the assistant as typed; anything nginx normalises to `/api/chat` the assistant's Tomcat normalises the same way or rejects, and the admin key on the assistant is the real control for `/api/admin/**` (the nginx 404 is a convenience, not the boundary). Security headers: a `'self'`-only Content-Security-Policy, `nosniff`, `no-referrer`, `frame-ancestors 'none'`. nginx runs as a non-root user. The page and the API share one origin, so **no CORS is needed**. On Railway (Phase 4) the frontend is the only service with a public domain (HTTPS from Railway's edge). |
+| Frontend to assistant | Plain HTTP on the private network (compose network; Railway private networking in Phase 4). nginx forwards the request unchanged plus `X-Forwarded-For` / `X-Forwarded-Proto` (the assistant does not use them yet). The browser never sees the assistant's address. |
+| Internet to assistant | Only `/api/**` is served. Compose still publishes the assistant on `127.0.0.1:8080` only, for curl, `make ingest`, the demo script and the Vite dev proxy (no login or rate limit yet, so it must not be reachable from the network). No CORS configuration (removed in Phase 3b, ADR 0010): a page on another origin cannot call the API, because its preflight gets no `Access-Control-Allow-Origin`, and a cross-origin "simple" POST without a preflight is refused with 415 (the endpoints take only `application/json`). Our own SPA is same-origin. Request validation: `message` 1 to 2000 chars, `conversationId` must be a UUID (unguessable, so one user cannot continue another user's session). The message travels only in request bodies (`POST /api/chat`, `POST /api/chat/stream`), never in a URL. |
+| Browser storage | Only the conversation id (a UUID) in `localStorage` (`aurora.conversationId`); messages are kept in memory and lost on reload. Model output is rendered by `react-markdown` as a small Markdown subset: React elements from a nine-tag allow-list (p, strong, em, ul, ol, li, code, pre, br), raw HTML shown as text, links and images not rendered, never an HTML string or `dangerouslySetInnerHTML` (docs/ui.md section 4, ADR 0010). |
 | Admin ingest | `POST /api/admin/ingest` needs `X-Admin-Key`, checked by an MVC `HandlerInterceptor` on `/api/admin/**` (not a servlet filter, so encoded paths cannot bypass it) and compared in constant time (`MessageDigest.isEqual`). If `ADMIN_API_KEY` is blank, the endpoint always returns 401 (fail closed). |
 | Assistant to MCP server | The server has no public domain (Railway private networking only). Every request except `/actuator/health` needs `X-API-Key`, checked by a servlet filter in constant time. Missing or wrong key: 401, nothing logged except the outcome. Compose also publishes the server on `127.0.0.1:8081` so the MCP Inspector on the same machine can connect (the header is still required); Postgres is not published. |
 | Booking data | Lookup needs reference + email; wrong reference and wrong email give the same `BOOKING_NOT_FOUND` (no oracle). Tools return only the caller's booking. See open question 1 for `list_bookings_by_email`. |
@@ -162,10 +174,11 @@ sequenceDiagram
 
 **Known limits (demo).**
 
-- **The stream carries the message in the URL.** `GET /api/chat/stream?conversationId=...&message=...` puts the user's text (and the conversation id, which is the key to the stored conversation) in the query string, so a proxy, a load balancer or the hosting platform may write it to an access log, and a browser keeps it in its history. We accept this for the demo because the browser's `EventSource` can only make GET requests without a body, which keeps the web page to a few lines. The application's own logs never contain it: the logs hold no query string, and a test checks that a streamed message does not appear in the captured output. The alternative, if this ever matters, is `POST /api/chat/stream` with a JSON body read through `fetch` and a stream reader (more client code, no `EventSource`). Do not put real personal data in demo messages, and do not turn on access logs for the platform without removing the query string.
+- ~~**The stream carries the message in the URL.**~~ Resolved in Phase 3b (ADR 0010): the stream is `POST /api/chat/stream` with the same JSON body as `POST /api/chat`, so the message and the conversation id are never in a URL, an access log line or the browser history. The GET was removed. The application's own logs still never contain the message (the existing log test moves to the POST).
+- **The conversation id in `localStorage` is the key to the conversation.** Anyone with access to that browser profile can continue the conversation (and see the booking details the model repeats) for 7 days. Acceptable for a demo without accounts; "New conversation" starts a fresh id.
 - **The user's yes is checked by structure, not by language.** Code guarantees that the user had a turn between the summary and the action (ADR 0009: a token issued in a chat request cannot be used by `confirm_booking` or `cancel_booking` in the same request, for POST and stream). Code does not decide that the user's next message really was a yes: that stays with the system prompt and the model, so a model that is fooled into reading "maybe" as yes can still confirm in the next turn. A deterministic yes classifier was considered and rejected (ADR 0009).
 - **The model can invent a missing contact email.** The real-model evaluation saw it in 2 of 12 runs of one scenario (four evaluations): `prepare_booking` succeeded with an address the user never gave. The server cannot tell a made-up address from a real one. The mitigation is `summary.contactEmail` plus the prompt rule that asks the user to check it before the yes (ADR 0003 addendum). There is no code guard (a check that the email appears in the user's own messages was considered and not built). Nothing is booked before the user's yes.
-- **No rate limit and no login yet.** The public `/api/chat` spends the OpenAI key. Compose therefore binds it to `127.0.0.1`. A per-IP rate limit is a Phase 4 task (postponed) and comes before any public URL.
+- **No rate limit and no login yet.** The public `/api/chat` spends the OpenAI key. Compose therefore binds the frontend and the assistant to `127.0.0.1`. A per-IP rate limit is a Phase 4 task (postponed) and comes before any public URL. With nginx in front, the assistant sees nginx's address as the remote address, so the limit must either sit in nginx (`limit_req`, with the client IP taken from Railway's edge header) or read `X-Forwarded-For` in the assistant; the choice is made in Phase 4 (ADR 0010).
 - **The RAG similarity threshold (0.42) is tuned on our small question set only** (30 answerable, 8 unanswerable, one embedding model), see rag.md. An off-topic question can still score above it; the model's "I don't know" rule is the last guard.
 
 ## 5. Guardrails (system prompt outline)
@@ -200,7 +213,7 @@ The default template is not used because it tells the model to refuse anything n
 | Memory | `SessionAdvisors` (Session Memory, JDBC), compaction `TurnCountTrigger(20)` + `WindowCompactionStrategy.lastTurns(10)` | Tool calls and tool results are stored in the session, so the token from prepare is still there when the user says yes. |
 | Vector tables | One table per profile: `vector_store_openai` (1536), `vector_store_ollama` (768), both created by one static Flyway migration | No mixing of vectors. Not done with Flyway placeholders: a versioned migration runs once per database, so it would only ever create the first profile's table. |
 | Session tables | Owned by Flyway (verbatim copy of Spring AI 2.1.0's `schema-postgresql.sql`), `initialize-schema: never` | All DDL in one place, and the app user needs no DDL at runtime. A Spring AI upgrade that changes this schema needs a new migration (check it on upgrade). |
-| Streaming | `GET /api/chat/stream` returns `Flux<ServerSentEvent<Object>>` from a WebMVC controller (`token` events carry a string, `sources` a list of `{source,title,section}`, `done` and `error` a map or `ProblemDetail`, written as JSON; the order is tokens, `sources`, `done`, and an `error` replaces the rest). The reactive classes (Reactor, `spring-webflux`) already arrive through the OpenAI starter, so no extra dependency is declared | No WebFlux server; only Reactor types. |
+| Streaming | `POST /api/chat/stream` (JSON body, `consumes` JSON, `produces` `text/event-stream`; the GET was removed in Phase 3b, ADR 0010) returns `Flux<ServerSentEvent<Object>>` from a WebMVC controller (`token` events carry a string, `sources` a list of `{source,title,section}`, `done` and `error` a map or `ProblemDetail`, written as JSON; the order is tokens, `sources`, `done`, and an `error` replaces the rest). The reactive classes (Reactor, `spring-webflux`) already arrive through the OpenAI starter, so no extra dependency is declared | No WebFlux server; only Reactor types. |
 | Clock (server) | `Clock.tick(Clock.systemUTC(), 1 microsecond)`, injected into the services (`ClockConfig`) | Postgres `timestamptz` keeps microseconds, so an instant we return after a write equals the one we stored, and a repeated confirm or cancel returns identical timestamps. The plain system clock returned nanoseconds, so the first confirm or cancel answered with a timestamp that differed from the stored one (reviewer finding, Phase 1b). |
 | Error codes (assistant) | `ProblemDetail` with a contract `code`: 404 is `NOT_FOUND`; 405, 415 and other client errors stay `VALIDATION_ERROR` | One small enum shared by REST and SSE. An unknown path and a bad request are different things for a client, but 405 and 415 did not need their own codes. |
 | Health | Assistant: `management.endpoints.web.base-path=/api`, so Actuator health is `GET /api/health`. Server: `/actuator/health`. | One property instead of a custom controller. |
@@ -252,7 +265,6 @@ logging.structured.format.console: ecs
 app:
   mcp.api-key: ${MCP_API_KEY}
   admin.api-key: ${ADMIN_API_KEY:}
-  cors.allowed-origins: ${CORS_ALLOWED_ORIGINS:}
   rag: { top-k: 4, similarity-threshold: 0.42 }
   knowledge.ingest-on-startup: true                 # only when the table is empty
 ```
@@ -302,9 +314,23 @@ app:
 | `OPENAI_API_KEY` | assistant (openai) | - | yes |
 | `OPENAI_CHAT_MODEL` | assistant (openai) | `gpt-5.4-mini` | no |
 | `OLLAMA_BASE_URL` | assistant (ollama) | `http://ollama:11434` | no |
-| `CORS_ALLOWED_ORIGINS` | assistant | empty, or `https://demo.example.com` | no |
+| `ASSISTANT_URL` | frontend | `http://booking-assistant:8080` (compose), `http://<assistant service>.railway.internal:<port>` (Phase 4). Read once at container start by the nginx image's `envsubst` template step | no |
 
 The datasource keys map as `spring.datasource.url: ${BOOKING_DB_URL}` and so on. The Postgres superuser password is only used by the init script and compose.
+
+### Frontend (Phase 3b)
+
+The SPA has no runtime configuration: it calls relative `/api/...` URLs. Build-time and container settings:
+
+| Setting | Where | Value |
+|---|---|---|
+| Upstream of the proxy | `ASSISTANT_URL` env, `frontend/nginx/templates/default.conf.template` | see the table above |
+| Listen port | nginx template | 8080 (non-root user, so no port below 1024) |
+| Published port (compose) | `docker-compose.yml` | `127.0.0.1:3000:8080`. Not 5173, which is the Vite dev server's port, so the stack and `npm run dev` can run together |
+| Stream timeout | nginx `proxy_read_timeout` | 130 s, longer than the assistant's `spring.mvc.async.request-timeout: 120s` |
+| Dev proxy | `frontend/vite.config.ts` | `server.proxy: { '/api': 'http://localhost:8080' }`, `port: 5173`, `strictPort: true` |
+
+Details: docs/ui.md sections 10 and 11. Profiles (`openai`, `ollama`, `test`) do not affect the frontend.
 
 ## 8. Module and package layout
 
@@ -351,7 +377,6 @@ booking-assistant/
     security/  AdminKeyInterceptor (MVC HandlerInterceptor on /api/admin/**; throws
                AdminUnauthorizedException, which GlobalExceptionHandler maps to the 401 ProblemDetail),
                AdminKeyConfig (registers it)
-    web/       CorsConfig
     error/     ErrorCode (enum), Problems (failure -> code -> ProblemDetail, shared by REST and SSE),
                BookingServiceUnavailableException, GlobalExceptionHandler (extends
                ResponseEntityExceptionHandler)
@@ -360,7 +385,24 @@ booking-assistant/
   src/main/resources/application.yml, application-openai.yml (application-ollama.yml: Phase 5, not written yet),
     prompts/system.st, prompts/rag.st, knowledge/*.md,
     db/migration/V1__session_memory.sql, V2__vector_store.sql
+frontend/                  (Phase 3b; its own npm project, not a Maven module; ADR 0010, docs/ui.md)
+  package.json, package-lock.json, .npmrc (save-exact), .nvmrc, tsconfig.json, vite.config.ts
+  (also holds the Vitest config), eslint.config.js, index.html, Dockerfile, .dockerignore
+  nginx/nginx.conf, nginx/templates/default.conf.template
+  src/
+    main.tsx, App.tsx
+    landing/   LandingPage (static, fictional Aurora Air, disclaimer)
+    assistant/ AssistantWidget (draft text, status announcement), useChat (the only owner of
+               chat state), MessageList, MessageItem, MessageText (react-markdown, allow-list),
+               SourceChips, QuickReplies + quickReplies.ts (the rule), StarterSuggestions +
+               starters.ts (the fixed texts), Composer, ErrorNotice,
+               conversationId.ts (localStorage), *.module.css
+    api/       types.ts (hand-written from the OpenAPI contract), sse.ts (pure parser),
+               chatStream.ts (fetch + reader)
+    test/      setup.ts (jest-dom), sseResponse.ts (builds a mocked streaming Response)
 ```
+
+Maven does not know about `frontend/`; the root `.dockerignore` is not used for it (its build context is `./frontend`, with its own `.dockerignore` for `node_modules` and `dist`).
 
 The assistant has no repository classes of its own: the session tables are used by Spring AI's `JdbcSessionRepository` and the vector tables by `PgVectorStore`. The empty-table check before startup ingestion is one `JdbcClient` `NOT EXISTS` query; the schema and table names come from `PgVectorStoreProperties` (the store's own settings) and are checked against `[A-Za-z0-9_]{1,64}` before they go into the SQL.
 
@@ -368,8 +410,10 @@ The assistant has no repository classes of its own: the session tables are used 
 
 - **Correlation id.** The assistant's `CorrelationIdFilter` accepts `X-Correlation-Id` if it matches `[A-Za-z0-9-]{1,64}`, otherwise it generates a UUID. It puts the id in MDC (`correlationId`) and echoes it in the response header and in every `ProblemDetail`. For MCP calls, a `McpClientCustomizer<McpClient.SyncSpec>` sets `transportContextProvider(() -> McpTransportContext.create(Map.of("correlationId", MDC.get(...))))`, and the `McpSyncHttpClientRequestCustomizer` bean copies it into the `X-Correlation-Id` header. The server's `CorrelationIdFilter` reads it into MDC.
 - **Tool log line** (server, `ToolExecutor`; also logged by the assistant around each tool callback, in `McpToolCallbacks`): `tool=prepare_booking outcome=ok durationMs=42`, `outcome=TOKEN_EXPIRED` (the code is read from the server's error text), or `outcome=UNAVAILABLE` when the server could not be reached. No arguments.
-- **Streaming and the correlation id (Phase 2).** `transportContextProvider` is called on the thread that makes the tool call. On `POST /api/chat` that is the request thread. On `GET /api/chat/stream` the tool loop runs on a Reactor thread without the MDC (verified in 2a: no id reached the server). Fixed in 2b without any context-propagation library: `McpToolCallbacks.getToolCallbacks()` runs on the request thread (the ChatClient builds its request there; tested, a failure to list the tools is a plain 503 before the stream starts), so it reads the id from the MDC and gives it to each wrapped callback; the callback sets that id in the MDC of whatever thread runs the call and puts the previous value back afterwards. The id then reaches the server header and the assistant's tool log line (tested for both the wrapper on a bare thread and a real stream).
-- **Health.** Actuator health with DB checks; details are not shown publicly.
+- **Streaming and the correlation id (Phase 2).** `transportContextProvider` is called on the thread that makes the tool call. On `POST /api/chat` that is the request thread. On `POST /api/chat/stream` (a GET until Phase 3b) the tool loop runs on a Reactor thread without the MDC (verified in 2a: no id reached the server). Fixed in 2b without any context-propagation library: `McpToolCallbacks.getToolCallbacks()` runs on the request thread (the ChatClient builds its request there; tested, a failure to list the tools is a plain 503 before the stream starts), so it reads the id from the MDC and gives it to each wrapped callback; the callback sets that id in the MDC of whatever thread runs the call and puts the previous value back afterwards. The id then reaches the server header and the assistant's tool log line (tested for both the wrapper on a bare thread and a real stream).
+- **Correlation id in the browser (Phase 3b).** `CorrelationIdFilter` sets `X-Correlation-Id` on the response before the controller runs, so it is also on the stream's response headers (sent with the first flush). nginx passes response headers through unchanged and the page is same-origin, so the SPA reads it with `response.headers.get('X-Correlation-Id')` and shows it per reply when the debug toggle is on; an `error` event or problem body carries the same id. The SPA sends no id of its own. A test that asserts the header on a stream response is part of the POST stream change (today only POST /api/chat asserts it).
+- **nginx logs.** The default access log format writes the request line (method, path, protocol), status and client address to stdout; no bodies, so no message text. They appear in `make logs` next to the apps' JSON lines.
+- **Health.** Actuator health with DB checks; details are not shown publicly. The frontend container's healthcheck fetches `/` from nginx itself, so it does not depend on the assistant.
 - **Structured logs.** `logging.structured.format.console=ecs`.
 
 ## 10. Testing approach (summary; see the testing-standards skill)
@@ -381,7 +425,9 @@ The assistant has no repository classes of its own: the session tables are used 
 - Running the assistant module alone: `./mvnw -pl booking-assistant -am verify`. The `*IT` tests start the real server from `booking-mcp-server/target/*.jar`, and `-am` builds that module first in the same run, so they never test against a stale jar left from an earlier build. A bare `./mvnw -pl booking-assistant verify` uses whatever jar is already in `target/`. From the repository root, `./mvnw verify` does the same thing for both modules.
 - Admin key test: a RANDOM_PORT test sends the raw paths `/api/%61dmin/ingest`, `/api/admin;x=1/ingest` and `/api;x/admin/ingest` to a running server (MockMvc does not parse paths like Tomcat). That is why the key check is an MVC interceptor and not a servlet filter: it is matched by the same code that routes to the controller.
 - Assistant E2E: stub `ChatModel` (scripted `AssistantMessage` with `ToolCall`s, then text) and stub `EmbeddingModel` (`KeywordEmbeddingModel`: deterministic keyword-bucket vectors, size taken from the configured `dimensions`, never all zeros; it can be told to fail, to test rollback). The fast tests use a `FakeMcpServer`. The `*IT` tests (failsafe, `booking-assistant/src/test/java/.../e2e`) use the **real** server: its Spring Boot jar is started as a child JVM (the two apps share the package `com.example.booking` and several class names, so they cannot share one classpath), against one Testcontainers pgvector container that is set up by `infra/postgres/init/01-init.sql` (two schemas, two users). They cover search, prepare, "yes", confirm (the booking is in the `booking` schema), get, and the two-call cancel; the API key and correlation id reaching the server; server refusals (`TOKEN_INVALID`, `TOKEN_EXPIRED`, `NOT_ENOUGH_SEATS`, ...) arriving as tool results; idempotent confirm; and a prompt-injection message (the model still gets the guardrails and the server refuses an invented token). The `*IT` tests need `booking-mcp-server/target/*.jar`, so they run in `verify` after the server module has been packaged (module order in the parent pom). Other tests cover a RAG answer with a source and the "don't know" path (no chunk above the threshold, `sources` empty), Session Memory compaction and an SSE client that disconnects. No OpenAI in the default build.
-- The opt-in evaluation (`eval`-tagged `EvalSuiteIT` and its helpers in `booking-assistant/src/test/java/.../eval/`, `make eval`, `./mvnw -pl booking-assistant -am verify -Peval`) is the one accepted exception to "no test calls a real LLM" (owner decision). The default `./mvnw verify` excludes it; `-Peval` runs only it. What it measures and how: [evaluation.md](evaluation.md); results: [eval-results.md](eval-results.md). Latest key-free build: 242 server tests, 146 assistant tests, 23 real-server ITs (a snapshot; `make test` gives the current numbers).
+- The opt-in evaluation (`eval`-tagged `EvalSuiteIT` and its helpers in `booking-assistant/src/test/java/.../eval/`, `make eval`, `./mvnw -pl booking-assistant -am verify -Peval`) is the one accepted exception to "no test calls a real LLM" (owner decision). The default `./mvnw verify` excludes it; `-Peval` runs only it. What it measures and how: [evaluation.md](evaluation.md); results: [eval-results.md](eval-results.md). Latest key-free build: 242 server tests, 151 assistant tests, 23 real-server ITs and 150 frontend tests (a snapshot; `make test` gives the current numbers).
+- Frontend (Phase 3b, docs/ui.md section 12): Vitest + React Testing Library in jsdom, no network and no real model. Unit tests for the SSE parser (chunk boundaries, one-space stripping, multi-line data), the quick-reply rule, the localStorage id and the Markdown rendering (bold and lists become elements; `<script>`, `<img onerror>` and a `javascript:` link never become live elements); widget tests for the starter suggestions (fill and focus, never send) and with a mocked `fetch` whose body is a `ReadableStream` of scripted `token` / `sources` / `done` / `error` events, plus the 503 problem before the stream, a non-JSON 502, Stop, "New conversation", the debug toggle and the keyboard. No browser E2E test (owner decision). The nginx config is checked by hand with `make up`. `make test` runs `./mvnw verify` and then, in `frontend/`, `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
+- Assistant stream tests move from GET to POST (`ChatStreamIntegrationTest`, `ChatStreamSourcesIntegrationTest`, `ChatStreamAbortIntegrationTest`, `BookingServiceUnavailableIntegrationTest`, `SameTurnConfirmationIntegrationTest`, `RetrievalIntegrationTest`, `RealStackIT`, `SameTurnConfirmationIT`), plus four new checks: a GET on `/api/chat/stream` is 405, a 400 problem+json comes back when the client sent `Accept: text/event-stream`, the stream response carries `X-Correlation-Id`, and a token that contains a newline arrives as several `data:` lines.
 - Two Docker engines: Testcontainers uses `DOCKER_HOST` (the system engine on the author's laptop), while the compose stack follows the docker CLI context (it may run on Docker Desktop). The two are independent.
 
 ## 11. API notes (verified against Spring AI 2.1.0 docs and the v2.1.0 source, 2026-12-12)
@@ -446,7 +492,7 @@ Pages are under `https://docs.spring.io/spring-ai/reference/` (2.1.0 is the curr
 - Provider failures are `com.openai.errors.OpenAIException` subclasses (unchecked); there is no Spring AI exception wrapper. `Problems.classify` maps them to `MODEL_UNAVAILABLE`.
 - `.user(text)` is not rendered as a template unless user params are set, so a message with `{...}` is safe (tested). `.system(consumer)` merges its params into the default system text, which is how `{today}` is filled per request.
 - A stub `ChatModel` must override `getOptions()` and return `ToolCallingChatOptions`; the ChatClient adds the tool callbacks to those options (`DefaultChatClientUtils`). Without it no tool reaches the model.
-- Actuator endpoints use their own handler mapping, so the `/api/**` CORS mapping does not apply to `/api/health` (no browser needs it).
+- ~~Actuator endpoints use their own handler mapping, so the `/api/**` CORS mapping does not apply to `/api/health` (no browser needs it).~~ No longer relevant: `CorsConfig` was deleted in Phase 3b (ADR 0010).
 
 **8. Phase 2b facts (verified 2026-12-12 against the v2.1.0 sources, the tests and a manual run with the real pgvector tables as `assistant_app`).**
 - Dependencies: `spring-ai-starter-vector-store-pgvector` (auto-configures `PgVectorStore` and the bean `PgVectorStoreProperties`), `spring-ai-vector-store-advisor` (`QuestionAnswerAdvisor`), `spring-ai-markdown-document-reader` (`MarkdownDocumentReader`, brings commonmark). `TokenTextSplitter` is in `spring-ai-commons` (`TokenTextSplitter.builder().withChunkSize(..).withChunkOverlap(..)`). `RetrievalAugmentationAdvisor` and `spring-ai-rag` are not used.
@@ -468,8 +514,26 @@ Pages are under `https://docs.spring.io/spring-ai/reference/` (2.1.0 is the curr
 - MCP Inspector custom header support for `X-API-Key`. Phase 1 demo script.
 - Ollama property keys and the embedding dimension. Phase 5.
 
-## 12. Owner decisions at Gate 0 (2026-12-12)
+## 12. Owner decisions recorded in the contract
+
+### Gate 0 (2026-12-12)
 
 1. **`list_bookings_by_email`** requires email + the last name of a passenger on the booking (option B). It returns references, flights and status, with no passenger details. A real system would email a magic link instead (out of scope).
-2. **Cost and abuse of the public `/api/chat`.** The owner sets a hard monthly budget on the OpenAI project now. A small in-memory per-IP rate limit (429) is a Phase 4 task, done before the Railway URL is shared (Phase 4 is postponed until the owner says go; until then the stack is local only). Messages are already limited to 2000 characters.
+2. **Cost and abuse of the public `/api/chat`.** The owner sets a hard monthly budget on the OpenAI project now. A small in-memory per-IP rate limit (429) is a Phase 4 task, done before the Railway URL is shared (Phase 4 is postponed until the owner says go; until then the stack is local only). Messages are already limited to 2000 characters. *Update, Phase 3b:* the public entry point becomes the frontend's nginx, so the limit can sit in nginx (`limit_req`) or in the assistant (reading `X-Forwarded-For`); decided in Phase 4.
 3. **Seed dates.** Seed about 30 flights spread over the next 30 days (offsets 0 to +30), relative to the migration date. Re-seed before a demo (`make reset` locally; a documented reset step on Railway). No top-up job.
+
+### Owner decisions for Phase 3b (2026-12-12, ADR 0010, docs/ui.md)
+
+1. A separate SPA: React + TypeScript (strict) + Vite in `frontend/` (not a Maven module), plain CSS modules, no UI kit, Vitest + React Testing Library, no browser E2E test.
+2. A frontend container (nginx, non-root) serves the SPA and proxies `/api` to the assistant on the private network: same origin, no CORS. Compose publishes it on `127.0.0.1:3000`; the assistant stays published on `127.0.0.1:8080` for curl. On Railway (Phase 4) only the frontend gets a public domain and the assistant can become private; the rate limit can sit in nginx or in the assistant.
+3. `POST /api/chat/stream` with the `POST /api/chat` body replaces `GET /api/chat/stream`; the GET is removed (one code path). This supersedes decision (B) of the Phase 2 review.
+4. `frontend/` is a separate npm project; `make test` runs `./mvnw verify` and the frontend lint, typecheck and tests; `make up` builds the frontend image too. Maven stays Java-only.
+5. Widget: streamed tokens, source chips, "Yes"/"No" quick replies under a confirmation question (they only send that text), a debug toggle with the correlation id, "New conversation" (id in `localStorage`, messages not stored), RFC 7807 errors, accessible.
+6. One landing page for the fictional Aurora Air with the assistant as a floating widget; no booking form.
+
+### Gate 3b answers (2026-12-12)
+
+- OQ-3b-1: `CorsConfig` and `CORS_ALLOWED_ORIGINS` are deleted (the SPA is same-origin). Section 4 describes what a page on another origin now gets.
+- OQ-3b-4: assistant replies are rendered as a small Markdown subset with `react-markdown` 10.1.0 and an element allow-list, which is also the sanitiser (docs/ui.md section 4, ADR 0010).
+- OQ-3b-5: the empty widget shows three starter suggestions that fill the textarea and never send (docs/ui.md section 5).
+- OQ-3b-2, -3, -6 (Node 26.15.0 via nvm, ESLint only, TypeScript 6.0.3) are recorded in ADR 0010 and PROGRESS.md.

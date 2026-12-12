@@ -1,0 +1,44 @@
+.text {
+  overflow-wrap: anywhere;
+}
+
+/* The model often writes one fact per line; Markdown would join those lines. Only on p: white-space
+   is inherited and react-markdown leaves newline text nodes between the block children of an li,
+   so pre-line on li put blank lines around and inside nested lists. */
+.text p {
+  white-space: pre-line;
+  margin: 0 0 0.5rem;
+}
+
+.text > :last-child {
+  margin-bottom: 0;
+}
+
+.text ul,
+.text ol {
+  margin: 0 0 0.5rem;
+  padding-left: 1.4rem;
+}
+
+.text li > ul,
+.text li > ol {
+  margin-bottom: 0;
+}
+
+/* A loose list (blank lines between items) wraps each item's text in a p. */
+.text li > p {
+  margin: 0;
+}
+
+.text pre {
+  margin: 0 0 0.5rem;
+  padding: 0.5rem;
+  overflow-x: auto;
+  background: #e6edf2;
+  border-radius: 0.4rem;
+}
+
+.text code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85em;
+}

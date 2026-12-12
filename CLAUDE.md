@@ -2,9 +2,10 @@
 
 Independent demo project, not affiliated with any airline. Fictional data, neutral branding, never described as production software.
 
-Two Spring Boot apps in one Maven multi-module repo plus Postgres:
+Two Spring Boot apps in one Maven multi-module repo, a frontend SPA, plus Postgres:
 - `booking-mcp-server`: owns booking data and rules. **MCP only** (no REST API, no Swagger): one service layer plus thin `@McpTool` adapters. Private network only; protected by an `X-API-Key` header.
-- `booking-assistant`: Spring AI ChatClient, Session Memory (JDBC), RAG on pgvector, MCP client. The only public app: `POST /api/chat`, `GET /api/chat/stream` (SSE), `GET /api/health`. No Swagger; endpoints are documented with curl in the README, and MCP tools are shown with the MCP Inspector.
+- `booking-assistant`: Spring AI ChatClient, Session Memory (JDBC), RAG on pgvector, MCP client. The only public backend app: `POST /api/chat`, `POST /api/chat/stream` (SSE, same JSON body), `GET /api/health`. No Swagger; endpoints are documented with curl in the README, and MCP tools are shown with the MCP Inspector.
+- `frontend/`: React + TypeScript + Vite SPA (own npm project, not a Maven module): a landing page for the fictional carrier with the assistant as a floating widget. An nginx container serves it and proxies only `/api/chat`, `/api/chat/stream` and `/api/health` to booking-assistant (same origin, no CORS). Contract: docs/ui.md, ADR 0010.
 - One Postgres with schema per app (`booking`, `assistant`) and a separate DB user per app.
 - Package root `com.example.booking`. Fictional carrier **Aurora Air (AU)**. Repo name `airline-booking-assistant`.
 
@@ -29,6 +30,18 @@ Verified Spring AI 2.1 facts (do not use older names from memory):
 - OpenAI starter uses `openai-java`; option keys dropped the `.options` segment. Check the docs before writing them.
 When unsure, read https://docs.spring.io/spring-ai/reference/ for the version in use. Do not guess.
 
+## Pinned frontend stack (verified on the npm registry, nodejs.org, nginx.org, 2026-12-12; full list in ADR 0010)
+| Item | Version |
+|---|---|
+| Node | 26.15.0 (LTS; `.nvmrc`, build image `node:26.15.0-alpine`) |
+| React | 19.3.1 |
+| TypeScript | 6.0.3 (not 7: typescript-eslint 8.75.0 supports `<6.1.0`) |
+| Vite / Vitest | 8.4.2 / 5.1.2 |
+| ESLint / typescript-eslint | 10.17.0 / 8.75.0 |
+| nginx | `nginx:1.30.9-alpine`, run as non-root |
+
+Exact versions only (`save-exact`), `package-lock.json` committed. Frontend rules: the frontend-conventions skill.
+
 ## Conventions
 - Package by feature (`flight`, `booking`, `chat`, `knowledge`, ...), not by layer.
 - Constructor injection only. Records for DTOs. No Lombok, no MapStruct, no interface with a single implementation.
@@ -47,7 +60,10 @@ export DOCKER_HOST=unix:///var/run/docker.sock        # for tests and eval (Test
 ./mvnw verify                          # format check + build + all tests except the opt-in eval (needs Docker for Testcontainers)
 ./mvnw spotless:apply                  # format
 ./mvnw -pl booking-mcp-server spring-boot:run
-make up | down | test | logs | ingest | reset
+cd frontend && npm ci && npm run dev   # http://localhost:5173, /api proxied to the assistant on :8080
+cd frontend && npm run lint && npm run typecheck && npm test && npm run build
+make test                              # ./mvnw verify + the frontend lint, typecheck, tests and build
+make up | down | test | logs | ingest | reset   # make up: UI on http://localhost:3000, assistant on :8080
 make eval                              # opt-in real-model evaluation: needs OPENAI_API_KEY in .env, costs money (~430k chat tokens, ~5 min), judge gpt-5.4; see docs/evaluation.md
 ```
 
@@ -60,4 +76,4 @@ When the owner says "continue" (or similar): read docs/project-brief.md (origina
 - Every worker reports: files changed, how to run, what is untested.
 
 ## Definition of done (every phase)
-`./mvnw verify` is green; it runs from a clean clone with the documented commands; docs are updated; no secrets are committed; the reviewer signs off; PROGRESS.md is updated.
+`make test` is green (`./mvnw verify` plus the frontend checks); it runs from a clean clone with the documented commands; docs are updated; no secrets are committed; the reviewer signs off; PROGRESS.md is updated.

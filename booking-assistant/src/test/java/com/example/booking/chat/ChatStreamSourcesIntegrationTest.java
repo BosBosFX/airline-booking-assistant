@@ -1,8 +1,8 @@
 package com.example.booking.chat;
 
+import static com.example.booking.support.StreamRequests.chatStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -22,7 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 
-/** The {@code sources} event of GET /api/chat/stream, with the knowledge base filled. */
+/** The {@code sources} event of POST /api/chat/stream, with the knowledge base filled. */
 class ChatStreamSourcesIntegrationTest extends McpBackedIntegrationTest {
 
   private static final String CABIN_QUESTION = "How many cabin bags can I bring?";
@@ -40,11 +40,7 @@ class ChatStreamSourcesIntegrationTest extends McpBackedIntegrationTest {
   private String stream(String conversationId, String message) throws Exception {
     MvcResult started =
         mockMvc
-            .perform(
-                get("/api/chat/stream")
-                    .queryParam("conversationId", conversationId)
-                    .queryParam("message", message)
-                    .accept(MediaType.TEXT_EVENT_STREAM))
+            .perform(chatStream(conversationId, message))
             .andExpect(request().asyncStarted())
             .andReturn();
     started.getAsyncResult(10_000);

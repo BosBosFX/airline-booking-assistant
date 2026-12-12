@@ -14,7 +14,7 @@ class AdminKeyInterceptorTest {
   private boolean call(String configuredKey, String headerValue) {
     var interceptor =
         new AdminKeyInterceptor(
-            new AppProperties(null, null, new AppProperties.Admin(configuredKey), null, null));
+            new AppProperties(null, new AppProperties.Admin(configuredKey), null, null));
     var request = new MockHttpServletRequest("POST", "/api/admin/ingest");
     if (headerValue != null) {
       request.addHeader("X-Admin-Key", headerValue);

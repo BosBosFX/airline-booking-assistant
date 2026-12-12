@@ -3,7 +3,7 @@
 # only the variables it needs: OPENAI_API_KEY and ADMIN_API_KEY stay out of the MCP server.
 # Inside compose the URLs use service names, so the localhost values in .env are not used here.
 # The Dockerfiles define the HEALTHCHECKs (/actuator/health on the server, /api/health on the
-# assistant); depends_on waits for them.
+# assistant, / on the frontend); depends_on waits for them.
 # Which Docker engine runs the stack is the docker CLI's choice (DOCKER_CONTEXT, for example
 # `env -u DOCKER_HOST DOCKER_CONTEXT=desktop-linux make up`). The tests and `make eval` use Testcontainers on the
 # engine in DOCKER_HOST; they never touch this stack. See the README.
@@ -63,7 +63,6 @@ services:
       ADMIN_API_KEY: ${ADMIN_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-5.4-mini}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
     ports:
       # Loopback only: the chat has no login and no rate limit yet and spends the OpenAI key, so
       # other machines on the network must not reach it. Public exposure is Railway's job (Phase 4,
@@ -73,6 +72,22 @@ services:
       postgres:
         condition: service_healthy
       booking-mcp-server:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+    environment:
+      # nginx proxies /api/chat, /api/chat/stream and /api/health here (same origin for the browser,
+      # so no CORS). nginx looks the name up once, at start: after `docker compose restart
+      # booking-assistant`, restart this service too, as the assistant may get a new address.
+      ASSISTANT_URL: http://booking-assistant:8080
+    ports:
+      # Loopback only, like the apps: the chat behind it has no login and no rate limit yet.
+      # 3000 because Vite's dev server (npm run dev) uses 5173.
+      - "127.0.0.1:3000:8080"
+    depends_on:
+      booking-assistant:
         condition: service_healthy
 
   # Phase 5 (not built yet): an optional "ollama" profile with a local model server,

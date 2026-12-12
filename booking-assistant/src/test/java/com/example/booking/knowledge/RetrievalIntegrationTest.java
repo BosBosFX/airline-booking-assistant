@@ -1,8 +1,8 @@
 package com.example.booking.knowledge;
 
+import static com.example.booking.support.StreamRequests.chatStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
@@ -148,11 +148,7 @@ class RetrievalIntegrationTest extends McpBackedIntegrationTest {
     model.thenReply("One cabin bag.");
     MvcResult started =
         mockMvc
-            .perform(
-                get("/api/chat/stream")
-                    .queryParam("conversationId", UUID.randomUUID().toString())
-                    .queryParam("message", CABIN_QUESTION)
-                    .accept(MediaType.TEXT_EVENT_STREAM))
+            .perform(chatStream(UUID.randomUUID().toString(), CABIN_QUESTION))
             .andExpect(request().asyncStarted())
             .andReturn();
     started.getAsyncResult(10_000);

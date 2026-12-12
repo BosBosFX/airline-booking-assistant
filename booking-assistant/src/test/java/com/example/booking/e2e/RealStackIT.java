@@ -1,5 +1,6 @@
 package com.example.booking.e2e;
 
+import static com.example.booking.support.StreamRequests.chatStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
@@ -27,7 +28,6 @@ import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.tool.ToolCallback;
-import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -88,11 +88,8 @@ class RealStackIT extends RealMcpServerTestBase {
     MvcResult started =
         mockMvc
             .perform(
-                get("/api/chat/stream")
-                    .queryParam("conversationId", UUID.randomUUID().toString())
-                    .queryParam("message", "Is AU101 on time tomorrow?")
-                    .header("X-Correlation-Id", "stream-e2e-77")
-                    .accept(MediaType.TEXT_EVENT_STREAM))
+                chatStream(UUID.randomUUID().toString(), "Is AU101 on time tomorrow?")
+                    .header("X-Correlation-Id", "stream-e2e-77"))
             .andExpect(request().asyncStarted())
             .andReturn();
     started.getAsyncResult(20_000);

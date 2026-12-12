@@ -1,0 +1,50 @@
+.composer {
+  border-top: 1px solid var(--line);
+  padding: 0.6rem 0.75rem;
+}
+
+.label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.textarea {
+  width: 100%;
+  resize: vertical;
+  max-height: 10rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  padding: 0.5rem;
+  color: var(--ink);
+}
+
+.buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+}
+
+.send,
+.stop {
+  border-radius: 0.5rem;
+  padding: 0.4rem 1.1rem;
+  font-weight: 600;
+}
+
+.send {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: 1px solid var(--accent);
+}
+
+.stop {
+  background: var(--paper);
+  color: var(--danger-ink);
+  border: 1px solid var(--danger-ink);
+}

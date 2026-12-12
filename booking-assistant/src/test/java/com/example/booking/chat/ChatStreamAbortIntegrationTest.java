@@ -7,13 +7,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.example.booking.support.FakeMcpServer.ToolOutput;
 import com.example.booking.support.McpBackedIntegrationTest;
+import com.example.booking.support.StreamRequests;
 import com.zaxxer.hikari.HikariDataSource;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.URI;
-import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -62,12 +62,10 @@ class ChatStreamAbortIntegrationTest extends McpBackedIntegrationTest {
       HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
 
   private HttpRequest streamRequest(String conversationId, String message) {
-    String query =
-        "conversationId=%s&message=%s"
-            .formatted(conversationId, URLEncoder.encode(message, StandardCharsets.UTF_8));
-    return HttpRequest.newBuilder(
-            URI.create("http://localhost:" + port + "/api/chat/stream?" + query))
+    return HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/chat/stream"))
+        .header("Content-Type", MediaType.APPLICATION_JSON_VALUE)
         .header("Accept", MediaType.TEXT_EVENT_STREAM_VALUE)
+        .POST(HttpRequest.BodyPublishers.ofString(StreamRequests.body(conversationId, message)))
         .build();
   }
 

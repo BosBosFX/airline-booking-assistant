@@ -13,8 +13,7 @@ class StartupIngestionTest {
   private final KnowledgeIngestionService ingestion = mock(KnowledgeIngestionService.class);
 
   private StartupIngestion startup(boolean enabled) {
-    var properties =
-        new AppProperties(null, null, null, null, new AppProperties.Knowledge(enabled));
+    var properties = new AppProperties(null, null, null, new AppProperties.Knowledge(enabled));
     return new StartupIngestion(ingestion, properties);
   }
 
