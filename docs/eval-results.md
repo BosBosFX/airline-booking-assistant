@@ -89,7 +89,7 @@ export DOCKER_HOST=unix:///var/run/docker.sock
 make eval
 ```
 
-It needs `OPENAI_API_KEY` (in `.env`). Output goes to `booking-assistant/target/eval/report.md` and `results.json`. The judge is `gpt-5.4` by default and the chat model comes from `OPENAI_CHAT_MODEL` (`gpt-5.4-mini` in `.env.example`); `EVAL_JUDGE_MODEL` overrides the judge. With those defaults, plain `make eval` reproduces the setup above. A full run used about 430,000 chat input tokens (run 4: 438,336) and took about 5 minutes (run 4: 291 s). The four runs here were not priced; check the current price of your models. A small subset is in [evaluation.md](evaluation.md).
+It needs `OPENAI_API_KEY` (in `.env`). Output goes to `booking-assistant/target/eval/report.md` and `results.json`. The judge is `gpt-5.4` by default and the chat model comes from `OPENAI_CHAT_MODEL` (`gpt-5.4-mini` in `.env.example`); `EVAL_JUDGE_MODEL` overrides the judge. With those defaults, plain `make eval` reproduces the setup above (models only; the missing-info scoring rule changed after run 4, see below). A full run used about 430,000 chat input tokens (run 4: 438,336) and took about 5 minutes (run 4: 291 s). The four runs here were not priced; check the current price of your models. A small subset is in [evaluation.md](evaluation.md).
 
 ## How to read the numbers
 
