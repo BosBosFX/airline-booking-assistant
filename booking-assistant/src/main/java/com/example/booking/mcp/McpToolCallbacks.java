@@ -18,21 +18,27 @@ import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.definition.ToolDefinition;
 
 /**
- * Wraps the MCP tool provider for two reasons. Every tool call is logged as name, outcome and
- * duration (never the arguments or result: they hold names and emails). And a failure to reach the
- * MCP server, when listing the tools or when calling one, becomes a domain exception that the API
- * maps to 503 instead of a generic 500.
+ * The MCP tools as the ChatClient sees them: the client starter's provider, wrapped for three jobs.
+ *
+ * <ul>
+ *   <li>Every tool call is logged as name, outcome and duration (never the arguments or result:
+ *       they hold names and emails).
+ *   <li>A failure to reach the MCP server, when listing the tools or when calling one, becomes a
+ *       domain exception that the API maps to 503 instead of a generic 500.
+ *   <li>The correlation id of the request is carried to the thread that runs the call, which
+ *       matters when a stream runs the tools on a Reactor thread.
+ * </ul>
  */
-public class LoggingToolCallbackProvider implements ToolCallbackProvider {
+public class McpToolCallbacks implements ToolCallbackProvider {
 
-  private static final Logger log = LoggerFactory.getLogger(LoggingToolCallbackProvider.class);
+  private static final Logger log = LoggerFactory.getLogger(McpToolCallbacks.class);
 
   /** The server's tool errors look like {"error":{"code":"TOKEN_EXPIRED",...}}. */
   private static final Pattern ERROR_CODE = Pattern.compile("\"code\"\\s*:\\s*\"([A-Z_]+)\"");
 
   private final ToolCallbackProvider delegate;
 
-  public LoggingToolCallbackProvider(ToolCallbackProvider delegate) {
+  public McpToolCallbacks(ToolCallbackProvider delegate) {
     this.delegate = delegate;
   }
 
@@ -75,8 +81,10 @@ public class LoggingToolCallbackProvider implements ToolCallbackProvider {
       long start = System.nanoTime();
       String outcome = "ok";
       // The MCP client reads the id from the MDC of the calling thread (see McpClientConfig).
-      boolean restoreId = correlationId != null && MDC.get(CorrelationIdFilter.MDC_KEY) == null;
-      if (restoreId) {
+      // Always set the request's id and put back whatever was there, so a pooled thread is left
+      // as it was found even if it carried the id of some other request.
+      String previousId = MDC.get(CorrelationIdFilter.MDC_KEY);
+      if (correlationId != null) {
         MDC.put(CorrelationIdFilter.MDC_KEY, correlationId);
       }
       try {
@@ -94,8 +102,12 @@ public class LoggingToolCallbackProvider implements ToolCallbackProvider {
             getToolDefinition().name(),
             outcome,
             Duration.ofNanos(System.nanoTime() - start).toMillis());
-        if (restoreId) {
-          MDC.remove(CorrelationIdFilter.MDC_KEY);
+        if (correlationId != null) {
+          if (previousId == null) {
+            MDC.remove(CorrelationIdFilter.MDC_KEY);
+          } else {
+            MDC.put(CorrelationIdFilter.MDC_KEY, previousId);
+          }
         }
       }
     }

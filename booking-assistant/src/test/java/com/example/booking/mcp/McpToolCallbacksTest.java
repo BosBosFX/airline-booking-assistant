@@ -13,7 +13,7 @@ import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.definition.ToolDefinition;
 
-class LoggingToolCallbackProviderTest {
+class McpToolCallbacksTest {
 
   private static ToolCallback tool(String name, java.util.function.Function<String, String> body) {
     ToolDefinition definition =
@@ -34,8 +34,7 @@ class LoggingToolCallbackProviderTest {
   @Test
   void theWrappedToolsKeepTheirDefinitionAndResult() {
     ToolCallbackProvider provider =
-        new LoggingToolCallbackProvider(
-            () -> new ToolCallback[] {tool("search_flights", in -> "result")});
+        new McpToolCallbacks(() -> new ToolCallback[] {tool("search_flights", in -> "result")});
 
     ToolCallback[] tools = provider.getToolCallbacks();
 
@@ -48,7 +47,7 @@ class LoggingToolCallbackProviderTest {
   void aToolFailureIsRethrownUnchanged() {
     IllegalStateException failure = new IllegalStateException("boom");
     ToolCallbackProvider provider =
-        new LoggingToolCallbackProvider(() ->
+        new McpToolCallbacks(() ->
             new ToolCallback[] {
               tool(
                   "confirm_booking",
@@ -64,7 +63,7 @@ class LoggingToolCallbackProviderTest {
   void failingToListTheToolsMeansTheBookingServiceIsUnavailable() {
     RuntimeException cause = new IllegalStateException("Connection refused");
     ToolCallbackProvider provider =
-        new LoggingToolCallbackProvider(() -> {
+        new McpToolCallbacks(() -> {
           throw cause;
         });
 
@@ -77,7 +76,7 @@ class LoggingToolCallbackProviderTest {
   void aToolRunningOnAnotherThreadStillSeesTheCorrelationIdOfTheRequest() throws Exception {
     AtomicReference<String> seenByTool = new AtomicReference<>();
     ToolCallbackProvider provider =
-        new LoggingToolCallbackProvider(() ->
+        new McpToolCallbacks(() ->
             new ToolCallback[] {
               tool(
                   "search_flights",
@@ -110,12 +109,40 @@ class LoggingToolCallbackProviderTest {
   }
 
   @Test
+  void theRequestsIdWinsOverAnotherIdOnTheThreadAndThePreviousOneIsPutBack() {
+    AtomicReference<String> seenByTool = new AtomicReference<>();
+    ToolCallbackProvider provider =
+        new McpToolCallbacks(() ->
+            new ToolCallback[] {
+              tool(
+                  "search_flights",
+                  in -> {
+                    seenByTool.set(MDC.get("correlationId"));
+                    return "ok";
+                  })
+            });
+    MDC.put("correlationId", "req-1");
+    ToolCallback[] tools = provider.getToolCallbacks();
+    try {
+      // A pooled thread that still carries the id of an earlier request.
+      MDC.put("correlationId", "stale-from-other-request");
+
+      tools[0].call("{}");
+
+      assertThat(seenByTool).hasValue("req-1");
+      assertThat(MDC.get("correlationId")).isEqualTo("stale-from-other-request");
+    } finally {
+      MDC.remove("correlationId");
+    }
+  }
+
+  @Test
   void aConnectionFailureDuringAToolCallMeansTheBookingServiceIsUnavailable() {
     // What SyncMcpToolCallback throws when the HTTP call fails.
     RuntimeException failure =
         new RuntimeException("Exception while tool calling", new ConnectException("refused"));
     ToolCallbackProvider provider =
-        new LoggingToolCallbackProvider(() ->
+        new McpToolCallbacks(() ->
             new ToolCallback[] {
               tool(
                   "confirm_booking",
@@ -131,12 +158,10 @@ class LoggingToolCallbackProviderTest {
 
   @Test
   void aTimeoutIsAConnectionFailureButAToolErrorIsNot() {
-    assertThat(
-            LoggingToolCallbackProvider.isConnectionFailure(
-                new RuntimeException(new TimeoutException())))
+    assertThat(McpToolCallbacks.isConnectionFailure(new RuntimeException(new TimeoutException())))
         .isTrue();
     assertThat(
-            LoggingToolCallbackProvider.isConnectionFailure(
+            McpToolCallbacks.isConnectionFailure(
                 new RuntimeException(new IllegalStateException("Error calling tool: [...]"))))
         .isFalse();
   }
@@ -149,15 +174,14 @@ class LoggingToolCallbackProviderTest {
             "Error calling tool: [TextContent[annotations=null, text={\"error\":{\"code\":\"TOKEN_EXPIRED\","
                 + "\"message\":\"The token has expired.\"}}, meta=null]]");
 
-    assertThat(LoggingToolCallbackProvider.outcomeOf(failure)).isEqualTo("TOKEN_EXPIRED");
-    assertThat(LoggingToolCallbackProvider.outcomeOf(new RuntimeException("wrapper", failure)))
+    assertThat(McpToolCallbacks.outcomeOf(failure)).isEqualTo("TOKEN_EXPIRED");
+    assertThat(McpToolCallbacks.outcomeOf(new RuntimeException("wrapper", failure)))
         .isEqualTo("TOKEN_EXPIRED");
   }
 
   @Test
   void theOutcomeIsJustErrorWhenThereIsNoCode() {
-    assertThat(LoggingToolCallbackProvider.outcomeOf(new RuntimeException("timeout")))
-        .isEqualTo("error");
-    assertThat(LoggingToolCallbackProvider.outcomeOf(new RuntimeException())).isEqualTo("error");
+    assertThat(McpToolCallbacks.outcomeOf(new RuntimeException("timeout"))).isEqualTo("error");
+    assertThat(McpToolCallbacks.outcomeOf(new RuntimeException())).isEqualTo("error");
   }
 }
