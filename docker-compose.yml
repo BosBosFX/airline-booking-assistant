@@ -62,7 +62,9 @@ services:
       OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-5-mini}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
     ports:
-      - "8080:8080"
+      # Loopback only: the chat has no login and no rate limit yet and spends the OpenAI key, so
+      # other machines on the network must not reach it. Public exposure is Railway's job (Phase 4).
+      - "127.0.0.1:8080:8080"
     depends_on:
       postgres:
         condition: service_healthy
