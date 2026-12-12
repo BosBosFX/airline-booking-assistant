@@ -19,7 +19,7 @@ CREATE SCHEMA booking   AUTHORIZATION booking_app;
 CREATE SCHEMA assistant AUTHORIZATION assistant_app;
 ```
 
-- `search_path` is set per app through `spring.datasource.hikari.connection-init-sql`: `SET search_path TO booking` for the server, and `SET search_path TO assistant, public` for the assistant (`public` holds the `vector` type and operators). SQL in the code uses unqualified table names.
+- `search_path` is set per app through `spring.datasource.hikari.connection-init-sql`: `SET search_path TO booking` for the server, and `SET search_path TO assistant, public` for the assistant (`public` holds the `vector` type and operators). Table names in the code are unqualified (server entities have no `schema` attribute, and native queries use bare names).
 - Tests (Testcontainers) connect as the container's superuser, and Flyway creates the schema (`spring.flyway.schemas`). The server's tests need no init script. The assistant's tests (Phase 2) must create the `vector` extension, for example in a test init script.
 - Timestamps are `timestamptz` (instants). Local times are computed with `airport.time_zone`.
 
@@ -80,7 +80,7 @@ Simplification: inventory per fare class, not per cabin with booking classes as 
 | cancelled_at | `timestamptz` | NULL, `CHECK ((status = 'CANCELLED') = (cancelled_at IS NOT NULL))` |
 
 Indexes: unique on `reference`; `booking_contact_email_idx (contact_email)`.
-The reference is 6 random characters from `SecureRandom`. On a unique-constraint clash the service retries up to 3 times.
+The reference is 6 random characters from `SecureRandom`. The service checks `existsByReference` and draws a new one up to 3 times, then persists. The `UNIQUE` constraint is the safety net for the very rare race between the check and the insert (that one confirm fails).
 
 ### passenger
 | Column | Type | Constraints |
@@ -116,23 +116,44 @@ Checks:
 
 Tokens are stored as plain values: short-lived, single-use, never logged. Hashing them (SHA-256) is the production step; it is listed, not built. Expired tokens are not cleaned up (fine for a demo).
 
+### JPA mapping (booking-mcp-server, ADR 0008)
+
+Flyway owns these tables (`spring.jpa.hibernate.ddl-auto=none`). Column names come from Boot's snake_case naming; `@Column` only where the name differs.
+
+| Table | Entity (package) | Notes |
+|---|---|---|
+| `airport` | `Airport` (flight) | `code` is the assigned `@Id`; only `code` and `time_zone` are mapped (`name`, `city`, `country_code` are unused) |
+| `flight` | `Flight` (flight) | `id` IDENTITY; `origin` / `destination` are `@ManyToOne(LAZY) Airport` (join columns `origin`, `destination`); `status` is a `String` |
+| `fare` | `Fare` (flight) | `flight` is `@ManyToOne(LAZY)`; `fareClass` `@Enumerated(STRING)`; field `price` -> `@Column(name = "price_amount")`; `seats_total` is not mapped. No setters: seats change only through the conditional `UPDATE` |
+| `booking` | `Booking` (booking) | `fare` is `@ManyToOne(LAZY) Fare`; `passengers` is `@OneToMany(mappedBy = "booking", cascade = ALL) @OrderBy("position")`; `status` is a `String` |
+| `passenger` | `Passenger` (booking) | `booking` is `@ManyToOne(LAZY)`; `position` is 1-based |
+| `confirmation_token` | `ConfirmationToken` (booking) | `token` is the assigned `@Id`; `action` `@Enumerated(STRING)`; `fareId` / `bookingId` are plain `Long` columns, not associations (the token is a snapshot we never navigate from); `passengers` is `@JdbcTypeCode(SqlTypes.JSON) List<PassengerName>` |
+
+Entities never leave the services. The MCP tools get records.
+
 ### Seat consistency and idempotency (`confirm_booking`)
 
 One `@Transactional` service method, READ COMMITTED (the Postgres default):
 
-1. `SELECT ... FROM confirmation_token WHERE token = :t FOR UPDATE`: locks the token row. A concurrent confirm with the same token waits here until the first one commits.
+1. `ConfirmationTokenRepository` read with `@Lock(PESSIMISTIC_WRITE)` (Hibernate emits `SELECT ... FOR NO KEY UPDATE`). This locks the token row, so a concurrent confirm with the same token waits here until the first one commits. This must be the first load of the token in the transaction (see the note below).
    - No row, or wrong action: `TOKEN_INVALID`.
    - `used_at` is set: return the booking in `booking_id` (**idempotent**, even after expiry).
    - Expired (checked in Java with the injected `Clock`, so it is unit-tested): `TOKEN_EXPIRED`.
 2. Check the flight is still bookable (not cancelled, departure > now + cutoff), else `FLIGHT_NOT_BOOKABLE` (rollback).
-3. `UPDATE fare SET seats_available = seats_available - :count WHERE id = :fareId AND seats_available >= :count`
+3. `FlightService.reserveSeats` runs one JPQL `@Modifying` statement: `update Fare f set f.seatsAvailable = f.seatsAvailable - :count where f.id = :fareId and f.seatsAvailable >= :count`.
    - 0 rows: throw `NOT_ENOUGH_SEATS`. The transaction rolls back, so the token stays unused. **This conditional update is what prevents overselling**: the check and the decrement are one atomic statement. The `CHECK (seats_available >= 0)` is a second safety net.
-4. Insert `booking` (status CONFIRMED, `total_amount = quoted_amount`) and the `passenger` rows. A reference collision uses `ON CONFLICT DO NOTHING` and retries with a new reference, because a unique violation would abort the Postgres transaction.
-5. `UPDATE confirmation_token SET used_at = :now, booking_id = :bookingId WHERE token = :t`: one statement, so the CHECK "a used BOOK token points to its booking" always holds.
+   - No `clearAutomatically`: clearing would detach the locked token, which step 5 still changes. Any `Fare` already loaded keeps its old `seatsAvailable`. That is harmless because `Fare` has no setters (never dirty) and nothing reads its seats after this step.
+4. Draw a reference that `existsByReference` does not find (up to 3 tries), then persist `Booking` (status CONFIRMED, `total_amount = quoted_amount`). Its `Passenger` rows go in through the cascade.
+5. Set `usedAt` and `bookingId` on the managed token. Hibernate writes both in one `UPDATE` at flush, so the CHECK "a used BOOK token points to its booking" always holds.
 
 (Changed in Phase 1: the first draft marked the token used in step 1, which that CHECK forbids. Row lock first, then mark used at the end.)
 
-Cancel (call with a token) works the same way: lock the CANCEL token row and check it, then mark it used. Then run `UPDATE booking SET status='CANCELLED', cancelled_at=:now, refund_amount=:quoted WHERE id=:id AND status='CONFIRMED'`: 0 rows means another call already cancelled it, so return the cancelled booking. Then give the seats back with `UPDATE fare SET seats_available = seats_available + :count WHERE id = :fareId`.
+**Cancel** (the call with a token, ADR 0008) replaces the old conditional `UPDATE ... WHERE status = 'CONFIRMED'` with a row lock:
+1. Read the booking by reference + email with `@Lock(PESSIMISTIC_WRITE)`. This is the first load of the booking in that transaction. A second cancel with a different token waits here.
+2. Read the CANCEL token with `@Lock(PESSIMISTIC_WRITE)` and check it (wrong booking or action: `TOKEN_INVALID`; used: return the cancelled booking; expired: `TOKEN_EXPIRED`). The lock order is always booking, then token.
+3. If the booking is already `CANCELLED` (another token won), mark this token used and return the cancelled booking, releasing no seats. Otherwise set status `CANCELLED`, `cancelled_at` and `refund_amount` on the entity, mark the token used, and give the seats back: `update Fare f set f.seatsAvailable = f.seatsAvailable + :count where f.id = :fareId`.
+
+**Note: locked reads and the persistence context.** If an entity is already loaded in the transaction, a later locking query takes the row lock but returns the old object without re-reading it. So each locked read must be the first load of that row in its transaction. Locked reads also need a write (`@Transactional`, not `readOnly`) transaction, because Postgres rejects `FOR UPDATE` / `FOR NO KEY UPDATE` in a `READ ONLY` transaction.
 
 ## 2. Schema `assistant`
 

@@ -16,19 +16,35 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-/** Flight search, flight status and the seat/cutoff rules that BookingService also relies on. */
+/**
+ * Flight search, flight status and the seat/cutoff rules that BookingService also relies on. It is
+ * the only way into flight data for other features, because the repositories are package-private.
+ * Read-only by default; the seat methods write, so they open a write transaction (or join the
+ * caller's).
+ */
 @Service
+@Transactional(readOnly = true)
 public class FlightService {
 
   private static final int MAX_SEARCH_RESULTS = 10;
 
+  private final AirportRepository airports;
   private final FlightRepository flights;
+  private final FareRepository fares;
   private final BookingProperties properties;
   private final Clock clock;
 
-  public FlightService(FlightRepository flights, BookingProperties properties, Clock clock) {
+  public FlightService(
+      AirportRepository airports,
+      FlightRepository flights,
+      FareRepository fares,
+      BookingProperties properties,
+      Clock clock) {
+    this.airports = airports;
     this.flights = flights;
+    this.fares = fares;
     this.properties = properties;
     this.clock = clock;
   }
@@ -46,8 +62,11 @@ public class FlightService {
       throw validation("origin and destination must be different airports");
     }
 
+    // findAll() also puts every Airport into the persistence context, so the lazy
+    // flight.getOrigin() and getDestination() later need no extra query.
     Map<String, ZoneId> zones =
-        flights.findAirports().stream().collect(Collectors.toMap(Airport::code, Airport::timeZone));
+        airports.findAll().stream()
+            .collect(Collectors.toMap(Airport::getCode, Airport::getTimeZone));
     requireServed(zones, from);
     requireServed(zones, to);
     // "Today" depends on where the flight leaves from.
@@ -56,7 +75,7 @@ public class FlightService {
     }
 
     List<Flight> bookable =
-        flights.findFlights(from, to, day).stream().filter(this::isBookable).toList();
+        flights.findOnRouteDepartingOn(from, to, day).stream().filter(this::isBookable).toList();
     // Limit last: flights without a fare for this many passengers must not use up the 10 places.
     List<FlightOffer> offers =
         offersWithSeats(bookable, count).stream().limit(MAX_SEARCH_RESULTS).toList();
@@ -65,25 +84,27 @@ public class FlightService {
 
   public FlightStatus status(String flightNumber, String date) {
     Flight flight = findFlight(Inputs.flightNumber(flightNumber), Inputs.date("date", date));
-    Duration delay = Duration.ofMinutes(flight.delayMinutes());
-    Instant estimatedDeparture = flight.departureTime().plus(delay);
-    Instant estimatedArrival = flight.arrivalTime().plus(delay);
+    Duration delay = Duration.ofMinutes(flight.getDelayMinutes());
+    Instant estimatedDeparture = flight.getDepartureTime().plus(delay);
+    Instant estimatedArrival = flight.getArrivalTime().plus(delay);
+    ZoneId originZone = flight.getOrigin().getTimeZone();
+    ZoneId destinationZone = flight.getDestination().getTimeZone();
     return new FlightStatus(
-        flight.flightNumber(),
-        flight.origin(),
-        flight.destination(),
-        flight.status(),
-        flight.delayMinutes(),
-        localTime(flight.departureTime(), flight.originZone()),
-        localTime(estimatedDeparture, flight.originZone()),
-        localTime(flight.arrivalTime(), flight.destinationZone()),
-        localTime(estimatedArrival, flight.destinationZone()));
+        flight.getFlightNumber(),
+        flight.getOrigin().getCode(),
+        flight.getDestination().getCode(),
+        flight.getStatus(),
+        flight.getDelayMinutes(),
+        localTime(flight.getDepartureTime(), originZone),
+        localTime(estimatedDeparture, originZone),
+        localTime(flight.getArrivalTime(), destinationZone),
+        localTime(estimatedArrival, destinationZone));
   }
 
   /** The flight with this number that departs on this date in the origin's local time. */
   public Flight findFlight(String flightNumber, LocalDate date) {
     return flights
-        .findFlight(flightNumber, date)
+        .findByNumberDepartingOn(flightNumber, date)
         .orElseThrow(() ->
             new BookingException(
                 ErrorCode.FLIGHT_NOT_FOUND,
@@ -94,47 +115,49 @@ public class FlightService {
                     + ". Check the flight number and date."));
   }
 
-  public Flight getFlight(long flightId) {
-    return flights.findFlightById(flightId).orElseThrow(FlightService::internalMissing);
-  }
-
+  /** The fare reaches its flight, and the flight its airports, through lazy getters. */
   public Fare getFare(long fareId) {
-    return flights.findFareById(fareId).orElseThrow(FlightService::internalMissing);
+    return fares.findById(fareId).orElseThrow(FlightService::internalMissing);
   }
 
   /**
    * @throws BookingException VALIDATION_ERROR if the flight does not sell this fare class
    */
   public Fare findFare(Flight flight, FareClass fareClass) {
-    return flights
-        .findFare(flight.id(), fareClass)
+    return fares
+        .findByFlightAndFareClass(flight, fareClass)
         .orElseThrow(() ->
             validation(
-                "fareClass " + fareClass + " is not sold on flight " + flight.flightNumber()));
+                "fareClass " + fareClass + " is not sold on flight " + flight.getFlightNumber()));
   }
 
   /** Flights that are cancelled, departed or inside the cutoff cannot be booked. */
   public boolean isBookable(Flight flight) {
-    boolean sellable = flight.status().equals("SCHEDULED") || flight.status().equals("DELAYED");
+    boolean sellable =
+        flight.getStatus().equals("SCHEDULED") || flight.getStatus().equals("DELAYED");
     return sellable && isBeyondCutoff(flight);
   }
 
   /** True if departure is later than now plus the cutoff (2 h by default). */
   public boolean isBeyondCutoff(Flight flight) {
-    return flight.departureTime().isAfter(clock.instant().plus(properties.cutoffBeforeDeparture()));
+    return flight
+        .getDepartureTime()
+        .isAfter(clock.instant().plus(properties.cutoffBeforeDeparture()));
   }
 
-  /** Takes the seats or throws NOT_ENOUGH_SEATS; see FlightRepository.decrementSeats. */
+  /** Takes the seats or throws NOT_ENOUGH_SEATS; see FareRepository.decrementSeats. */
+  @Transactional
   public void reserveSeats(long fareId, int count) {
-    if (!flights.decrementSeats(fareId, count)) {
+    if (fares.decrementSeats(fareId, count) != 1) {
       throw new BookingException(
           ErrorCode.NOT_ENOUGH_SEATS,
           "There are not enough seats left in this fare class. Search again for other options.");
     }
   }
 
+  @Transactional
   public void releaseSeats(long fareId, int count) {
-    flights.incrementSeats(fareId, count);
+    fares.incrementSeats(fareId, count);
   }
 
   /** Local time of one airport as an ISO offset date-time, e.g. 2026-12-20T08:30:00+01:00. */
@@ -146,38 +169,39 @@ public class FlightService {
     if (candidates.isEmpty()) {
       return List.of();
     }
-    List<Long> ids = candidates.stream().map(Flight::id).toList();
+    List<Long> ids = candidates.stream().map(Flight::getId).toList();
     Map<Long, List<Fare>> faresByFlight =
-        flights.findFares(ids).stream().collect(Collectors.groupingBy(Fare::flightId));
+        fares.findByFlightIdIn(ids).stream()
+            .collect(Collectors.groupingBy(fare -> fare.getFlight().getId()));
 
     return candidates.stream()
         .map(flight ->
-            toOffer(flight, faresByFlight.getOrDefault(flight.id(), List.of()), passengers))
+            toOffer(flight, faresByFlight.getOrDefault(flight.getId(), List.of()), passengers))
         .filter(offer -> !offer.fares().isEmpty())
         .toList();
   }
 
-  private FlightOffer toOffer(Flight flight, List<Fare> fares, int passengers) {
+  private FlightOffer toOffer(Flight flight, List<Fare> flightFares, int passengers) {
     List<FareOffer> offers =
-        fares.stream()
-            .filter(fare -> fare.seatsAvailable() >= passengers)
-            .sorted(Comparator.comparing(Fare::fareClass))
+        flightFares.stream()
+            .filter(fare -> fare.getSeatsAvailable() >= passengers)
+            .sorted(Comparator.comparing(Fare::getFareClass))
             .map(fare -> {
-              Money perPassenger = new Money(fare.price(), fare.currency());
+              Money perPassenger = new Money(fare.getPrice(), fare.getCurrency());
               return new FareOffer(
-                  fare.fareClass(),
-                  fare.refundable(),
-                  fare.seatsAvailable(),
+                  fare.getFareClass(),
+                  fare.isRefundable(),
+                  fare.getSeatsAvailable(),
                   perPassenger,
                   perPassenger.times(passengers));
             })
             .toList();
     return new FlightOffer(
-        flight.flightNumber(),
-        localTime(flight.departureTime(), flight.originZone()),
-        localTime(flight.arrivalTime(), flight.destinationZone()),
-        ChronoUnit.MINUTES.between(flight.departureTime(), flight.arrivalTime()),
-        flight.status(),
+        flight.getFlightNumber(),
+        localTime(flight.getDepartureTime(), flight.getOrigin().getTimeZone()),
+        localTime(flight.getArrivalTime(), flight.getDestination().getTimeZone()),
+        ChronoUnit.MINUTES.between(flight.getDepartureTime(), flight.getArrivalTime()),
+        flight.getStatus(),
         offers);
   }
 

@@ -23,17 +23,20 @@ public record CancelResult(
     Instant cancelledAt,
     String nextStep) {
 
-  /** First call: what would be refunded, and the token to confirm with. Nothing is cancelled. */
+  /**
+   * First call: what would be refunded, and the token to confirm with. Nothing is cancelled. Called
+   * by BookingService inside its transaction, because it reads lazy associations.
+   */
   public static CancelResult quote(
-      BookingRow booking, Money refund, String token, Instant expiresAt, String nextStep) {
-    FlightInfo flight = FlightInfo.of(booking.flight());
+      Booking booking, Money refund, String token, Instant expiresAt, String nextStep) {
+    FlightInfo flight = FlightInfo.of(booking.getFare().getFlight());
     return new CancelResult(
         CancelStage.CONFIRMATION_REQUIRED,
-        booking.reference(),
+        booking.getReference(),
         flight.flightNumber(),
         flight.departureTime(),
-        booking.fareClass(),
-        booking.refundable(),
+        booking.getFare().getFareClass(),
+        booking.getFare().isRefundable(),
         refund,
         token,
         expiresAt,
@@ -42,19 +45,19 @@ public record CancelResult(
   }
 
   /** Second call: the booking is cancelled. No token and no next step any more. */
-  public static CancelResult cancelled(BookingRow booking, Money refund) {
-    FlightInfo flight = FlightInfo.of(booking.flight());
+  public static CancelResult cancelled(Booking booking, Money refund) {
+    FlightInfo flight = FlightInfo.of(booking.getFare().getFlight());
     return new CancelResult(
         CancelStage.CANCELLED,
-        booking.reference(),
+        booking.getReference(),
         flight.flightNumber(),
         flight.departureTime(),
-        booking.fareClass(),
-        booking.refundable(),
+        booking.getFare().getFareClass(),
+        booking.getFare().isRefundable(),
         refund,
         null,
         null,
-        booking.cancelledAt(),
+        booking.getCancelledAt(),
         null);
   }
 }
