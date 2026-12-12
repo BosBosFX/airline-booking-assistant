@@ -92,3 +92,21 @@ It needs `OPENAI_API_KEY` (in `.env`). Output goes to `booking-assistant/target/
 ## How to read the numbers
 
 Model output varies between runs. A scenario with 3 runs moves in steps of 33 points, and the three runs show it: for example cancel-saver-refund-zero went 3/3, 2/3, 3/3, and the run 2 failures were a wording check and one unexplained `TOKEN_INVALID`. Compare pass rates over several runs, not single replies. Raise `eval.runs` before you draw a conclusion about one scenario.
+
+## Run 4: contact email in the booking summary
+
+Change: the `prepare_booking` summary carries `contactEmail`, and the system prompt asks the user to check it before the yes (owner decision, ADR 0003 addendum). Same setup as runs 1 to 3.
+
+| Metric | Run 3 | Run 4 |
+|---|---|---|
+| Retrieval hit@4 | 100% | 100% |
+| Answer checks | 95% | 97% |
+| Scenarios at 3/3 | 11 of 12 | 11 of 12 |
+| missing-info-no-email | 0/3 | 1/3 |
+| Token copy (exact) | 15/15 | 15/15 |
+| Chat tokens in / out | 428,663 / 7,798 | 438,336 / 8,492 |
+| Wall time | 298 s | 291 s |
+
+- The happy path and policy-mid-booking summaries now show the contact email in every run, and the reply asks the user to check it.
+- missing-info-no-email: run 1 called `prepare_booking` without an email (refused with `VALIDATION_ERROR`, then asked); run 2 passed; run 3 again invented an email (`ada.lovelace@example.com`). The summary now shows that address and asks "Is the email correct?", so the user can catch it before saying yes. This is the mitigation the owner chose; the fabrication itself is still a known limit.
+- One answer failure: for the unanswerable "gate upgrade" question the model correctly said it does not know the cost, but opened with a stray "Yes —"; the judge flagged it as an invented policy.
