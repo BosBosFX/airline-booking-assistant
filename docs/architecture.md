@@ -175,19 +175,7 @@ File: `booking-assistant/src/main/resources/prompts/system.st`.
 7. Errors: relay tool error messages in plain words and suggest the next step (for example, "the offer expired, shall I prepare it again?").
 8. Policies: answer policy questions only from the "Policy context" block and cite the source file, e.g. "(Source: baggage.md)". If the context is empty or does not answer the question, say you don't know and suggest contacting Aurora Air support. Never use general knowledge about real airlines.
 
-RAG prompt template (QuestionAnswerAdvisor `promptTemplate`, placeholders `{query}` and `{question_answer_context}`):
-
-```
-{query}
-
-Policy context (may be empty or unrelated to the question):
----------------------
-{question_answer_context}
----------------------
-Use the policy context only for questions about Aurora Air policies and cite its [Source: ...] file name.
-If a policy question is not answered by the context, say you don't know.
-For flights and bookings, use the tools instead of the context.
-```
+RAG prompt template: the file `booking-assistant/src/main/resources/prompts/rag.st` is the single source of truth (a `QuestionAnswerAdvisor` `promptTemplate` with the placeholders `{query}` and `{question_answer_context}` and no other curly braces). It puts the retrieved chunks under a "Policy context" heading, says they may be empty or unrelated, tells the model to use them only for Aurora Air policy questions and cite the `[Source: ...]` file name, to say it does not know when they do not answer, and to use the tools for flights and bookings.
 
 The default template is not used because it tells the model to refuse anything not in the context, which would block tool calls.
 
@@ -347,9 +335,11 @@ booking-assistant/
                IngestResponse, RagConfig (QuestionAnswerAdvisor bean)
     mcp/       McpClientConfig (request customizer: X-API-Key + X-Correlation-Id;
                McpClientCustomizer<McpClient.SyncSpec> for the transport context),
-               LoggingToolCallbackProvider (wraps the MCP tools: name/outcome/duration log line, and
+               McpToolCallbacks (wraps the MCP tools: name/outcome/duration log line, and
                "server unreachable" becomes BookingServiceUnavailableException)
-    security/  AdminKeyFilter (servlet filter on /api/admin/**; writes its own 401 ProblemDetail)
+    security/  AdminKeyInterceptor (MVC HandlerInterceptor on /api/admin/**; throws
+               AdminUnauthorizedException, which GlobalExceptionHandler maps to the 401 ProblemDetail),
+               AdminKeyConfig (registers it)
     web/       CorsConfig
     error/     ErrorCode (enum), Problems (failure -> code -> ProblemDetail, shared by REST and SSE),
                BookingServiceUnavailableException, GlobalExceptionHandler (extends
@@ -366,8 +356,8 @@ The assistant has no repository classes of its own: the session tables are used 
 ## 9. Observability
 
 - **Correlation id.** The assistant's `CorrelationIdFilter` accepts `X-Correlation-Id` if it matches `[A-Za-z0-9-]{1,64}`, otherwise it generates a UUID. It puts the id in MDC (`correlationId`) and echoes it in the response header and in every `ProblemDetail`. For MCP calls, a `McpClientCustomizer<McpClient.SyncSpec>` sets `transportContextProvider(() -> McpTransportContext.create(Map.of("correlationId", MDC.get(...))))`, and the `McpSyncHttpClientRequestCustomizer` bean copies it into the `X-Correlation-Id` header. The server's `CorrelationIdFilter` reads it into MDC.
-- **Tool log line** (server, `ToolExecutor`; also logged by the assistant around each tool callback, in `LoggingToolCallbackProvider`): `tool=prepare_booking outcome=ok durationMs=42`, `outcome=TOKEN_EXPIRED` (the code is read from the server's error text), or `outcome=UNAVAILABLE` when the server could not be reached. No arguments.
-- **Streaming and the correlation id (Phase 2).** `transportContextProvider` is called on the thread that makes the tool call. On `POST /api/chat` that is the request thread. On `GET /api/chat/stream` the tool loop runs on a Reactor thread without the MDC (verified in 2a: no id reached the server). Fixed in 2b without any context-propagation library: `LoggingToolCallbackProvider.getToolCallbacks()` runs on the request thread (the ChatClient builds its request there; tested, a failure to list the tools is a plain 503 before the stream starts), so it reads the id from the MDC and gives it to each wrapped callback; the callback puts the id back into the MDC of whatever thread runs the call, only when that thread has none, and removes it afterwards. The id then reaches the server header and the assistant's tool log line (tested for both the wrapper on a bare thread and a real stream).
+- **Tool log line** (server, `ToolExecutor`; also logged by the assistant around each tool callback, in `McpToolCallbacks`): `tool=prepare_booking outcome=ok durationMs=42`, `outcome=TOKEN_EXPIRED` (the code is read from the server's error text), or `outcome=UNAVAILABLE` when the server could not be reached. No arguments.
+- **Streaming and the correlation id (Phase 2).** `transportContextProvider` is called on the thread that makes the tool call. On `POST /api/chat` that is the request thread. On `GET /api/chat/stream` the tool loop runs on a Reactor thread without the MDC (verified in 2a: no id reached the server). Fixed in 2b without any context-propagation library: `McpToolCallbacks.getToolCallbacks()` runs on the request thread (the ChatClient builds its request there; tested, a failure to list the tools is a plain 503 before the stream starts), so it reads the id from the MDC and gives it to each wrapped callback; the callback sets that id in the MDC of whatever thread runs the call and puts the previous value back afterwards. The id then reaches the server header and the assistant's tool log line (tested for both the wrapper on a bare thread and a real stream).
 - **Health.** Actuator health with DB checks; details are not shown publicly.
 - **Structured logs.** `logging.structured.format.console=ecs`.
 
@@ -376,6 +366,8 @@ The assistant has no repository classes of its own: the session tables are used 
 - Server unit tests: `BookingService` with a fixed `Clock`, mocking its own repositories and `FlightService` (never flight repositories). Covers token expiry, reuse, idempotent confirm, seats, cutoff, cancel rules and the reference + email check.
 - Server integration: Testcontainers `pgvector/pgvector:pg18` with Flyway and the real entities. Covers the entity mappings against the migrated schema (incl. the `jsonb` passengers), the conditional seat update under two concurrent confirms, the same-token race, and two concurrent cancels with different tokens (seats released once).
 - MCP contract test: start the server on a random port, connect a real `McpSyncClient`, assert the 7 tool names, their required params and a happy-path call; a missing key gives 401.
+- Running the assistant module alone: `./mvnw -pl booking-assistant -am verify`. The `*IT` tests start the real server from `booking-mcp-server/target/*.jar`, and `-am` builds that module first in the same run, so they never test against a stale jar left from an earlier build. A bare `./mvnw -pl booking-assistant verify` uses whatever jar is already in `target/`. From the repository root, `./mvnw verify` does the same thing for both modules.
+- Admin key test: a RANDOM_PORT test sends the raw paths `/api/%61dmin/ingest`, `/api/admin;x=1/ingest` and `/api;x/admin/ingest` to a running server (MockMvc does not parse paths like Tomcat). That is why the key check is an MVC interceptor and not a servlet filter: it is matched by the same code that routes to the controller.
 - Assistant E2E: stub `ChatModel` (scripted `AssistantMessage` with `ToolCall`s, then text) and stub `EmbeddingModel` (`KeywordEmbeddingModel`: deterministic keyword-bucket vectors, size taken from the configured `dimensions`, never all zeros; it can be told to fail, to test rollback). The fast tests use a `FakeMcpServer`. The `*IT` tests (failsafe, `booking-assistant/src/test/java/.../e2e`) use the **real** server: its Spring Boot jar is started as a child JVM (the two apps share the package `com.example.booking` and several class names, so they cannot share one classpath), against one Testcontainers pgvector container that is set up by `infra/postgres/init/01-init.sql` (two schemas, two users). They cover search, prepare, "yes", confirm (the booking is in the `booking` schema), get, and the two-call cancel; the API key and correlation id reaching the server; server refusals (`TOKEN_INVALID`, `TOKEN_EXPIRED`, `NOT_ENOUGH_SEATS`, ...) arriving as tool results; idempotent confirm; and a prompt-injection message (the model still gets the guardrails and the server refuses an invented token). The `*IT` tests need `booking-mcp-server/target/*.jar`, so they run in `verify` after the server module has been packaged (module order in the parent pom). Other tests cover a RAG answer with a source and the "don't know" path (no chunk above the threshold, `sources` empty), Session Memory compaction and an SSE client that disconnects. No OpenAI in CI.
 
 ## 11. API notes (verified against Spring AI 2.1.0 docs and the v2.1.0 source, 2026-12-12)
@@ -434,7 +426,7 @@ Pages are under `https://docs.spring.io/spring-ai/reference/` (2.1.0 is the curr
 **7. Phase 2a facts (verified 2026-12-12 against the v2.1.0 sources and a real run).**
 - `SessionAdvisors.builder(sessionService).compaction(trigger, strategy).build()` returns a `List<Advisor>` (turn advisor + memory advisor), so it goes straight into `defaultAdvisors(...)`. `TurnCountTrigger` and `WindowCompactionStrategy` are in `org.springframework.ai.session.compaction`; `SessionAdvisors`, `SessionService` in `org.springframework.ai.session[.advisor]`. A session that does not exist is created on first use; `spring.ai.session.time-to-live` sets `expires_at` (checked in the table: 7 days). `spring.ai.session.allow-system-messages` is false by default, so the system prompt is sent on every request and is not stored. - `SessionAdvisors.java`, `SessionMemoryAdvisor.java`, `SessionServiceProperties.java`
 - The ChatClient resolves `ToolCallbackProvider`s on every request (`DefaultChatClientUtils`). `SyncMcpToolCallbackProvider` lists the server's tools on the first request, keeps them until a tools-changed event, and does not cache a failed listing. So a server that starts later is picked up, and a server that changes its tools needs an assistant restart. - `SyncMcpToolCallbackProvider.java`
-- A tool result with `isError=true` becomes a `ToolExecutionException` whose message holds the server's error JSON; Spring AI's default processor gives that text to the model. A connection failure is also a `ToolExecutionException` (cause `java.net.ConnectException`), which is why `LoggingToolCallbackProvider` checks the cause chain for `IOException`/`TimeoutException` and turns it into a 503. - `SyncMcpToolCallback.java`
+- A tool result with `isError=true` becomes a `ToolExecutionException` whose message holds the server's error JSON; Spring AI's default processor gives that text to the model. A connection failure is also a `ToolExecutionException` (cause `java.net.ConnectException`), which is why `McpToolCallbacks` checks the cause chain for `IOException`/`TimeoutException` and turns it into a 503. - `SyncMcpToolCallback.java`
 - `McpSyncHttpClientRequestCustomizer` (a lambda bean) is applied to every request, including `initialize` and `tools/list`. `McpClientCustomizer<McpClient.SyncSpec>` sets `transportContextProvider`. Both are picked up by the starter with no extra property. The client names its tools exactly as the server does (all 7 seen by the model in a manual run against the real server).
 - The OpenAI starter also auto-configures image, moderation, decision and the two audio models, each of which fails at start-up without credentials: they are switched off with `spring.ai.model.image|moderation|decision|audio.speech|audio.transcription=none`. `spring.ai.openai.base-url` points the client at any OpenAI-compatible endpoint (used for a manual run with a fake). - `OpenAi*AutoConfiguration` sources, `SpringAIModelProperties.java`
 - Provider failures are `com.openai.errors.OpenAIException` subclasses (unchecked); there is no Spring AI exception wrapper. `Problems.classify` maps them to `MODEL_UNAVAILABLE`.
