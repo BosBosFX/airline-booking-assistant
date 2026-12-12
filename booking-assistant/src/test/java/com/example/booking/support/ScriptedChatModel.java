@@ -96,7 +96,11 @@ public class ScriptedChatModel implements ChatModel {
   private static String defaultReply(Prompt prompt) {
     List<Message> messages = prompt.getInstructions();
     Message last = messages.getLast();
-    return last instanceof UserMessage user ? "Stub reply to: " + user.getText() : "Stub reply.";
+    if (!(last instanceof UserMessage user)) {
+      return "Stub reply.";
+    }
+    // The policy advisor appends its context to the user's text; the echo keeps only the question.
+    return "Stub reply to: " + user.getText().split("\n\nPolicy context", 2)[0];
   }
 
   private static ChatResponse response(AssistantMessage message) {

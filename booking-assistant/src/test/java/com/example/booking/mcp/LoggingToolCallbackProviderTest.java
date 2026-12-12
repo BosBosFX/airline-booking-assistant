@@ -6,7 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.example.booking.error.BookingServiceUnavailableException;
 import java.net.ConnectException;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.definition.ToolDefinition;
@@ -69,6 +71,42 @@ class LoggingToolCallbackProviderTest {
     assertThatThrownBy(provider::getToolCallbacks)
         .isInstanceOf(BookingServiceUnavailableException.class)
         .hasCause(cause);
+  }
+
+  @Test
+  void aToolRunningOnAnotherThreadStillSeesTheCorrelationIdOfTheRequest() throws Exception {
+    AtomicReference<String> seenByTool = new AtomicReference<>();
+    ToolCallbackProvider provider =
+        new LoggingToolCallbackProvider(() ->
+            new ToolCallback[] {
+              tool(
+                  "search_flights",
+                  in -> {
+                    seenByTool.set(MDC.get("correlationId"));
+                    return "ok";
+                  })
+            });
+    // The tools are listed on the request thread...
+    MDC.put("correlationId", "req-42");
+    ToolCallback[] tools;
+    try {
+      tools = provider.getToolCallbacks();
+    } finally {
+      MDC.remove("correlationId");
+    }
+
+    // ...and called later on a thread that has no MDC, like a Reactor worker.
+    AtomicReference<String> leftBehind = new AtomicReference<>("not set");
+    Thread worker =
+        new Thread(() -> {
+          tools[0].call("{}");
+          leftBehind.set(MDC.get("correlationId"));
+        });
+    worker.start();
+    worker.join();
+
+    assertThat(seenByTool).hasValue("req-42");
+    assertThat(leftBehind).hasValue(null); // the thread is clean again for its next job
   }
 
   @Test

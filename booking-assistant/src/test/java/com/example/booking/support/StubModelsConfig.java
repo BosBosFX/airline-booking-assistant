@@ -3,11 +3,12 @@ package com.example.booking.support;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 
-/** Replaces the OpenAI chat model and the clock. The embedding stub arrives with RAG. */
+/** Replaces the OpenAI chat and embedding models and the clock. */
 @TestConfiguration(proxyBeanMethods = false)
 public class StubModelsConfig {
 
@@ -17,6 +18,12 @@ public class StubModelsConfig {
   @Bean
   ScriptedChatModel scriptedChatModel() {
     return new ScriptedChatModel();
+  }
+
+  @Bean
+  KeywordEmbeddingModel keywordEmbeddingModel(
+      @Value("${spring.ai.vectorstore.pgvector.dimensions}") int dimensions) {
+    return new KeywordEmbeddingModel(dimensions);
   }
 
   @Bean

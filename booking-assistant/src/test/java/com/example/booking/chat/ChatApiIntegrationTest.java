@@ -63,8 +63,11 @@ class ChatApiIntegrationTest extends McpBackedIntegrationTest {
         .extracting(Message::getMessageType, Message::getText)
         .contains(
             org.assertj.core.groups.Tuple.tuple(MessageType.USER, "I want to fly"),
-            org.assertj.core.groups.Tuple.tuple(MessageType.ASSISTANT, "Where to?"),
-            org.assertj.core.groups.Tuple.tuple(MessageType.USER, "to London"));
+            org.assertj.core.groups.Tuple.tuple(MessageType.ASSISTANT, "Where to?"));
+    // The current message also carries the (empty) policy context, so only its start is compared.
+    assertThat(second)
+        .anyMatch(
+            m -> m.getMessageType() == MessageType.USER && m.getText().startsWith("to London"));
     assertThat(storedEvents(id)).isEqualTo(4);
   }
 

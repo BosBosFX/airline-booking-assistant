@@ -29,6 +29,7 @@ class ChatStreamIntegrationTest extends McpBackedIntegrationTest {
                 get("/api/chat/stream")
                     .queryParam("conversationId", conversationId)
                     .queryParam("message", message)
+                    .header("X-Correlation-Id", "stream-corr-1")
                     .accept(MediaType.TEXT_EVENT_STREAM))
             .andExpect(request().asyncStarted())
             .andReturn();
@@ -74,7 +75,10 @@ class ChatStreamIntegrationTest extends McpBackedIntegrationTest {
     String events = stream(UUID.randomUUID().toString(), "flights?");
 
     assertThat(events).contains("event:token").contains("event:done");
-    assertThat(MCP.toolCalls()).hasSize(1);
+    // The tool loop of a stream runs on another thread; the id must still reach the MCP server.
+    assertThat(MCP.toolCalls())
+        .singleElement()
+        .satisfies(call -> assertThat(call.correlationId()).isEqualTo("stream-corr-1"));
   }
 
   @Test

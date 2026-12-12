@@ -25,7 +25,7 @@ import org.testcontainers.utility.DockerImageName;
 public abstract class PostgresIntegrationTest {
 
   @ServiceConnection
-  static final PostgreSQLContainer POSTGRES =
+  public static final PostgreSQLContainer POSTGRES =
       new PostgreSQLContainer(
               DockerImageName.parse("pgvector/pgvector:pg18").asCompatibleSubstituteFor("postgres"))
           // The vector extension needs a superuser; the init script runs as one, before Flyway.
@@ -38,10 +38,21 @@ public abstract class PostgresIntegrationTest {
   @Autowired protected MockMvc mockMvc;
   @Autowired protected JdbcClient jdbc;
   @Autowired protected ScriptedChatModel model;
+  @Autowired protected KeywordEmbeddingModel embeddings;
 
   @BeforeEach
-  void resetModelScript() {
+  void resetStubs() {
     model.reset();
+    embeddings.reset();
+  }
+
+  /** Chunks in a vector table of the assistant schema. */
+  protected int vectorRows(String table) {
+    return jdbc.sql("SELECT count(*) FROM " + table).query(Integer.class).single();
+  }
+
+  protected void clearVectorTable(String table) {
+    jdbc.sql("DELETE FROM " + table).update();
   }
 
   /** Stored events of one conversation (user, assistant and tool messages). */
