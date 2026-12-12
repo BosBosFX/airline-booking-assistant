@@ -1,6 +1,6 @@
 # Architecture
 
-Status: draft for owner review (Phase 0 gate). Date: 2026-12-12.
+Status: accepted (Gate 0, 2026-12-12); kept current with each phase.
 
 An independent demo of a chat assistant for a fictional airline, **Aurora Air (AU)**. All data is fictional. This is not production software.
 

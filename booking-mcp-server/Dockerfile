@@ -38,7 +38,7 @@ USER app
 EXPOSE 8081
 
 # curl is part of the eclipse-temurin image. PORT is set by some platforms (Railway), so the
-# check follows it. start-period covers JVM start, Flyway migrations and start-up ingestion.
+# check follows it. start-period covers JVM start, Flyway migrations and the seed.
 HEALTHCHECK --interval=10s --timeout=3s --start-period=60s --retries=6 \
     CMD curl -fsS http://localhost:${PORT:-8081}/actuator/health || exit 1
 
