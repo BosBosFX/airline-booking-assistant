@@ -171,26 +171,28 @@ On a Spring AI upgrade, diff the script and add a new migration if it changed.
 
 ### Vector store (V2__vector_store.sql)
 
-One table per model profile, so vectors from different embedding models never mix. Columns follow the Spring AI pgvector docs. `gen_random_uuid()` is built into Postgres, so no `uuid-ossp` extension is needed.
+One table per model profile, so vectors from different embedding models never mix. Columns and index follow `PgVectorStore.initializeSchema()` at v2.1.0 (`id uuid`, `content text`, `metadata json`, `embedding vector(n)`; HNSW with `vector_cosine_ops` for `COSINE_DISTANCE`). `gen_random_uuid()` is built into Postgres, so no `uuid-ossp` extension is needed.
 
 ```sql
 CREATE TABLE vector_store_openai (
   id        uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   content   text,
   metadata  json,
-  embedding vector(1536)            -- text-embedding-3-small
+  embedding public.vector(1536)     -- text-embedding-3-small
 );
-CREATE INDEX vector_store_openai_hnsw ON vector_store_openai USING hnsw (embedding vector_cosine_ops);
+CREATE INDEX vector_store_openai_hnsw ON vector_store_openai USING hnsw (embedding public.vector_cosine_ops);
 
 CREATE TABLE vector_store_ollama (
   id        uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   content   text,
   metadata  json,
-  embedding vector(768)             -- assumed nomic-embed-text; confirmed in Phase 5
+  embedding public.vector(768)      -- assumed nomic-embed-text; confirmed in Phase 5
 );
-CREATE INDEX vector_store_ollama_hnsw ON vector_store_ollama USING hnsw (embedding vector_cosine_ops);
+CREATE INDEX vector_store_ollama_hnsw ON vector_store_ollama USING hnsw (embedding public.vector_cosine_ops);
 ```
 
+- `vector` and `vector_cosine_ops` are written with the `public.` prefix because Flyway may run with `search_path` set to `assistant` only (checked by hand: unqualified fails with `type "vector" does not exist`). The migrations never run `CREATE EXTENSION` (the app user is not a superuser; section 0 does it).
+- To change the embedding model: never edit an applied migration. Add a new migration (V3...) that creates `vector_store_<profile>` with the new size and index, point `table-name` and `dimensions` at it, and re-ingest (`make ingest`). To re-create an existing table at another size, the new migration drops it first (the vectors are re-ingested anyway).
 - The app selects its table with `spring.ai.vectorstore.pgvector.table-name` and `dimensions`, both set per profile. `schema-validation: true` fails fast if the table is missing.
 - Why not Flyway placeholders: a versioned migration runs once per database, so a placeholder-driven table would exist only for the profile that ran first. A new model means a new migration that adds its table.
 - Metadata per chunk: `{"source":"baggage.md","title":"Baggage","section":"Cabin baggage"}`. Re-ingest deletes `source == '<file>'` first (`VectorStore.delete(String filterExpression)`).
