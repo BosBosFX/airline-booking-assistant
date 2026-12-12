@@ -1,0 +1,50 @@
+server:
+  port: ${PORT:8081}
+
+spring:
+  application:
+    name: booking-mcp-server
+  datasource:
+    url: ${BOOKING_DB_URL:jdbc:postgresql://localhost:5432/airline}
+    username: ${BOOKING_DB_USER:booking_app}
+    password: ${BOOKING_DB_PASSWORD:}
+    hikari:
+      connection-init-sql: SET search_path TO booking
+      data-source-properties:
+        # Without this the Postgres driver puts the failing row (emails, names) into exception messages.
+        logServerErrorDetail: false
+  flyway:
+    schemas: booking
+  ai:
+    mcp:
+      server:
+        protocol: STATELESS
+        type: SYNC
+        name: aurora-booking
+        version: 1.0.0
+        instructions: "Flight search and booking tools for the fictional airline Aurora Air."
+        capabilities:
+          resource: false
+          prompt: false
+          completion: false
+        annotation-scanner:
+          enabled: true
+        # The endpoint stays at the default /mcp.
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+app:
+  security:
+    api-key: ${MCP_API_KEY}
+  booking:
+    token-ttl: PT10M
+    cutoff-before-departure: PT2H # no booking or cancel later than this

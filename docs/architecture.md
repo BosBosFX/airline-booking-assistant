@@ -274,7 +274,6 @@ app:
   booking:
     token-ttl: PT10M
     cutoff-before-departure: PT2H      # no booking or cancel later than this
-    max-passengers: 6
 ```
 
 ### Environment variables
@@ -312,6 +311,7 @@ booking-mcp-server/
                PreparedBooking, CancelResult, PassengerName
     mcp/       ToolExecutor (error mapping + tool log line), ToolError
     error/     ErrorCode (enum), BookingException
+    validation/ Inputs (shape checks for tool input, MAX_PASSENGERS)
     security/  ApiKeyFilter
     logging/   CorrelationIdFilter
     config/    BookingProperties (@ConfigurationProperties record), ClockConfig

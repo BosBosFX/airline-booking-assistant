@@ -5,7 +5,7 @@ The contract for the 7 tools. Names are fixed. Descriptions are written for the 
 - Endpoint: `POST /mcp`, protocol STATELESS (streamable HTTP without a session), header `X-API-Key` required.
 - Implementation: `@McpTool` methods in `FlightTools` / `BookingTools` call the service through `ToolExecutor`, which maps results and errors and logs `tool`, `outcome` and `durationMs`.
 - Formats: dates are ISO `yyyy-MM-dd` in the **origin airport's local date**. Times are ISO-8601 with the local offset of the airport they refer to (`2026-12-20T08:30:00+01:00`). Airport codes are 3 letters and flight numbers look like `AU101`; both are upper-cased by the server. Money is `{"amount": 89.00, "currency": "EUR"}`.
-- The JSON schemas below are the intended contract. The schema the SDK generates from the Java parameters must match them, and the MCP contract test pins names, required params and descriptions.
+- The JSON schemas below are the intended contract. The schema the SDK generates from the Java parameters has the same names, types, required fields and enums, but **no** `pattern`, `format`, `minimum`, `minItems` or `maxLength` keywords; those limits are enforced in the services and return `VALIDATION_ERROR`. Dates are strings, so a malformed date also returns `VALIDATION_ERROR`. A missing required argument or an unknown enum value is rejected by the SDK before our code, as a plain-text error. The MCP contract test pins names, required params and descriptions.
 
 ## Common result format
 
