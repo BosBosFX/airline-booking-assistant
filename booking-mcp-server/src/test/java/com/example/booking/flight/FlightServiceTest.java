@@ -1,8 +1,10 @@
 package com.example.booking.flight;
 
+import static com.example.booking.TestData.AMS;
 import static com.example.booking.TestData.AMSTERDAM;
 import static com.example.booking.TestData.CLOCK;
 import static com.example.booking.TestData.DEPARTURE;
+import static com.example.booking.TestData.LHR;
 import static com.example.booking.TestData.NOW;
 import static com.example.booking.TestData.PROPERTIES;
 import static com.example.booking.TestData.fare;
@@ -10,12 +12,11 @@ import static com.example.booking.TestData.flight;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.example.booking.TestData;
 import com.example.booking.error.BookingException;
 import com.example.booking.error.ErrorCode;
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -35,26 +36,23 @@ class FlightServiceTest {
 
   private static final LocalDate DAY = LocalDate.of(2026, 12, 20);
 
-  @Mock FlightRepository repository;
+  @Mock AirportRepository airports;
+  @Mock FlightRepository flights;
+  @Mock FareRepository fares;
 
   FlightService service;
 
   @BeforeEach
   void setUp() {
-    service = new FlightService(repository, PROPERTIES, CLOCK);
+    service = new FlightService(airports, flights, fares, PROPERTIES, CLOCK);
   }
 
   private void airportsServed() {
-    when(repository.findAirports())
-        .thenReturn(
-            List.of(
-                new Airport("AMS", TestData.AMSTERDAM),
-                new Airport("LHR", TestData.LONDON),
-                new Airport("CDG", TestData.AMSTERDAM)));
+    when(airports.findAll()).thenReturn(List.of(AMS, LHR, new Airport("CDG", AMSTERDAM)));
   }
 
-  private void flightsOnRoute(Flight... flights) {
-    when(repository.findFlights("AMS", "LHR", DAY)).thenReturn(List.of(flights));
+  private void flightsOnRoute(Flight... found) {
+    when(flights.findOnRouteDepartingOn("AMS", "LHR", DAY)).thenReturn(List.of(found));
   }
 
   // --- search ---
@@ -63,7 +61,7 @@ class FlightServiceTest {
   void searchShowsPricesPerPassengerAndInTotalWithTimesInAirportLocalOffsets() {
     airportsServed();
     flightsOnRoute(flight());
-    when(repository.findFares(List.of(1L)))
+    when(fares.findByFlightIdIn(List.of(1L)))
         .thenReturn(List.of(fare(FareClass.ECONOMY_SAVER, "89.00", 6)));
 
     FlightSearchResult result = service.search("ams", "lhr", "2026-12-20", 2);
@@ -83,7 +81,7 @@ class FlightServiceTest {
   void searchOmitsFareClassesWithFewerSeatsThanPassengers() {
     airportsServed();
     flightsOnRoute(flight());
-    when(repository.findFares(List.of(1L)))
+    when(fares.findByFlightIdIn(List.of(1L)))
         .thenReturn(
             List.of(
                 fare(FareClass.BUSINESS, "329.00", 1), fare(FareClass.ECONOMY_SAVER, "89.00", 6)));
@@ -99,7 +97,7 @@ class FlightServiceTest {
   void searchListsFaresFromCheapestClassToMostExpensive() {
     airportsServed();
     flightsOnRoute(flight());
-    when(repository.findFares(List.of(1L)))
+    when(fares.findByFlightIdIn(List.of(1L)))
         .thenReturn(
             List.of(
                 fare(FareClass.BUSINESS, "329.00", 4),
@@ -125,7 +123,7 @@ class FlightServiceTest {
   void searchLeavesOutFlightsWithNoFareForAllPassengers() {
     airportsServed();
     flightsOnRoute(flight());
-    when(repository.findFares(List.of(1L)))
+    when(fares.findByFlightIdIn(List.of(1L)))
         .thenReturn(List.of(fare(FareClass.ECONOMY_SAVER, "89.00", 0)));
 
     assertThat(service.search("AMS", "LHR", "2026-12-20", 1).flights()).isEmpty();
@@ -145,7 +143,7 @@ class FlightServiceTest {
   void searchKeepsDelayedFlights() {
     airportsServed();
     flightsOnRoute(flight(DEPARTURE, "DELAYED"));
-    when(repository.findFares(List.of(1L)))
+    when(fares.findByFlightIdIn(List.of(1L)))
         .thenReturn(List.of(fare(FareClass.ECONOMY_FLEX, "159.00", 8)));
 
     assertThat(service.search("AMS", "LHR", "2026-12-20", 1).flights())
@@ -158,26 +156,13 @@ class FlightServiceTest {
     airportsServed();
     List<Flight> many = new ArrayList<>();
     for (int i = 1; i <= 12; i++) {
-      many.add(
-          new Flight(
-              i,
-              "AU" + i,
-              "AMS",
-              "LHR",
-              DEPARTURE,
-              DEPARTURE.plusSeconds(4500),
-              "SCHEDULED",
-              0,
-              AMSTERDAM,
-              TestData.LONDON));
+      many.add(flight(i, "AU" + i, DEPARTURE, "SCHEDULED", 0));
     }
-    when(repository.findFlights("AMS", "LHR", DAY)).thenReturn(many);
-    when(repository.findFares(any()))
+    when(flights.findOnRouteDepartingOn("AMS", "LHR", DAY)).thenReturn(many);
+    when(fares.findByFlightIdIn(any()))
         .thenAnswer(call -> {
           List<Long> ids = call.getArgument(0);
-          return ids.stream()
-              .map(id -> new Fare(id, id, FareClass.ECONOMY_SAVER, BigDecimal.TEN, "EUR", false, 5))
-              .toList();
+          return ids.stream().map(id -> saverOn(many.get(id.intValue() - 1), 5)).toList();
         });
 
     assertThat(service.search("AMS", "LHR", "2026-12-20", 1).flights()).hasSize(10);
@@ -188,34 +173,15 @@ class FlightServiceTest {
     airportsServed();
     List<Flight> twelve = new ArrayList<>();
     for (int i = 1; i <= 12; i++) {
-      twelve.add(
-          new Flight(
-              i,
-              "AU" + i,
-              "AMS",
-              "LHR",
-              DEPARTURE,
-              DEPARTURE.plusSeconds(4500),
-              "SCHEDULED",
-              0,
-              AMSTERDAM,
-              TestData.LONDON));
+      twelve.add(flight(i, "AU" + i, DEPARTURE, "SCHEDULED", 0));
     }
-    when(repository.findFlights("AMS", "LHR", DAY)).thenReturn(twelve);
+    when(flights.findOnRouteDepartingOn("AMS", "LHR", DAY)).thenReturn(twelve);
     // The first 3 flights are sold out, the other 9 have seats.
-    when(repository.findFares(any()))
+    when(fares.findByFlightIdIn(any()))
         .thenAnswer(call -> {
           List<Long> ids = call.getArgument(0);
           return ids.stream()
-              .map(id ->
-                  new Fare(
-                      id,
-                      id,
-                      FareClass.ECONOMY_SAVER,
-                      BigDecimal.TEN,
-                      "EUR",
-                      false,
-                      id <= 3 ? 0 : 5))
+              .map(id -> saverOn(twelve.get(id.intValue() - 1), id <= 3 ? 0 : 5))
               .toList();
         });
 
@@ -259,8 +225,9 @@ class FlightServiceTest {
     airportsServed();
     // 23:30 UTC on 12 Dec is already 13 Dec in Amsterdam.
     Clock lateEvening = Clock.fixed(Instant.parse("2026-12-12T23:30:00Z"), ZoneOffset.UTC);
-    FlightService late = new FlightService(repository, PROPERTIES, lateEvening);
-    when(repository.findFlights("AMS", "LHR", LocalDate.of(2026, 12, 13))).thenReturn(List.of());
+    FlightService late = new FlightService(airports, flights, fares, PROPERTIES, lateEvening);
+    when(flights.findOnRouteDepartingOn("AMS", "LHR", LocalDate.of(2026, 12, 13)))
+        .thenReturn(List.of());
 
     assertValidationError(() -> late.search("AMS", "LHR", "2026-12-12", 1), "past");
     assertThat(late.search("AMS", "LHR", "2026-12-13", 1).flights()).isEmpty();
@@ -270,19 +237,8 @@ class FlightServiceTest {
 
   @Test
   void statusAddsTheDelayToEstimatedTimes() {
-    Flight delayed =
-        new Flight(
-            1L,
-            "AU101",
-            "AMS",
-            "LHR",
-            DEPARTURE,
-            DEPARTURE.plusSeconds(4500),
-            "DELAYED",
-            45,
-            AMSTERDAM,
-            TestData.LONDON);
-    when(repository.findFlight("AU101", DAY)).thenReturn(Optional.of(delayed));
+    Flight delayed = flight(1L, "AU101", DEPARTURE, "DELAYED", 45);
+    when(flights.findByNumberDepartingOn("AU101", DAY)).thenReturn(Optional.of(delayed));
 
     FlightStatus status = service.status("au101", "2026-12-20");
 
@@ -296,7 +252,7 @@ class FlightServiceTest {
 
   @Test
   void statusOfAnUnknownFlightIsFlightNotFound() {
-    when(repository.findFlight("AU999", DAY)).thenReturn(Optional.empty());
+    when(flights.findByNumberDepartingOn("AU999", DAY)).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> service.status("AU999", "2026-12-20"))
         .isInstanceOfSatisfying(
@@ -333,7 +289,7 @@ class FlightServiceTest {
 
   @Test
   void reservingMoreSeatsThanLeftIsNotEnoughSeats() {
-    when(repository.decrementSeats(10L, 3)).thenReturn(false);
+    when(fares.decrementSeats(10L, 3)).thenReturn(0);
 
     assertThatThrownBy(() -> service.reserveSeats(10L, 3))
         .isInstanceOfSatisfying(
@@ -343,9 +299,62 @@ class FlightServiceTest {
 
   @Test
   void reservingSeatsThatAreLeftSucceeds() {
-    when(repository.decrementSeats(10L, 2)).thenReturn(true);
+    when(fares.decrementSeats(10L, 2)).thenReturn(1);
 
     service.reserveSeats(10L, 2);
+  }
+
+  @Test
+  void releasingSeatsAddsThemBackToTheFare() {
+    service.releaseSeats(10L, 2);
+
+    verify(fares).incrementSeats(10L, 2);
+  }
+
+  // --- fares and flights as other features use them ---
+
+  @Test
+  void findFareLooksUpTheFareOfThatFlightAndClass() {
+    Flight flight = flight();
+    Fare business = fare(flight, FareClass.BUSINESS, "329.00", 4);
+    when(fares.findByFlightAndFareClass(flight, FareClass.BUSINESS))
+        .thenReturn(Optional.of(business));
+
+    assertThat(service.findFare(flight, FareClass.BUSINESS)).isSameAs(business);
+  }
+
+  @Test
+  void findFareForAClassTheFlightDoesNotSellIsAValidationError() {
+    Flight flight = flight();
+    when(fares.findByFlightAndFareClass(flight, FareClass.BUSINESS)).thenReturn(Optional.empty());
+
+    assertValidationError(() -> service.findFare(flight, FareClass.BUSINESS), "BUSINESS");
+  }
+
+  @Test
+  void findFlightOfAnUnknownNumberAndDateIsFlightNotFound() {
+    when(flights.findByNumberDepartingOn("AU999", DAY)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.findFlight("AU999", DAY))
+        .isInstanceOfSatisfying(
+            BookingException.class,
+            e -> assertThat(e.code()).isEqualTo(ErrorCode.FLIGHT_NOT_FOUND));
+  }
+
+  @Test
+  void aFlightIsBeyondTheCutoffOnlyWhenItLeavesLaterThanNowPlusTheCutoff() {
+    assertThat(
+            service.isBeyondCutoff(
+                flight(NOW.plus(Duration.ofHours(2)).plusSeconds(1), "SCHEDULED")))
+        .isTrue();
+    assertThat(service.isBeyondCutoff(flight(NOW.plus(Duration.ofHours(2)), "SCHEDULED")))
+        .isFalse();
+    // The cutoff applies to a booking even when the flight is already cancelled.
+    assertThat(service.isBeyondCutoff(flight(DEPARTURE, "CANCELLED"))).isTrue();
+  }
+
+  private static Fare saverOn(Flight flight, int seats) {
+    return fare(flight, FareClass.ECONOMY_SAVER, "10.00", seats);
   }
 
   private static void assertValidationError(

@@ -5,6 +5,7 @@ import static com.example.booking.TestData.DEPARTURE;
 import static com.example.booking.TestData.NOW;
 import static com.example.booking.TestData.PROPERTIES;
 import static com.example.booking.TestData.booking;
+import static com.example.booking.TestData.cancelledBooking;
 import static com.example.booking.TestData.fare;
 import static com.example.booking.TestData.flight;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -13,8 +14,10 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -23,7 +26,6 @@ import com.example.booking.error.ErrorCode;
 import com.example.booking.flight.Fare;
 import com.example.booking.flight.FareClass;
 import com.example.booking.flight.Flight;
-import com.example.booking.flight.FlightRepository;
 import com.example.booking.flight.FlightService;
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -37,31 +39,35 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Limit;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
- * Rules of BookingService with a fixed clock. The repositories are mocks, so what the SQL does (for
- * example the token expiry comparison or the conditional seat UPDATE) is covered by the integration
- * tests; here we check that the service asks the right questions and reacts correctly.
+ * Rules of BookingService with a fixed clock. The repositories and FlightService are mocks, so what
+ * the SQL does (for example the row locks or the conditional seat UPDATE) is covered by the
+ * integration tests, and the cutoff and bookability rules by FlightServiceTest; here we check that
+ * the service asks the right questions and reacts correctly.
  */
 @ExtendWith(MockitoExtension.class)
 class BookingServiceTest {
 
   private static final LocalDate DAY = LocalDate.of(2026, 12, 20);
   private static final String TOKEN = "q3J9xW0b5mVfT1cK8rYpLzA2sDhE7uNiG4oQ6tXwB1M";
+  private static final String EMAIL = "jane.doe@example.com";
   private static final List<PassengerName> JANE = List.of(new PassengerName("Jane", "Doe"));
 
   @Mock BookingRepository bookings;
   @Mock ConfirmationTokenRepository tokens;
-  @Mock FlightRepository flights;
+  @Mock FlightService flightService;
   @Mock TokenGenerator generator;
 
   BookingService service;
 
   @BeforeEach
   void setUp() {
-    FlightService flightService = new FlightService(flights, PROPERTIES, CLOCK);
     service = new BookingService(bookings, tokens, flightService, generator, PROPERTIES, CLOCK);
   }
 
@@ -71,44 +77,54 @@ class BookingServiceTest {
   }
 
   private static ConfirmationToken bookToken(Instant usedAt, Long bookingId) {
-    return new ConfirmationToken(
-        TOKEN,
-        ConfirmationAction.BOOK,
-        10L,
-        bookingId,
-        "jane.doe@example.com",
-        JANE,
-        1,
-        new BigDecimal("89.00"),
-        "EUR",
-        NOW.minus(Duration.ofMinutes(5)),
-        NOW.plus(Duration.ofMinutes(5)),
-        usedAt);
+    return bookToken(NOW.plus(Duration.ofMinutes(5)), usedAt, bookingId);
+  }
+
+  private static ConfirmationToken bookToken(Instant expiresAt, Instant usedAt, Long bookingId) {
+    ConfirmationToken token =
+        ConfirmationToken.forBooking(
+            TOKEN,
+            10L,
+            EMAIL,
+            JANE,
+            new BigDecimal("89.00"),
+            "EUR",
+            NOW.minus(Duration.ofMinutes(5)),
+            expiresAt);
+    if (usedAt != null) {
+      token.markBooked(bookingId, usedAt);
+    }
+    return token;
   }
 
   private static ConfirmationToken cancelToken(Instant usedAt, long bookingId, String refund) {
-    return new ConfirmationToken(
-        TOKEN,
-        ConfirmationAction.CANCEL,
-        null,
-        bookingId,
-        null,
-        null,
-        null,
-        new BigDecimal(refund),
-        "EUR",
-        NOW.minus(Duration.ofMinutes(5)),
-        NOW.plus(Duration.ofMinutes(5)),
-        usedAt);
+    return cancelToken(NOW.plus(Duration.ofMinutes(5)), usedAt, bookingId, refund);
+  }
+
+  private static ConfirmationToken cancelToken(
+      Instant expiresAt, Instant usedAt, long bookingId, String refund) {
+    ConfirmationToken token =
+        ConfirmationToken.forCancellation(
+            TOKEN,
+            bookingId,
+            new BigDecimal(refund),
+            "EUR",
+            NOW.minus(Duration.ofMinutes(5)),
+            expiresAt);
+    if (usedAt != null) {
+      token.markUsed(usedAt);
+    }
+    return token;
   }
 
   @Nested
   class Prepare {
 
     private void flightWithSaver(Flight flight, int saverSeats) {
-      when(flights.findFlight("AU101", DAY)).thenReturn(Optional.of(flight));
-      when(flights.findFare(flight.id(), FareClass.ECONOMY_SAVER))
-          .thenReturn(Optional.of(fare(FareClass.ECONOMY_SAVER, "89.00", saverSeats)));
+      when(flightService.findFlight("AU101", DAY)).thenReturn(flight);
+      when(flightService.isBookable(flight)).thenReturn(true);
+      when(flightService.findFare(flight, FareClass.ECONOMY_SAVER))
+          .thenReturn(fare(flight, FareClass.ECONOMY_SAVER, "89.00", saverSeats));
     }
 
     private PreparedBooking prepare(int passengerCount) {
@@ -144,15 +160,16 @@ class BookingServiceTest {
       prepare(2);
 
       ArgumentCaptor<ConfirmationToken> stored = ArgumentCaptor.forClass(ConfirmationToken.class);
-      verify(tokens).insert(stored.capture());
+      verify(tokens).save(stored.capture());
       ConfirmationToken token = stored.getValue();
-      assertThat(token.action()).isEqualTo(ConfirmationAction.BOOK);
-      assertThat(token.fareId()).isEqualTo(10L);
-      assertThat(token.passengerCount()).isEqualTo(2);
-      assertThat(token.quotedAmount()).isEqualByComparingTo("178.00");
-      assertThat(token.contactEmail()).isEqualTo("jane.doe@example.com");
-      assertThat(token.expiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(10)));
-      assertThat(token.usedAt()).isNull();
+      assertThat(token.getToken()).isEqualTo(TOKEN);
+      assertThat(token.getAction()).isEqualTo(ConfirmationAction.BOOK);
+      assertThat(token.getFareId()).isEqualTo(10L);
+      assertThat(token.getPassengerCount()).isEqualTo(2);
+      assertThat(token.getQuotedAmount()).isEqualByComparingTo("178.00");
+      assertThat(token.getContactEmail()).isEqualTo("jane.doe@example.com");
+      assertThat(token.getExpiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(10)));
+      assertThat(token.getUsedAt()).isNull();
     }
 
     @Test
@@ -162,31 +179,35 @@ class BookingServiceTest {
 
       prepare(1);
 
-      verify(flights, never()).decrementSeats(anyLong(), anyInt());
-      verify(bookings, never()).insert(any(), anyLong(), any(), anyInt(), any(), any(), any());
+      verify(flightService, never()).reserveSeats(anyLong(), anyInt());
+      verify(bookings, never()).save(any());
     }
 
     @Test
     void unknownFlightIsFlightNotFound() {
-      when(flights.findFlight("AU101", DAY)).thenReturn(Optional.empty());
+      when(flightService.findFlight("AU101", DAY))
+          .thenThrow(new BookingException(ErrorCode.FLIGHT_NOT_FOUND, "No flight AU101"));
 
       assertCode(() -> prepare(1), ErrorCode.FLIGHT_NOT_FOUND);
     }
 
     @Test
-    void cancelledFlightIsNotBookable() {
-      when(flights.findFlight("AU101", DAY))
-          .thenReturn(Optional.of(flight(DEPARTURE, "CANCELLED")));
+    void aFlightFlightServiceCallsNotBookableIsRefused() {
+      Flight cancelled = flight(DEPARTURE, "CANCELLED");
+      when(flightService.findFlight("AU101", DAY)).thenReturn(cancelled);
+      when(flightService.isBookable(cancelled)).thenReturn(false);
 
       assertCode(() -> prepare(1), ErrorCode.FLIGHT_NOT_BOOKABLE);
     }
 
     @Test
-    void flightInsideTheTwoHourCutoffIsNotBookable() {
+    void aFlightInsideTheCutoffIsRefusedAndNoTokenIsIssued() {
       Flight soon = flight(NOW.plus(Duration.ofHours(1)), "SCHEDULED");
-      when(flights.findFlight("AU101", DAY)).thenReturn(Optional.of(soon));
+      when(flightService.findFlight("AU101", DAY)).thenReturn(soon);
+      when(flightService.isBookable(soon)).thenReturn(false);
 
       assertCode(() -> prepare(1), ErrorCode.FLIGHT_NOT_BOOKABLE);
+      verify(tokens, never()).save(any());
     }
 
     @Test
@@ -194,14 +215,16 @@ class BookingServiceTest {
       flightWithSaver(flight(), 1);
 
       assertCode(() -> prepare(2), ErrorCode.NOT_ENOUGH_SEATS);
-      verify(tokens, never()).insert(any());
+      verify(tokens, never()).save(any());
     }
 
     @Test
     void fareClassTheFlightDoesNotSellIsAValidationError() {
       Flight flight = flight();
-      when(flights.findFlight("AU101", DAY)).thenReturn(Optional.of(flight));
-      when(flights.findFare(flight.id(), FareClass.ECONOMY_SAVER)).thenReturn(Optional.empty());
+      when(flightService.findFlight("AU101", DAY)).thenReturn(flight);
+      when(flightService.isBookable(flight)).thenReturn(true);
+      when(flightService.findFare(flight, FareClass.ECONOMY_SAVER))
+          .thenThrow(new BookingException(ErrorCode.VALIDATION_ERROR, "fareClass is not sold"));
 
       assertCode(() -> prepare(1), ErrorCode.VALIDATION_ERROR);
     }
@@ -289,193 +312,193 @@ class BookingServiceTest {
 
     private final Fare saver = fare(FareClass.ECONOMY_SAVER, "89.00", 6);
 
-    private void flightIsBookable() {
-      when(flights.findFareById(saver.id())).thenReturn(Optional.of(saver));
-      when(flights.findFlightById(1L)).thenReturn(Optional.of(flight()));
+    private void fareFound(boolean flightBookable) {
+      when(flightService.getFare(saver.getId())).thenReturn(saver);
+      when(flightService.isBookable(saver.getFlight())).thenReturn(flightBookable);
     }
 
     private void unusedTokenFound() {
-      when(tokens.findForUpdate(TOKEN)).thenReturn(Optional.of(bookToken(null, null)));
+      when(tokens.findForUpdateByToken(TOKEN)).thenReturn(Optional.of(bookToken(null, null)));
+    }
+
+    /** What the database does on save: gives the new booking its id. */
+    private void bookingSavedWithId(long id) {
+      when(bookings.save(any(Booking.class)))
+          .thenAnswer(call -> {
+            Booking saved = call.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", id);
+            return saved;
+          });
     }
 
     @Test
     void validTokenCreatesTheBookingTakesSeatsAndMarksTheTokenUsedWithItsBooking() {
-      flightIsBookable();
-      unusedTokenFound();
-      when(flights.decrementSeats(saver.id(), 1)).thenReturn(true);
+      fareFound(true);
+      ConfirmationToken token = bookToken(null, null);
+      when(tokens.findForUpdateByToken(TOKEN)).thenReturn(Optional.of(token));
       when(generator.newReference()).thenReturn("K7Q2ZP");
-      when(bookings.insert(
-              "K7Q2ZP", saver.id(), "jane.doe@example.com", 1, new BigDecimal("89.00"), "EUR", NOW))
-          .thenReturn(Optional.of(100L));
-      when(bookings.findById(100L))
-          .thenReturn(Optional.of(booking(FareClass.ECONOMY_SAVER, flight())));
-      when(bookings.findPassengers(100L)).thenReturn(JANE);
+      bookingSavedWithId(100L);
 
       BookingView view = service.confirmBooking(TOKEN);
 
       assertThat(view.reference()).isEqualTo("K7Q2ZP");
       assertThat(view.status()).isEqualTo("CONFIRMED");
       assertThat(view.passengers()).isEqualTo(JANE);
-      verify(bookings).insertPassengers(100L, JANE);
-      verify(tokens).markBooked(TOKEN, 100L, NOW);
+      assertThat(view.totalPrice().amount()).isEqualByComparingTo("89.00");
+      verify(flightService).reserveSeats(saver.getId(), 1);
+      ArgumentCaptor<Booking> saved = ArgumentCaptor.forClass(Booking.class);
+      verify(bookings).save(saved.capture());
+      assertThat(saved.getValue().getFare()).isSameAs(saver);
+      assertThat(saved.getValue().getContactEmail()).isEqualTo(EMAIL);
+      assertThat(saved.getValue().getPassengerCount()).isEqualTo(1);
+      assertThat(saved.getValue().getCreatedAt()).isEqualTo(NOW);
+      assertThat(token.getUsedAt()).isEqualTo(NOW);
+      assertThat(token.getBookingId()).isEqualTo(100L);
+    }
+
+    @Test
+    void passengersAreSavedInOrderNumberedFromOne() {
+      fareFound(true);
+      ConfirmationToken token =
+          ConfirmationToken.forBooking(
+              TOKEN,
+              saver.getId(),
+              EMAIL,
+              List.of(new PassengerName("Jane", "Doe"), new PassengerName("John", "Doe")),
+              new BigDecimal("178.00"),
+              "EUR",
+              NOW.minus(Duration.ofMinutes(5)),
+              NOW.plus(Duration.ofMinutes(5)));
+      when(tokens.findForUpdateByToken(TOKEN)).thenReturn(Optional.of(token));
+      when(generator.newReference()).thenReturn("K7Q2ZP");
+      bookingSavedWithId(100L);
+
+      service.confirmBooking(TOKEN);
+
+      ArgumentCaptor<Booking> saved = ArgumentCaptor.forClass(Booking.class);
+      verify(bookings).save(saved.capture());
+      assertThat(saved.getValue().getPassengerCount()).isEqualTo(2);
+      assertThat(saved.getValue().getPassengers())
+          .extracting(Passenger::getPosition, Passenger::getFirstName)
+          .containsExactly(
+              org.assertj.core.groups.Tuple.tuple(1, "Jane"),
+              org.assertj.core.groups.Tuple.tuple(2, "John"));
+      verify(flightService).reserveSeats(saver.getId(), 2);
     }
 
     @Test
     void tokenIsStillValidOneSecondBeforeItExpires() {
-      Instant almostExpired = NOW.plusSeconds(1);
-      ConfirmationToken token =
-          new ConfirmationToken(
-              TOKEN,
-              ConfirmationAction.BOOK,
-              10L,
-              null,
-              "jane.doe@example.com",
-              JANE,
-              1,
-              new BigDecimal("89.00"),
-              "EUR",
-              NOW.minus(Duration.ofMinutes(10)),
-              almostExpired,
-              null);
-      when(tokens.findForUpdate(TOKEN)).thenReturn(Optional.of(token));
-      flightIsBookable();
-      when(flights.decrementSeats(saver.id(), 1)).thenReturn(true);
+      when(tokens.findForUpdateByToken(TOKEN))
+          .thenReturn(Optional.of(bookToken(NOW.plusSeconds(1), null, null)));
+      fareFound(true);
       when(generator.newReference()).thenReturn("K7Q2ZP");
-      when(bookings.insert(any(), anyLong(), any(), anyInt(), any(), any(), any()))
-          .thenReturn(Optional.of(100L));
-      when(bookings.findById(100L))
-          .thenReturn(Optional.of(booking(FareClass.ECONOMY_SAVER, flight())));
+      bookingSavedWithId(100L);
 
       assertThat(service.confirmBooking(TOKEN).reference()).isEqualTo("K7Q2ZP");
     }
 
     @Test
     void tokenIsExpiredAtItsExpiryTimeAndNothingIsBooked() {
-      ConfirmationToken token =
-          new ConfirmationToken(
-              TOKEN,
-              ConfirmationAction.BOOK,
-              10L,
-              null,
-              "jane.doe@example.com",
-              JANE,
-              1,
-              new BigDecimal("89.00"),
-              "EUR",
-              NOW.minus(Duration.ofMinutes(10)),
-              NOW,
-              null);
-      when(tokens.findForUpdate(TOKEN)).thenReturn(Optional.of(token));
+      ConfirmationToken expired = bookToken(NOW, null, null);
+      when(tokens.findForUpdateByToken(TOKEN)).thenReturn(Optional.of(expired));
 
       assertCode(() -> service.confirmBooking(TOKEN), ErrorCode.TOKEN_EXPIRED);
-      verify(flights, never()).decrementSeats(anyLong(), anyInt());
-      verify(tokens, never()).markBooked(any(), anyLong(), any());
+      verify(flightService, never()).reserveSeats(anyLong(), anyInt());
+      verify(bookings, never()).save(any());
+      assertThat(expired.getUsedAt()).isNull();
     }
 
     @Test
     void unknownTokenIsTokenInvalid() {
-      when(tokens.findForUpdate(TOKEN)).thenReturn(Optional.empty());
+      when(tokens.findForUpdateByToken(TOKEN)).thenReturn(Optional.empty());
 
       assertCode(() -> service.confirmBooking(TOKEN), ErrorCode.TOKEN_INVALID);
     }
 
     @Test
     void aCancelTokenCannotConfirmABooking() {
-      when(tokens.findForUpdate(TOKEN)).thenReturn(Optional.of(cancelToken(null, 100L, "0.00")));
+      when(tokens.findForUpdateByToken(TOKEN))
+          .thenReturn(Optional.of(cancelToken(null, 100L, "0.00")));
 
       assertCode(() -> service.confirmBooking(TOKEN), ErrorCode.TOKEN_INVALID);
     }
 
     @Test
     void confirmingAgainWithAUsedTokenReturnsTheSameBookingWithoutTakingSeatsAgain() {
-      when(tokens.findForUpdate(TOKEN)).thenReturn(Optional.of(bookToken(NOW, 100L)));
-      when(bookings.findById(100L))
+      when(tokens.findForUpdateByToken(TOKEN)).thenReturn(Optional.of(bookToken(NOW, 100L)));
+      when(bookings.findWithFlightById(100L))
           .thenReturn(Optional.of(booking(FareClass.ECONOMY_SAVER, flight())));
-      when(bookings.findPassengers(100L)).thenReturn(JANE);
 
       BookingView view = service.confirmBooking(TOKEN);
 
       assertThat(view.reference()).isEqualTo("K7Q2ZP");
-      verify(flights, never()).decrementSeats(anyLong(), anyInt());
-      verify(bookings, never()).insert(any(), anyLong(), any(), anyInt(), any(), any(), any());
-      verify(tokens, never()).markBooked(any(), anyLong(), any());
+      assertThat(view.passengers()).isEqualTo(JANE);
+      verify(flightService, never()).reserveSeats(anyLong(), anyInt());
+      verify(bookings, never()).save(any());
     }
 
     @Test
     void aUsedTokenStillReturnsTheBookingAfterItsExpiryTime() {
       ConfirmationToken expiredButUsed =
-          new ConfirmationToken(
-              TOKEN,
-              ConfirmationAction.BOOK,
-              10L,
-              100L,
-              "jane.doe@example.com",
-              JANE,
-              1,
-              new BigDecimal("89.00"),
-              "EUR",
-              NOW.minus(Duration.ofHours(2)),
-              NOW.minus(Duration.ofHours(1)),
-              NOW.minus(Duration.ofMinutes(90)));
-      when(tokens.findForUpdate(TOKEN)).thenReturn(Optional.of(expiredButUsed));
-      when(bookings.findById(100L))
+          bookToken(NOW.minus(Duration.ofHours(1)), NOW.minus(Duration.ofMinutes(90)), 100L);
+      when(tokens.findForUpdateByToken(TOKEN)).thenReturn(Optional.of(expiredButUsed));
+      when(bookings.findWithFlightById(100L))
           .thenReturn(Optional.of(booking(FareClass.ECONOMY_SAVER, flight())));
-      when(bookings.findPassengers(100L)).thenReturn(JANE);
 
       assertThat(service.confirmBooking(TOKEN).reference()).isEqualTo("K7Q2ZP");
     }
 
     @Test
     void seatsSoldOutSinceTheSummaryMeansNotEnoughSeatsAndNoBooking() {
-      flightIsBookable();
-      unusedTokenFound();
-      when(flights.decrementSeats(saver.id(), 1)).thenReturn(false);
+      fareFound(true);
+      ConfirmationToken token = bookToken(null, null);
+      when(tokens.findForUpdateByToken(TOKEN)).thenReturn(Optional.of(token));
+      doThrow(new BookingException(ErrorCode.NOT_ENOUGH_SEATS, "no seats"))
+          .when(flightService)
+          .reserveSeats(saver.getId(), 1);
 
       assertCode(() -> service.confirmBooking(TOKEN), ErrorCode.NOT_ENOUGH_SEATS);
-      verify(bookings, never()).insert(any(), anyLong(), any(), anyInt(), any(), any(), any());
-      verify(tokens, never()).markBooked(any(), anyLong(), any());
+      verify(bookings, never()).save(any());
+      assertThat(token.getUsedAt()).isNull();
     }
 
     @Test
-    void flightThatEnteredTheCutoffSincePrepareIsNotBookableAndNoSeatsAreTaken() {
-      when(flights.findFareById(saver.id())).thenReturn(Optional.of(saver));
-      when(flights.findFlightById(1L))
-          .thenReturn(Optional.of(flight(NOW.plus(Duration.ofMinutes(90)), "SCHEDULED")));
+    void flightThatIsNoLongerBookableMeansNoSeatsAreTaken() {
+      fareFound(false);
       unusedTokenFound();
 
       assertCode(() -> service.confirmBooking(TOKEN), ErrorCode.FLIGHT_NOT_BOOKABLE);
-      verify(flights, never()).decrementSeats(anyLong(), anyInt());
+      verify(flightService, never()).reserveSeats(anyLong(), anyInt());
+      verify(bookings, never()).save(any());
     }
 
     @Test
     void aReferenceCollisionIsRetriedWithANewReference() {
-      flightIsBookable();
+      fareFound(true);
       unusedTokenFound();
-      when(flights.decrementSeats(saver.id(), 1)).thenReturn(true);
       when(generator.newReference()).thenReturn("AAAAAA", "BBBBBB");
-      when(bookings.insert(eq("AAAAAA"), anyLong(), any(), anyInt(), any(), any(), any()))
-          .thenReturn(Optional.empty());
-      when(bookings.insert(eq("BBBBBB"), anyLong(), any(), anyInt(), any(), any(), any()))
-          .thenReturn(Optional.of(100L));
-      when(bookings.findById(100L))
-          .thenReturn(Optional.of(booking(FareClass.ECONOMY_SAVER, flight())));
+      when(bookings.existsByReference("AAAAAA")).thenReturn(true);
+      when(bookings.existsByReference("BBBBBB")).thenReturn(false);
+      bookingSavedWithId(100L);
 
       service.confirmBooking(TOKEN);
 
-      verify(tokens).markBooked(TOKEN, 100L, NOW);
+      ArgumentCaptor<Booking> saved = ArgumentCaptor.forClass(Booking.class);
+      verify(bookings).save(saved.capture());
+      assertThat(saved.getValue().getReference()).isEqualTo("BBBBBB");
     }
 
     @Test
     void givesUpAfterThreeReferenceCollisions() {
-      flightIsBookable();
+      fareFound(true);
       unusedTokenFound();
-      when(flights.decrementSeats(saver.id(), 1)).thenReturn(true);
       when(generator.newReference()).thenReturn("AAAAAA");
-      when(bookings.insert(any(), anyLong(), any(), anyInt(), any(), any(), any()))
-          .thenReturn(Optional.empty());
+      when(bookings.existsByReference("AAAAAA")).thenReturn(true);
 
       assertThatThrownBy(() -> service.confirmBooking(TOKEN))
           .isInstanceOf(IllegalStateException.class);
+      verify(generator, times(3)).newReference();
+      verify(bookings, never()).save(any());
     }
 
     @Test
@@ -491,20 +514,20 @@ class BookingServiceTest {
 
     @Test
     void returnsTheBookingForReferenceAndEmailNormalisingCase() {
-      when(bookings.findByReferenceAndEmail("K7Q2ZP", "jane.doe@example.com"))
+      when(bookings.findByReferenceAndContactEmail("K7Q2ZP", "jane.doe@example.com"))
           .thenReturn(Optional.of(booking(FareClass.ECONOMY_SAVER, flight())));
-      when(bookings.findPassengers(100L)).thenReturn(JANE);
 
       BookingView view = service.getBooking("k7q2zp", " Jane.Doe@Example.com ");
 
       assertThat(view.reference()).isEqualTo("K7Q2ZP");
       assertThat(view.totalPrice().amount()).isEqualByComparingTo("159.00");
+      assertThat(view.passengers()).isEqualTo(JANE);
       assertThat(view.refundAmount()).isNull();
     }
 
     @Test
     void wrongReferenceOrWrongEmailGiveTheSameBookingNotFoundAnswer() {
-      when(bookings.findByReferenceAndEmail(any(), any())).thenReturn(Optional.empty());
+      when(bookings.findByReferenceAndContactEmail(any(), any())).thenReturn(Optional.empty());
 
       String wrongReference = messageOf(() -> service.getBooking("ZZZZZZ", "jane.doe@example.com"));
       String wrongEmail = messageOf(() -> service.getBooking("K7Q2ZP", "other@example.com"));
@@ -519,7 +542,7 @@ class BookingServiceTest {
       assertCode(() -> service.getBooking("K7Q2", "jane@example.com"), ErrorCode.VALIDATION_ERROR);
       assertCode(() -> service.getBooking("K7Q2ZP", "jane"), ErrorCode.VALIDATION_ERROR);
       assertCode(() -> service.getBooking(null, null), ErrorCode.VALIDATION_ERROR);
-      verify(bookings, never()).findByReferenceAndEmail(any(), any());
+      verify(bookings, never()).findByReferenceAndContactEmail(any(), any());
     }
 
     @Test
@@ -527,12 +550,12 @@ class BookingServiceTest {
       assertCode(() -> service.listBookings("jane@example.com", " "), ErrorCode.VALIDATION_ERROR);
       assertCode(() -> service.listBookings("jane@example.com", null), ErrorCode.VALIDATION_ERROR);
       assertCode(() -> service.listBookings("bad", "Doe"), ErrorCode.VALIDATION_ERROR);
-      verify(bookings, never()).findByEmailAndLastName(any(), any(), anyInt());
+      verify(bookings, never()).findByEmailAndLastName(any(), any(), any());
     }
 
     @Test
     void listReturnsReferencesAndFlightsOnlyAndAsksForAtMost20() {
-      when(bookings.findByEmailAndLastName("jane.doe@example.com", "Doe", 20))
+      when(bookings.findByEmailAndLastName("jane.doe@example.com", "Doe", Limit.of(20)))
           .thenReturn(List.of(booking(FareClass.ECONOMY_FLEX, flight())));
 
       BookingList list = service.listBookings("Jane.Doe@example.com", "Doe");
@@ -542,12 +565,11 @@ class BookingServiceTest {
       assertThat(line.reference()).isEqualTo("K7Q2ZP");
       assertThat(line.flightNumber()).isEqualTo("AU101");
       assertThat(line.departureTime().toString()).isEqualTo("2026-12-20T08:30+01:00");
-      verify(bookings, never()).findPassengers(anyLong());
     }
 
     @Test
     void listWithNoMatchIsAnEmptyListNotAnError() {
-      when(bookings.findByEmailAndLastName(any(), any(), anyInt())).thenReturn(List.of());
+      when(bookings.findByEmailAndLastName(any(), any(), any())).thenReturn(List.of());
 
       assertThat(service.listBookings("nobody@example.com", "Nobody").bookings()).isEmpty();
     }
@@ -560,14 +582,20 @@ class BookingServiceTest {
   @Nested
   class CancelFirstCall {
 
-    private void bookingFound(BookingRow row) {
-      when(bookings.findByReferenceAndEmail("K7Q2ZP", "jane.doe@example.com"))
-          .thenReturn(Optional.of(row));
+    private void bookingFound(Booking found) {
+      when(bookings.findByReferenceAndContactEmail("K7Q2ZP", "jane.doe@example.com"))
+          .thenReturn(Optional.of(found));
+    }
+
+    private void cutoffNotReached(Booking found) {
+      when(flightService.isBeyondCutoff(found.getFare().getFlight())).thenReturn(true);
     }
 
     @Test
     void saverFareQuotesAZeroRefundAndIssuesATokenWithoutCancelling() {
-      bookingFound(booking(FareClass.ECONOMY_SAVER, flight()));
+      Booking saver = booking(FareClass.ECONOMY_SAVER, flight());
+      bookingFound(saver);
+      cutoffNotReached(saver);
       when(generator.newToken()).thenReturn(TOKEN);
 
       CancelResult result = service.cancelBooking("K7Q2ZP", "jane.doe@example.com", null);
@@ -577,13 +605,15 @@ class BookingServiceTest {
       assertThat(result.refundable()).isFalse();
       assertThat(result.confirmationToken()).isEqualTo(TOKEN);
       assertThat(result.expiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(10)));
-      verify(bookings, never()).markCancelled(anyLong(), any(), any());
-      verify(flights, never()).incrementSeats(anyLong(), anyInt());
+      assertThat(saver.isCancelled()).isFalse();
+      verify(flightService, never()).releaseSeats(anyLong(), anyInt());
     }
 
     @Test
     void refundableFareQuotesTheFullTotal() {
-      bookingFound(booking(FareClass.ECONOMY_FLEX, flight()));
+      Booking flex = booking(FareClass.ECONOMY_FLEX, flight());
+      bookingFound(flex);
+      cutoffNotReached(flex);
       when(generator.newToken()).thenReturn(TOKEN);
 
       CancelResult result = service.cancelBooking("K7Q2ZP", "jane.doe@example.com", "");
@@ -593,21 +623,35 @@ class BookingServiceTest {
 
     @Test
     void theTokenIsBoundToTheCancelActionAndThisBooking() {
-      bookingFound(booking(FareClass.ECONOMY_FLEX, flight()));
+      Booking flex = booking(FareClass.ECONOMY_FLEX, flight());
+      bookingFound(flex);
+      cutoffNotReached(flex);
       when(generator.newToken()).thenReturn(TOKEN);
 
       service.cancelBooking("K7Q2ZP", "jane.doe@example.com", null);
 
       ArgumentCaptor<ConfirmationToken> stored = ArgumentCaptor.forClass(ConfirmationToken.class);
-      verify(tokens).insert(stored.capture());
-      assertThat(stored.getValue().action()).isEqualTo(ConfirmationAction.CANCEL);
-      assertThat(stored.getValue().bookingId()).isEqualTo(100L);
-      assertThat(stored.getValue().quotedAmount()).isEqualByComparingTo("159.00");
+      verify(tokens).save(stored.capture());
+      assertThat(stored.getValue().getAction()).isEqualTo(ConfirmationAction.CANCEL);
+      assertThat(stored.getValue().getBookingId()).isEqualTo(100L);
+      assertThat(stored.getValue().getQuotedAmount()).isEqualByComparingTo("159.00");
+    }
+
+    @Test
+    void theFirstCallDoesNotTakeTheRowLock() {
+      Booking flex = booking(FareClass.ECONOMY_FLEX, flight());
+      bookingFound(flex);
+      cutoffNotReached(flex);
+      when(generator.newToken()).thenReturn(TOKEN);
+
+      service.cancelBooking("K7Q2ZP", "jane.doe@example.com", null);
+
+      verify(bookings, never()).findForUpdateByReferenceAndContactEmail(any(), any());
     }
 
     @Test
     void wrongReferenceOrEmailIsBookingNotFound() {
-      when(bookings.findByReferenceAndEmail(any(), any())).thenReturn(Optional.empty());
+      when(bookings.findByReferenceAndContactEmail(any(), any())).thenReturn(Optional.empty());
 
       assertCode(
           () -> service.cancelBooking("K7Q2ZP", "other@example.com", null),
@@ -616,23 +660,7 @@ class BookingServiceTest {
 
     @Test
     void alreadyCancelledBookingIsRejected() {
-      BookingRow cancelled =
-          new BookingRow(
-              100L,
-              "K7Q2ZP",
-              "jane.doe@example.com",
-              1,
-              new BigDecimal("159.00"),
-              "EUR",
-              "CANCELLED",
-              new BigDecimal("159.00"),
-              NOW,
-              NOW,
-              11L,
-              FareClass.ECONOMY_FLEX,
-              true,
-              flight());
-      bookingFound(cancelled);
+      bookingFound(cancelledBooking());
 
       assertCode(
           () -> service.cancelBooking("K7Q2ZP", "jane.doe@example.com", null),
@@ -641,19 +669,23 @@ class BookingServiceTest {
 
     @Test
     void flightInsideTheCutoffCannotBeCancelled() {
-      bookingFound(
-          booking(FareClass.ECONOMY_FLEX, flight(NOW.plus(Duration.ofHours(1)), "SCHEDULED")));
+      Booking soon =
+          booking(FareClass.ECONOMY_FLEX, flight(NOW.plus(Duration.ofHours(1)), "SCHEDULED"));
+      bookingFound(soon);
+      when(flightService.isBeyondCutoff(soon.getFare().getFlight())).thenReturn(false);
 
       assertCode(
           () -> service.cancelBooking("K7Q2ZP", "jane.doe@example.com", null),
           ErrorCode.CANCELLATION_NOT_ALLOWED);
-      verify(tokens, never()).insert(any());
+      verify(tokens, never()).save(any());
     }
 
     @Test
     void departedFlightCannotBeCancelled() {
-      bookingFound(
-          booking(FareClass.ECONOMY_FLEX, flight(NOW.minus(Duration.ofHours(3)), "DEPARTED")));
+      Booking departed =
+          booking(FareClass.ECONOMY_FLEX, flight(NOW.minus(Duration.ofHours(3)), "DEPARTED"));
+      bookingFound(departed);
+      when(flightService.isBeyondCutoff(departed.getFare().getFlight())).thenReturn(false);
 
       assertCode(
           () -> service.cancelBooking("K7Q2ZP", "jane.doe@example.com", null),
@@ -664,33 +696,20 @@ class BookingServiceTest {
   @Nested
   class CancelSecondCall {
 
-    private BookingRow row = booking(FareClass.ECONOMY_FLEX, flight());
+    private Booking row = booking(FareClass.ECONOMY_FLEX, flight());
 
+    /** The second call reads the booking with the row lock, as its very first load. */
     private void bookingFound() {
-      when(bookings.findByReferenceAndEmail("K7Q2ZP", "jane.doe@example.com"))
+      when(bookings.findForUpdateByReferenceAndContactEmail("K7Q2ZP", "jane.doe@example.com"))
           .thenReturn(Optional.of(row));
     }
 
-    private void tokenFound(ConfirmationToken token) {
-      when(tokens.findForUpdate(TOKEN)).thenReturn(Optional.of(token));
+    private void cutoffNotReached() {
+      when(flightService.isBeyondCutoff(row.getFare().getFlight())).thenReturn(true);
     }
 
-    private BookingRow cancelledRow() {
-      return new BookingRow(
-          100L,
-          "K7Q2ZP",
-          "jane.doe@example.com",
-          1,
-          new BigDecimal("159.00"),
-          "EUR",
-          "CANCELLED",
-          new BigDecimal("159.00"),
-          NOW.minus(Duration.ofDays(1)),
-          NOW,
-          11L,
-          FareClass.ECONOMY_FLEX,
-          true,
-          flight());
+    private void tokenFound(ConfirmationToken token) {
+      when(tokens.findForUpdateByToken(TOKEN)).thenReturn(Optional.of(token));
     }
 
     private CancelResult cancelWithToken() {
@@ -700,9 +719,9 @@ class BookingServiceTest {
     @Test
     void validTokenCancelsWithTheQuotedRefundMarksTheTokenUsedAndGivesTheSeatsBack() {
       bookingFound();
-      tokenFound(cancelToken(null, 100L, "159.00"));
-      when(bookings.markCancelled(100L, NOW, new BigDecimal("159.00"))).thenReturn(true);
-      when(bookings.findById(100L)).thenReturn(Optional.of(cancelledRow()));
+      cutoffNotReached();
+      ConfirmationToken token = cancelToken(null, 100L, "159.00");
+      tokenFound(token);
 
       CancelResult result = cancelWithToken();
 
@@ -710,52 +729,56 @@ class BookingServiceTest {
       assertThat(result.refundAmount().amount()).isEqualByComparingTo("159.00");
       assertThat(result.cancelledAt()).isEqualTo(NOW);
       assertThat(result.confirmationToken()).isNull();
-      verify(tokens).markUsed(TOKEN, NOW);
-      verify(flights).incrementSeats(11L, 1);
+      assertThat(row.isCancelled()).isTrue();
+      assertThat(row.getRefundAmount()).isEqualByComparingTo("159.00");
+      assertThat(token.getUsedAt()).isEqualTo(NOW);
+      verify(flightService).releaseSeats(11L, 1);
+    }
+
+    @Test
+    void theBookingIsLockedBeforeTheTokenAndNeverReadWithoutTheLockFirst() {
+      bookingFound();
+      cutoffNotReached();
+      tokenFound(cancelToken(null, 100L, "159.00"));
+
+      cancelWithToken();
+
+      InOrder order = inOrder(bookings, tokens);
+      order.verify(bookings).findForUpdateByReferenceAndContactEmail(any(), any());
+      order.verify(tokens).findForUpdateByToken(TOKEN);
+      // An unlocked load first would make Hibernate keep a possibly stale CONFIRMED booking.
+      verify(bookings, never()).findByReferenceAndContactEmail(any(), any());
+      verify(bookings, never()).findWithFlightById(any());
     }
 
     @Test
     void repeatingTheCallWithTheUsedTokenReturnsTheSameResultWithoutReleasingSeatsAgain() {
+      row = cancelledBooking();
       bookingFound();
       tokenFound(cancelToken(NOW, 100L, "159.00"));
-      when(bookings.findById(100L)).thenReturn(Optional.of(cancelledRow()));
 
       CancelResult result = cancelWithToken();
 
       assertThat(result.stage()).isEqualTo(CancelStage.CANCELLED);
       assertThat(result.refundAmount().amount()).isEqualByComparingTo("159.00");
-      verify(flights, never()).incrementSeats(anyLong(), anyInt());
-      verify(bookings, never()).markCancelled(anyLong(), any(), any());
+      verify(flightService, never()).releaseSeats(anyLong(), anyInt());
     }
 
     @Test
     void tokenIsExpiredAtItsExpiryTimeAndNothingIsCancelled() {
       bookingFound();
-      ConfirmationToken atExpiry =
-          new ConfirmationToken(
-              TOKEN,
-              ConfirmationAction.CANCEL,
-              null,
-              100L,
-              null,
-              null,
-              null,
-              new BigDecimal("159.00"),
-              "EUR",
-              NOW.minus(Duration.ofMinutes(10)),
-              NOW,
-              null);
+      ConfirmationToken atExpiry = cancelToken(NOW, null, 100L, "159.00");
       tokenFound(atExpiry);
 
       assertCode(this::cancelWithToken, ErrorCode.TOKEN_EXPIRED);
-      verify(bookings, never()).markCancelled(anyLong(), any(), any());
-      verify(tokens, never()).markUsed(any(), any());
+      assertThat(row.isCancelled()).isFalse();
+      assertThat(atExpiry.getUsedAt()).isNull();
     }
 
     @Test
     void unknownTokenIsTokenInvalid() {
       bookingFound();
-      when(tokens.findForUpdate(TOKEN)).thenReturn(Optional.empty());
+      when(tokens.findForUpdateByToken(TOKEN)).thenReturn(Optional.empty());
 
       assertCode(this::cancelWithToken, ErrorCode.TOKEN_INVALID);
     }
@@ -766,7 +789,7 @@ class BookingServiceTest {
       tokenFound(cancelToken(null, 999L, "0.00"));
 
       assertCode(this::cancelWithToken, ErrorCode.TOKEN_INVALID);
-      verify(bookings, never()).markCancelled(anyLong(), any(), any());
+      assertThat(row.isCancelled()).isFalse();
     }
 
     @Test
@@ -778,40 +801,40 @@ class BookingServiceTest {
     }
 
     @Test
-    void flightThatEnteredTheCutoffSinceTheFirstCallCannotBeCancelled() {
-      row = booking(FareClass.ECONOMY_FLEX, flight(NOW.plus(Duration.ofMinutes(90)), "SCHEDULED"));
-      bookingFound();
-      tokenFound(cancelToken(null, 100L, "159.00"));
+    void wrongReferenceOrEmailIsBookingNotFoundAndTheTokenIsNotRead() {
+      when(bookings.findForUpdateByReferenceAndContactEmail(any(), any()))
+          .thenReturn(Optional.empty());
 
-      assertCode(this::cancelWithToken, ErrorCode.CANCELLATION_NOT_ALLOWED);
-      verify(bookings, never()).markCancelled(anyLong(), any(), any());
-      verify(tokens, never()).markUsed(any(), any());
+      assertCode(this::cancelWithToken, ErrorCode.BOOKING_NOT_FOUND);
+      verify(tokens, never()).findForUpdateByToken(any());
     }
 
     @Test
-    void ifAnotherCallCancelledItFirstTheSeatsAreNotReleasedTwice() {
+    void flightThatEnteredTheCutoffSinceTheFirstCallCannotBeCancelled() {
+      row = booking(FareClass.ECONOMY_FLEX, flight(NOW.plus(Duration.ofMinutes(90)), "SCHEDULED"));
       bookingFound();
-      tokenFound(cancelToken(null, 100L, "159.00"));
-      when(bookings.markCancelled(100L, NOW, new BigDecimal("159.00"))).thenReturn(false);
-      when(bookings.findById(100L)).thenReturn(Optional.of(cancelledRow()));
+      when(flightService.isBeyondCutoff(row.getFare().getFlight())).thenReturn(false);
+      ConfirmationToken token = cancelToken(null, 100L, "159.00");
+      tokenFound(token);
 
-      CancelResult result = cancelWithToken();
-
-      assertThat(result.stage()).isEqualTo(CancelStage.CANCELLED);
-      verify(flights, never()).incrementSeats(anyLong(), anyInt());
+      assertCode(this::cancelWithToken, ErrorCode.CANCELLATION_NOT_ALLOWED);
+      assertThat(row.isCancelled()).isFalse();
+      assertThat(token.getUsedAt()).isNull();
+      verify(flightService, never()).releaseSeats(anyLong(), anyInt());
     }
 
     @Test
     void aFreshTokenOnAnAlreadyCancelledBookingReturnsTheCancelledResultWithoutReleasingSeats() {
-      row = cancelledRow();
+      row = cancelledBooking();
       bookingFound();
-      tokenFound(cancelToken(null, 100L, "159.00"));
+      ConfirmationToken token = cancelToken(null, 100L, "159.00");
+      tokenFound(token);
 
       CancelResult result = cancelWithToken();
 
       assertThat(result.stage()).isEqualTo(CancelStage.CANCELLED);
-      verify(flights, never()).incrementSeats(anyLong(), anyInt());
-      verify(tokens).markUsed(TOKEN, NOW);
+      verify(flightService, never()).releaseSeats(anyLong(), anyInt());
+      assertThat(token.getUsedAt()).isEqualTo(NOW);
     }
   }
 }

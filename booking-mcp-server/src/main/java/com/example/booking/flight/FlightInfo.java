@@ -2,7 +2,7 @@ package com.example.booking.flight;
 
 import java.time.OffsetDateTime;
 
-/** A flight as shown inside a booking. */
+/** A flight as shown inside a booking. Built inside a transaction: it reads lazy airports. */
 public record FlightInfo(
     String flightNumber,
     String origin,
@@ -12,12 +12,14 @@ public record FlightInfo(
     String status) {
 
   public static FlightInfo of(Flight flight) {
+    Airport origin = flight.getOrigin();
+    Airport destination = flight.getDestination();
     return new FlightInfo(
-        flight.flightNumber(),
-        flight.origin(),
-        flight.destination(),
-        FlightService.localTime(flight.departureTime(), flight.originZone()),
-        FlightService.localTime(flight.arrivalTime(), flight.destinationZone()),
-        flight.status());
+        flight.getFlightNumber(),
+        origin.getCode(),
+        destination.getCode(),
+        FlightService.localTime(flight.getDepartureTime(), origin.getTimeZone()),
+        FlightService.localTime(flight.getArrivalTime(), destination.getTimeZone()),
+        flight.getStatus());
   }
 }

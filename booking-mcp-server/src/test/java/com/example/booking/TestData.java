@@ -1,7 +1,9 @@
 package com.example.booking;
 
-import com.example.booking.booking.BookingRow;
+import com.example.booking.booking.Booking;
+import com.example.booking.booking.PassengerName;
 import com.example.booking.config.BookingProperties;
+import com.example.booking.flight.Airport;
 import com.example.booking.flight.Fare;
 import com.example.booking.flight.FareClass;
 import com.example.booking.flight.Flight;
@@ -11,8 +13,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.List;
+import org.springframework.test.util.ReflectionTestUtils;
 
-/** Shared fixtures. "Now" is 2026-12-12 10:00 UTC; the sample flight leaves 8 days later. */
+/**
+ * Shared fixtures. "Now" is 2026-12-12 10:00 UTC; the sample flight leaves 8 days later. Entities
+ * get their ids from the database, so the fixtures set them by reflection.
+ */
 public final class TestData {
 
   public static final Instant NOW = Instant.parse("2026-12-12T10:00:00Z");
@@ -22,6 +29,9 @@ public final class TestData {
 
   public static final ZoneId AMSTERDAM = ZoneId.of("Europe/Amsterdam");
   public static final ZoneId LONDON = ZoneId.of("Europe/London");
+
+  public static final Airport AMS = new Airport("AMS", AMSTERDAM);
+  public static final Airport LHR = new Airport("LHR", LONDON);
 
   /** 08:30 in Amsterdam (+01:00), arriving 08:45 in London (Z). */
   public static final Instant DEPARTURE = Instant.parse("2026-12-20T07:30:00Z");
@@ -33,47 +43,64 @@ public final class TestData {
   }
 
   public static Flight flight(Instant departure, String status) {
-    return new Flight(
-        1L,
-        "AU101",
-        "AMS",
-        "LHR",
-        departure,
-        departure.plus(Duration.ofMinutes(75)),
-        status,
-        0,
-        AMSTERDAM,
-        LONDON);
+    return flight(1L, "AU101", departure, status, 0);
   }
 
+  public static Flight flight(
+      long id, String number, Instant departure, String status, int delayMinutes) {
+    Flight flight =
+        new Flight(
+            number,
+            AMS,
+            LHR,
+            departure,
+            departure.plus(Duration.ofMinutes(75)),
+            status,
+            delayMinutes);
+    return withId(flight, id);
+  }
+
+  /** A fare on the sample flight. */
   public static Fare fare(FareClass fareClass, String price, int seats) {
-    return new Fare(
-        10L + fareClass.ordinal(),
-        1L,
-        fareClass,
-        new BigDecimal(price),
-        "EUR",
-        fareClass != FareClass.ECONOMY_SAVER,
-        seats);
+    return fare(flight(), fareClass, price, seats);
   }
 
-  /** A confirmed booking of one passenger on the sample flight. */
-  public static BookingRow booking(FareClass fareClass, Flight flight) {
-    boolean refundable = fareClass != FareClass.ECONOMY_SAVER;
-    return new BookingRow(
-        100L,
-        "K7Q2ZP",
-        "jane.doe@example.com",
-        1,
-        new BigDecimal("159.00"),
-        "EUR",
-        "CONFIRMED",
-        null,
-        NOW.minus(Duration.ofDays(1)),
-        null,
-        10L + fareClass.ordinal(),
-        fareClass,
-        refundable,
-        flight);
+  public static Fare fare(Flight flight, FareClass fareClass, String price, int seats) {
+    Fare fare =
+        new Fare(
+            flight,
+            fareClass,
+            new BigDecimal(price),
+            "EUR",
+            fareClass != FareClass.ECONOMY_SAVER,
+            seats);
+    return withId(fare, 10L + fareClass.ordinal());
+  }
+
+  /** A confirmed booking of one passenger (Jane Doe) on the sample flight. */
+  public static Booking booking(FareClass fareClass, Flight flight) {
+    Fare fare = fare(flight, fareClass, "159.00", 5);
+    Booking booking =
+        new Booking(
+            "K7Q2ZP",
+            fare,
+            "jane.doe@example.com",
+            new BigDecimal("159.00"),
+            "EUR",
+            NOW.minus(Duration.ofDays(1)),
+            List.of(new PassengerName("Jane", "Doe")));
+    return withId(booking, 100L);
+  }
+
+  /** The same booking, already cancelled by an earlier call. */
+  public static Booking cancelledBooking() {
+    Booking booking = booking(FareClass.ECONOMY_FLEX, flight());
+    booking.cancel(NOW, new BigDecimal("159.00"));
+    return booking;
+  }
+
+  private static <T> T withId(T entity, long id) {
+    ReflectionTestUtils.setField(entity, "id", id);
+    return entity;
   }
 }

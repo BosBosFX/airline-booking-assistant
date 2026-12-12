@@ -13,6 +13,12 @@ spring:
       data-source-properties:
         # Without this the Postgres driver puts the failing row (emails, names) into exception messages.
         logServerErrorDetail: false
+  jpa:
+    # Flyway owns the schema, so Hibernate must never change it.
+    hibernate:
+      ddl-auto: none
+    # No lazy loading in the web layer: services return records, built inside their transaction.
+    open-in-view: false
   flyway:
     schemas: booking
   ai:
