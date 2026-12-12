@@ -52,6 +52,8 @@ curl -sS http://localhost:8081/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_booking","arguments":{"reference":"K7Q2ZP","email":"jane.doe@example.com"}}}'
 ```
 
+The reply is plain JSON (the server is stateless, there is no event stream). The tool result is a JSON string inside it; to read it, pipe the reply through `| jq -r '.result.content[0].text' | jq`.
+
 Demo data (created by the seed migration; dates are relative to the day the database was created, so the example dates in this file are only illustrative):
 
 | What | Value |
@@ -356,7 +358,7 @@ Second call, the same arguments plus `"confirmationToken":"Zp8Yt..."`:
 ```
 Rules: refund = total if the fare is refundable, else 0. The token is bound to this booking and the CANCEL action. A token call on an already cancelled booking with the same, used token returns the `CANCELLED` result again (idempotent). Errors: `VALIDATION_ERROR`, `BOOKING_NOT_FOUND`, `BOOKING_ALREADY_CANCELLED` (first call only), `CANCELLATION_NOT_ALLOWED`, `TOKEN_INVALID`, `TOKEN_EXPIRED`.
 
-Example error, the first call (no token) on a booking that is already cancelled, `{"reference":"K7Q2ZP","email":"jane.doe@example.com"}`:
+Example error, the first call (no token) on a booking that is already cancelled (for example K7Q2ZP after you cancelled it), `{"reference":"K7Q2ZP","email":"jane.doe@example.com"}`:
 ```json
 {"error": {"code": "BOOKING_ALREADY_CANCELLED", "message": "This booking is already cancelled."}}
 ```
