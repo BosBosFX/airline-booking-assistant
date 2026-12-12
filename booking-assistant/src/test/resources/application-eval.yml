@@ -1,0 +1,9 @@
+# Profile "eval" (with "openai") for the opt-in evaluation with the real model: no stub models.
+# The database and the MCP server come from the test (RealStack); the chat model, embedding model,
+# vector table and similarity threshold are the ones the application ships with.
+app:
+  admin:
+    api-key: eval-admin-key
+  knowledge:
+    # The evaluation ingests on purpose, so it knows the table content.
+    ingest-on-startup: false

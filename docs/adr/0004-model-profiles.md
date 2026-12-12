@@ -12,4 +12,4 @@ Spring profiles `openai` (default via `spring.profiles.default`) and `ollama`. E
 - Provider chosen in code (`@ConditionalOnProperty` beans): more code than the built-in `spring.ai.model.*` selectors.
 
 ## Consequences
-Switching provider means a profile change plus `make ingest`. Each new embedding model needs a Flyway migration for its table. Tool-calling quality differs by model and is checked again in Phase 5.
+Switching provider means a profile change plus `make ingest`. Each new embedding model needs a Flyway migration for its table. Tool-calling quality differs by model and is checked again in Phase 5. The default chat model is `gpt-5.4-mini` (the model the evaluation ran with; `gpt-5-mini` is not available to every key), and `OPENAI_CHAT_MODEL` overrides it. Only the opt-in `make eval` suite (docs/evaluation.md) talks to the real provider outside a running app; it is not part of the default build or of CI.

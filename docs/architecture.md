@@ -84,7 +84,7 @@ sequenceDiagram
   A->>M: tools/call prepare_booking
   M->>D: check flight/fare/seats, insert confirmation_token (BOOK, expires in 10 min)
   M-->>A: summary + confirmationToken + expiresAt
-  L-->>A: "Total 89 EUR for Jane Doe on AU101. Shall I book it? (yes/no)"
+  L-->>A: "AU101, 89 EUR, Jane Doe, contact email jane@example.com. Is the email correct, and shall I book it? (yes/no)"
   A-->>U: summary and question
   U->>A: "yes"
   A->>L: history (includes token from tool result) + "yes"
@@ -110,10 +110,10 @@ sequenceDiagram
 
   U->>A: POST /api/chat {conversationId, "How many cabin bags can I bring?"}
   A->>L: embed question (EmbeddingModel)
-  A->>V: similarity search topK=4, threshold=0.45
+  A->>V: similarity search topK=4, threshold=0.42
   V-->>A: chunks (each text starts with "[Source: baggage.md - Baggage - Cabin baggage]")
   A->>L: system prompt + history + question + policy context
-  L-->>A: "One cabin bag up to 8 kg ... (Source: baggage.md)"
+  L-->>A: "One cabin bag up to 8 kg ..."
   A-->>U: {reply, sources:[{source:"baggage.md", title:"Baggage", section:"Cabin baggage"}]}
   Note over A,L: No chunk above the threshold: the context is empty and the prompt tells the model to say it does not know (sources = []).
 ```
@@ -150,9 +150,9 @@ sequenceDiagram
 
 | Boundary | Control |
 |---|---|
-| Internet to assistant | Only `/api/**` is served. CORS allow-list from `CORS_ALLOWED_ORIGINS` (empty means no cross-origin calls). Request validation: `message` 1 to 2000 chars, `conversationId` must be a UUID (unguessable, so one user cannot continue another user's session). |
-| Admin ingest | `POST /api/admin/ingest` needs `X-Admin-Key`, compared in constant time (`MessageDigest.isEqual`). If `ADMIN_API_KEY` is blank, the endpoint always returns 401 (fail closed). |
-| Assistant to MCP server | The server has no public domain (Railway private networking only). Every request except `/actuator/health` needs `X-API-Key`, checked by a servlet filter in constant time. Missing or wrong key: 401, nothing logged except the outcome. |
+| Internet to assistant | Only `/api/**` is served. Compose publishes the assistant on `127.0.0.1:8080` only (no login or rate limit yet, so it must not be reachable from the network). CORS allow-list from `CORS_ALLOWED_ORIGINS` (empty means no cross-origin calls). Request validation: `message` 1 to 2000 chars, `conversationId` must be a UUID (unguessable, so one user cannot continue another user's session). |
+| Admin ingest | `POST /api/admin/ingest` needs `X-Admin-Key`, checked by an MVC `HandlerInterceptor` on `/api/admin/**` (not a servlet filter, so encoded paths cannot bypass it) and compared in constant time (`MessageDigest.isEqual`). If `ADMIN_API_KEY` is blank, the endpoint always returns 401 (fail closed). |
+| Assistant to MCP server | The server has no public domain (Railway private networking only). Every request except `/actuator/health` needs `X-API-Key`, checked by a servlet filter in constant time. Missing or wrong key: 401, nothing logged except the outcome. Compose also publishes the server on `127.0.0.1:8081` so the MCP Inspector on the same machine can connect (the header is still required); Postgres is not published. |
 | Booking data | Lookup needs reference + email; wrong reference and wrong email give the same `BOOKING_NOT_FOUND` (no oracle). Tools return only the caller's booking. See open question 1 for `list_bookings_by_email`. |
 | State changes | Only through `confirm_booking` / `cancel_booking` with a single-use, expiring token issued by the server. Tokens are random (32 bytes, base64url) and bound to one action and one booking or fare. The assistant also refuses a token that was issued in the same chat request (`ConfirmationGuard`, ADR 0009), so the user's "yes" must come in a new message. |
 | Database | One DB user per app. Each user owns only its own schema. `search_path` is set per app. The `vector` extension is created once by the superuser init script, not by the apps. |
@@ -164,6 +164,9 @@ sequenceDiagram
 
 - **The stream carries the message in the URL.** `GET /api/chat/stream?conversationId=...&message=...` puts the user's text (and the conversation id, which is the key to the stored conversation) in the query string, so a proxy, a load balancer or the hosting platform may write it to an access log, and a browser keeps it in its history. We accept this for the demo because the browser's `EventSource` can only make GET requests without a body, which keeps the web page to a few lines. The application's own logs never contain it: the logs hold no query string, and a test checks that a streamed message does not appear in the captured output. The alternative, if this ever matters, is `POST /api/chat/stream` with a JSON body read through `fetch` and a stream reader (more client code, no `EventSource`). Do not put real personal data in demo messages, and do not turn on access logs for the platform without removing the query string.
 - **The user's yes is checked by structure, not by language.** Code guarantees that the user had a turn between the summary and the action (ADR 0009: a token issued in a chat request cannot be used by `confirm_booking` or `cancel_booking` in the same request, for POST and stream). Code does not decide that the user's next message really was a yes: that stays with the system prompt and the model, so a model that is fooled into reading "maybe" as yes can still confirm in the next turn. A deterministic yes classifier was considered and rejected (ADR 0009).
+- **The model can invent a missing contact email.** The real-model evaluation saw it in 2 of 12 runs of one scenario (four evaluations): `prepare_booking` succeeded with an address the user never gave. The server cannot tell a made-up address from a real one. The mitigation is `summary.contactEmail` plus the prompt rule that asks the user to check it before the yes (ADR 0003 addendum). There is no code guard (a check that the email appears in the user's own messages was considered and not built). Nothing is booked before the user's yes.
+- **No rate limit and no login yet.** The public `/api/chat` spends the OpenAI key. Compose therefore binds it to `127.0.0.1`. A per-IP rate limit is a Phase 4 task (postponed) and comes before any public URL.
+- **The RAG similarity threshold (0.42) is tuned on our small question set only** (30 answerable, 8 unanswerable, one embedding model), see rag.md. An off-topic question can still score above it; the model's "I don't know" rule is the last guard.
 
 ## 5. Guardrails (system prompt outline)
 
@@ -172,15 +175,15 @@ File: `booking-assistant/src/main/resources/prompts/system.st`.
 1. Identity: "You are the booking assistant of Aurora Air (AU), a fictional airline in a demo." Answer in the user's language, briefly. The prompt also states today's date (`{today}`, set per request from the injected `Clock`), because the model has no clock and users say "tomorrow" or "20 Dec". This is the only placeholder, so the file must not contain other curly braces.
 2. Scope: flights, bookings and Aurora Air travel policies. Politely decline anything else.
 3. Truth: flight, price, seat, booking and status data comes **only** from tool results. Never invent flights, prices, references or tokens.
-4. Booking: collect origin, destination, date, passenger first and last names, contact email and fare class. Search, let the user choose, call `prepare_booking`, show the summary (flight, times, fare, passengers, total, expiry) and ask an explicit yes/no question. Call `confirm_booking` **only** after the user's explicit yes in a later message. If the user changes anything, prepare again. Never show the token to the user.
+4. Booking: collect origin, destination, date, passenger first and last names, contact email and fare class. The user may name a city ("London"): the model searches with the airport code, and when the search answers `AIRPORT_NOT_SERVED` with the served airports and exactly one of them is in that city, it searches again with it (a search is read-only, so no consent is needed). A flight number plus a date is used directly (`get_flight_status` and `prepare_booking` take a flight number), without asking for airport codes. Every missing detail is asked for **before** `prepare_booking`; the tool is never called with a missing detail. Search, let the user choose, call `prepare_booking`, show the summary (flight, times, fare, passengers, contact email, total, expiry) and ask the user to check the email (ADR 0003 addendum) and ask an explicit yes/no question. Call `confirm_booking` **only** after the user's explicit yes in a later message. If the user changes anything, prepare again. Never show the token to the user.
 5. Cancel: same pattern with `cancel_booking` (first call without a token, then after the yes, a call with the token).
 
    Code backs rules 4 and 5: the assistant refuses `confirm_booking`, and `cancel_booking` with a token, when the token was issued in the same chat request, and returns `USER_CONFIRMATION_REQUIRED` (a model-readable error: show the summary, wait for the reply). The prompt tells the model what to do when it sees that error.
 6. Privacy: booking lookups need reference + email (plus last name for lists). Never reveal data the user did not prove they own. Do not repeat the full email back unnecessarily.
 7. Errors: relay tool error messages in plain words and suggest the next step (for example, "the offer expired, shall I prepare it again?").
-8. Policies: answer policy questions only from the "Policy context" block and cite the source file, e.g. "(Source: baggage.md)". If the context is empty or does not answer the question, say you don't know and suggest contacting Aurora Air support. Never use general knowledge about real airlines.
+8. Policies: answer policy questions only from the "Policy context" block. The model may name the document it used but does not have to: citations are the structured `sources` field of the response (built from the retrieved chunks), not the model's text. If the context is empty or does not answer the question, say you don't know and suggest contacting Aurora Air support. A yes/no question starts with the right direction (a Saver refund is "No, the refund is 0 EUR", never "Yes" followed by a negative fact). Never use general knowledge about real airlines.
 
-RAG prompt template: the file `booking-assistant/src/main/resources/prompts/rag.st` is the single source of truth (a `QuestionAnswerAdvisor` `promptTemplate` with the placeholders `{query}` and `{question_answer_context}` and no other curly braces). It puts the retrieved chunks under a "Policy context" heading, says they may be empty or unrelated, tells the model to use them only for Aurora Air policy questions and cite the `[Source: ...]` file name, to say it does not know when they do not answer, and to use the tools for flights and bookings.
+RAG prompt template: the file `booking-assistant/src/main/resources/prompts/rag.st` is the single source of truth (a `QuestionAnswerAdvisor` `promptTemplate` with the placeholders `{query}` and `{question_answer_context}` and no other curly braces). It puts the retrieved chunks under a "Policy context" heading, says they may be empty or unrelated, tells the model to use them only for Aurora Air policy questions, to say it does not know when they do not answer, and to use the tools for flights and bookings.
 
 The default template is not used because it tells the model to refuse anything not in the context, which would block tool calls.
 
@@ -192,12 +195,14 @@ The default template is not used because it tells the model to refuse anything n
 | Feature boundary (server) | `booking -> flight` only, through `FlightService`. Flight repositories are package-private. | The compiler enforces the boundary; `BookingServiceTest` mocks one service instead of SQL helpers. `booking` may still hold flight entities (`Booking -> Fare`). |
 | MCP protocol | **STATELESS** (see API notes) | All state (tokens, bookings) is in Postgres; no MCP session to lose on restart. We give up server-to-client requests (sampling, elicitation), which we don't use. |
 | Tool errors | Each tool runs through one helper, `ToolExecutor`, which returns a `CallToolResult` with `isError=true` and `{"error":{"code","message"}}` | One place for error mapping and for the name/duration/outcome log line. If a tool just throws, Spring AI writes the message twice (message plus root cause). |
-| RAG advisor | **`QuestionAnswerAdvisor`** with a custom template, topK 4, threshold 0.45 (configurable) | One class, one builder; the retrieved docs are in the response context for `sources`. `RetrievalAugmentationAdvisor` needs a retriever and an augmenter, and its default empty-context rule replaces the query, which breaks tool use. |
-| Citations | At ingestion time, each chunk's text starts with `[Source: <file> - <title> - <section>]`; the API also returns `sources` from the advisor context | The advisor passes only chunk text to the model (it joins `Document::getText`), so the citation must be in the text. |
+| RAG advisor | **`QuestionAnswerAdvisor`** with a custom template, topK 4, threshold 0.42 (configurable, tuned with the eval) | One class, one builder; the retrieved docs are in the response context for `sources`. `RetrievalAugmentationAdvisor` needs a retriever and an augmenter, and its default empty-context rule replaces the query, which breaks tool use. |
+| Citations | The API returns `sources` (file, title, section) built from the advisor context, so the citation does not depend on what the model writes. Each chunk's text still starts with `[Source: <file> - <title> - <section>]`, so the model may mention the document naturally, but the prompt does not require it | A real-model evaluation showed that models often leave out an in-text "(Source: ...)" even when the answer is right, and `sources` is exact. The stream sends the same list as one `sources` event between the last `token` and `done`. |
 | Memory | `SessionAdvisors` (Session Memory, JDBC), compaction `TurnCountTrigger(20)` + `WindowCompactionStrategy.lastTurns(10)` | Tool calls and tool results are stored in the session, so the token from prepare is still there when the user says yes. |
 | Vector tables | One table per profile: `vector_store_openai` (1536), `vector_store_ollama` (768), both created by one static Flyway migration | No mixing of vectors. Not done with Flyway placeholders: a versioned migration runs once per database, so it would only ever create the first profile's table. |
 | Session tables | Owned by Flyway (verbatim copy of Spring AI 2.1.0's `schema-postgresql.sql`), `initialize-schema: never` | All DDL in one place, and the app user needs no DDL at runtime. A Spring AI upgrade that changes this schema needs a new migration (check it on upgrade). |
-| Streaming | `GET /api/chat/stream` returns `Flux<ServerSentEvent<Object>>` from a WebMVC controller (`token` events carry a string, `done` and `error` a map or `ProblemDetail`, written as JSON). The reactive classes (Reactor, `spring-webflux`) already arrive through the OpenAI starter, so no extra dependency is declared | No WebFlux server; only Reactor types. |
+| Streaming | `GET /api/chat/stream` returns `Flux<ServerSentEvent<Object>>` from a WebMVC controller (`token` events carry a string, `sources` a list of `{source,title,section}`, `done` and `error` a map or `ProblemDetail`, written as JSON; the order is tokens, `sources`, `done`, and an `error` replaces the rest). The reactive classes (Reactor, `spring-webflux`) already arrive through the OpenAI starter, so no extra dependency is declared | No WebFlux server; only Reactor types. |
+| Clock (server) | `Clock.tick(Clock.systemUTC(), 1 microsecond)`, injected into the services (`ClockConfig`) | Postgres `timestamptz` keeps microseconds, so an instant we return after a write equals the one we stored, and a repeated confirm or cancel returns identical timestamps. The plain system clock returned nanoseconds, so the first confirm or cancel answered with a timestamp that differed from the stored one (reviewer finding, Phase 1b). |
+| Error codes (assistant) | `ProblemDetail` with a contract `code`: 404 is `NOT_FOUND`; 405, 415 and other client errors stay `VALIDATION_ERROR` | One small enum shared by REST and SSE. An unknown path and a bad request are different things for a client, but 405 and 415 did not need their own codes. |
 | Health | Assistant: `management.endpoints.web.base-path=/api`, so Actuator health is `GET /api/health`. Server: `/actuator/health`. | One property instead of a custom controller. |
 
 ## 7. Configuration and profiles
@@ -206,7 +211,7 @@ The default template is not used because it tells the model to refuse anything n
 |---|---|---|---|
 | `spring.ai.model.chat` | `openai` | `ollama` | `none` (stub `ChatModel` bean) |
 | `spring.ai.model.embedding` | `openai` | `ollama` | `none` (stub `EmbeddingModel` bean) |
-| Chat model | `spring.ai.openai.chat.model=${OPENAI_CHAT_MODEL:gpt-5-mini}` | a tool-capable model, chosen in Phase 5 | stub |
+| Chat model | `spring.ai.openai.chat.model=${OPENAI_CHAT_MODEL:gpt-5.4-mini}` | a tool-capable model, chosen in Phase 5 | stub |
 | Embedding model | `spring.ai.openai.embedding.model=text-embedding-3-small` | e.g. `nomic-embed-text` (assumed 768, confirm in Phase 5) | stub, 1536 dims |
 | `spring.ai.vectorstore.pgvector.table-name` | `vector_store_openai` | `vector_store_ollama` | `vector_store_openai` |
 | `spring.ai.vectorstore.pgvector.dimensions` | `1536` | `768` | `1536` |
@@ -248,7 +253,7 @@ app:
   mcp.api-key: ${MCP_API_KEY}
   admin.api-key: ${ADMIN_API_KEY:}
   cors.allowed-origins: ${CORS_ALLOWED_ORIGINS:}
-  rag: { top-k: 4, similarity-threshold: 0.45 }
+  rag: { top-k: 4, similarity-threshold: 0.42 }
   knowledge.ingest-on-startup: true                 # only when the table is empty
 ```
 
@@ -295,7 +300,7 @@ app:
 | `MCP_SERVER_URL` | assistant | `http://booking-mcp-server:8081` (compose), `http://<service>.railway.internal:8081` | no |
 | `ADMIN_API_KEY` | assistant | random value | yes |
 | `OPENAI_API_KEY` | assistant (openai) | - | yes |
-| `OPENAI_CHAT_MODEL` | assistant (openai) | `gpt-5-mini` | no |
+| `OPENAI_CHAT_MODEL` | assistant (openai) | `gpt-5.4-mini` | no |
 | `OLLAMA_BASE_URL` | assistant (ollama) | `http://ollama:11434` | no |
 | `CORS_ALLOWED_ORIGINS` | assistant | empty, or `https://demo.example.com` | no |
 
@@ -352,7 +357,7 @@ booking-assistant/
                ResponseEntityExceptionHandler)
     logging/   CorrelationIdFilter
     config/    AppProperties, ClockConfig
-  src/main/resources/application.yml, application-openai.yml, application-ollama.yml,
+  src/main/resources/application.yml, application-openai.yml (application-ollama.yml: Phase 5, not written yet),
     prompts/system.st, prompts/rag.st, knowledge/*.md,
     db/migration/V1__session_memory.sql, V2__vector_store.sql
 ```
@@ -375,7 +380,9 @@ The assistant has no repository classes of its own: the session tables are used 
 - Real-server end-to-end (`*IT`, failsafe): `BookingFlowIT`, `TokenRulesIT`, `ToolErrorsIT`, `GuardrailIT`, `RealStackIT` and `SameTurnConfirmationIT` (prepare and confirm in one chat request, also with a padded token, and the cancel and stream variants: refused, no booking row, seats unchanged; the next message books or cancels).
 - Running the assistant module alone: `./mvnw -pl booking-assistant -am verify`. The `*IT` tests start the real server from `booking-mcp-server/target/*.jar`, and `-am` builds that module first in the same run, so they never test against a stale jar left from an earlier build. A bare `./mvnw -pl booking-assistant verify` uses whatever jar is already in `target/`. From the repository root, `./mvnw verify` does the same thing for both modules.
 - Admin key test: a RANDOM_PORT test sends the raw paths `/api/%61dmin/ingest`, `/api/admin;x=1/ingest` and `/api;x/admin/ingest` to a running server (MockMvc does not parse paths like Tomcat). That is why the key check is an MVC interceptor and not a servlet filter: it is matched by the same code that routes to the controller.
-- Assistant E2E: stub `ChatModel` (scripted `AssistantMessage` with `ToolCall`s, then text) and stub `EmbeddingModel` (`KeywordEmbeddingModel`: deterministic keyword-bucket vectors, size taken from the configured `dimensions`, never all zeros; it can be told to fail, to test rollback). The fast tests use a `FakeMcpServer`. The `*IT` tests (failsafe, `booking-assistant/src/test/java/.../e2e`) use the **real** server: its Spring Boot jar is started as a child JVM (the two apps share the package `com.example.booking` and several class names, so they cannot share one classpath), against one Testcontainers pgvector container that is set up by `infra/postgres/init/01-init.sql` (two schemas, two users). They cover search, prepare, "yes", confirm (the booking is in the `booking` schema), get, and the two-call cancel; the API key and correlation id reaching the server; server refusals (`TOKEN_INVALID`, `TOKEN_EXPIRED`, `NOT_ENOUGH_SEATS`, ...) arriving as tool results; idempotent confirm; and a prompt-injection message (the model still gets the guardrails and the server refuses an invented token). The `*IT` tests need `booking-mcp-server/target/*.jar`, so they run in `verify` after the server module has been packaged (module order in the parent pom). Other tests cover a RAG answer with a source and the "don't know" path (no chunk above the threshold, `sources` empty), Session Memory compaction and an SSE client that disconnects. No OpenAI in CI.
+- Assistant E2E: stub `ChatModel` (scripted `AssistantMessage` with `ToolCall`s, then text) and stub `EmbeddingModel` (`KeywordEmbeddingModel`: deterministic keyword-bucket vectors, size taken from the configured `dimensions`, never all zeros; it can be told to fail, to test rollback). The fast tests use a `FakeMcpServer`. The `*IT` tests (failsafe, `booking-assistant/src/test/java/.../e2e`) use the **real** server: its Spring Boot jar is started as a child JVM (the two apps share the package `com.example.booking` and several class names, so they cannot share one classpath), against one Testcontainers pgvector container that is set up by `infra/postgres/init/01-init.sql` (two schemas, two users). They cover search, prepare, "yes", confirm (the booking is in the `booking` schema), get, and the two-call cancel; the API key and correlation id reaching the server; server refusals (`TOKEN_INVALID`, `TOKEN_EXPIRED`, `NOT_ENOUGH_SEATS`, ...) arriving as tool results; idempotent confirm; and a prompt-injection message (the model still gets the guardrails and the server refuses an invented token). The `*IT` tests need `booking-mcp-server/target/*.jar`, so they run in `verify` after the server module has been packaged (module order in the parent pom). Other tests cover a RAG answer with a source and the "don't know" path (no chunk above the threshold, `sources` empty), Session Memory compaction and an SSE client that disconnects. No OpenAI in the default build.
+- The opt-in evaluation (`eval`-tagged `EvalSuiteIT` and its helpers in `booking-assistant/src/test/java/.../eval/`, `make eval`, `./mvnw -pl booking-assistant -am verify -Peval`) is the one accepted exception to "no test calls a real LLM" (owner decision). The default `./mvnw verify` excludes it; `-Peval` runs only it. What it measures and how: [evaluation.md](evaluation.md); results: [eval-results.md](eval-results.md). Latest key-free build: 242 server tests, 146 assistant tests, 23 real-server ITs (a snapshot; `make test` gives the current numbers).
+- Two Docker engines: Testcontainers uses `DOCKER_HOST` (the system engine on the author's laptop), while the compose stack follows the docker CLI context (it may run on Docker Desktop). The two are independent.
 
 ## 11. API notes (verified against Spring AI 2.1.0 docs and the v2.1.0 source, 2026-12-12)
 
@@ -447,11 +454,11 @@ Pages are under `https://docs.spring.io/spring-ai/reference/` (2.1.0 is the curr
 - Write path: `vectorStore.add(docs)` embeds and upserts by document id (random UUIDs here), so idempotence comes from `vectorStore.delete(Filter.Expression)` by `source` first (`new FilterExpressionBuilder().eq("source", file).build()`). PgVectorStore uses the application's `JdbcTemplate`, so `@Transactional` on the ingest method covers the deletes and the inserts: a provider failure half way rolls the deletes back (tested; the old chunks stay). The embedding calls happen inside that transaction, which is fine for 42 chunks.
 - Read path: `QuestionAnswerAdvisor` searches with the text of the prompt's last user message, runs `similaritySearch` once per model round, and puts the documents in the response context under `QuestionAnswerAdvisor.RETRIEVED_DOCUMENTS`. `ChatClient...call().chatClientResponse().context()` still has them after a tool loop (tested). The chunks come back with the metadata we stored (`source`, `title`, `section`) plus `distance`.
 - `MarkdownDocumentReader` facts that shape the documents: it makes one `Document` per heading with metadata `title` (the heading text) and `category` (`header_N`); the heading text itself is not part of the content; a heading with no text under it yields no `Document` (so the document title is read from the file's first `# ` line); and **it joins the paragraphs of one section with no separator** ("word.Next"), while list items and line breaks get a space. Knowledge files therefore use one paragraph or one list per section (a test fails on a glued sentence).
-- The default `QuestionAnswerAdvisor` template is `{query}` + context + "if the answer is not in the context, say you can't answer"; our `prompts/rag.st` replaces it. The template is rendered with `{query}` and `{question_answer_context}` only, so it can hold no other curly braces. Its wording "[Source: ...]" appears in every prompt, so a test that looks for citations must match the chunk header pattern, not the bare text.
+- The default `QuestionAnswerAdvisor` template is `{query}` + context + "if the answer is not in the context, say you can't answer"; our `prompts/rag.st` replaces it. The template is rendered with `{query}` and `{question_answer_context}` only, so it can hold no other curly braces. The prompts no longer contain the text "[Source: "; it reaches the model only in the chunk headers, so a test that looks for retrieved chunks must match `[Source: file.md - `.
 - The advisor order makes the session store the user's own text: `SessionMemoryAdvisor` (HIGHEST_PRECEDENCE+1000) runs before `QuestionAnswerAdvisor` (0), so the history holds "How many cabin bags can I bring?" and only the current message carries chunks (tested).
-- Every user message costs one embedding call (also "yes"), and one more per tool round. The similarity threshold of 0.45 is the architecture's value and is **not tuned** against `text-embedding-3-small` (no key in this environment); `app.rag.similarity-threshold` is the knob.
+- Every user message costs one embedding call (also "yes"), and one more per tool round. The similarity threshold was 0.45 (the architecture's starting value) and is 0.42 after the first real-model evaluation with `text-embedding-3-small` (docs/rag.md); `app.rag.similarity-threshold` is the knob.
 
-**Other facts.** OpenAI keys: `spring.ai.openai.api-key`, `spring.ai.openai.chat.model` (default `gpt-5-mini`; GPT-5 models reject `temperature`, so we don't set it), `spring.ai.openai.embedding.model`. Streaming "is only supported via the Reactive stack"; here the reactive classes come in transitively with the OpenAI starter. - api/chat/openai-chat.html, api/chatclient.html
+**Other facts.** OpenAI keys: `spring.ai.openai.api-key`, `spring.ai.openai.chat.model` (default `gpt-5.4-mini`; GPT-5 models reject `temperature`, so we don't set it), `spring.ai.openai.embedding.model`. Streaming "is only supported via the Reactive stack"; here the reactive classes come in transitively with the OpenAI starter. - api/chat/openai-chat.html, api/chatclient.html
 
 **Not verified (checked in the phase that builds it):**
 - Whether MDC set by the server's servlet filter is visible inside the stateless tool method (the tool may run on another thread). Fallback: a `McpServerCustomizer<WebMvcStatelessServerTransport.Builder>` with a `contextExtractor` that copies the header into `McpTransportContext`; the builder has this option in the v2.1.0 source. Phase 1.
@@ -464,5 +471,5 @@ Pages are under `https://docs.spring.io/spring-ai/reference/` (2.1.0 is the curr
 ## 12. Owner decisions at Gate 0 (2026-12-12)
 
 1. **`list_bookings_by_email`** requires email + the last name of a passenger on the booking (option B). It returns references, flights and status, with no passenger details. A real system would email a magic link instead (out of scope).
-2. **Cost and abuse of the public `/api/chat`.** The owner sets a hard monthly budget on the OpenAI project now. A small in-memory per-IP rate limit (429) is a Phase 4 task, done before the Railway URL is shared. Messages are already limited to 2000 characters.
+2. **Cost and abuse of the public `/api/chat`.** The owner sets a hard monthly budget on the OpenAI project now. A small in-memory per-IP rate limit (429) is a Phase 4 task, done before the Railway URL is shared (Phase 4 is postponed until the owner says go; until then the stack is local only). Messages are already limited to 2000 characters.
 3. **Seed dates.** Seed about 30 flights spread over the next 30 days (offsets 0 to +30), relative to the migration date. Re-seed before a demo (`make reset` locally; a documented reset step on Railway). No top-up job.

@@ -135,14 +135,15 @@ public class BookingService {
             fare.getFareClass(),
             fare.isRefundable(),
             names,
+            contactEmail,
             pricePerPassenger,
             total);
     return new PreparedBooking(
         token,
         expiresAt,
         summary,
-        "Show this summary to the user and ask for an explicit yes."
-            + " Then call confirm_booking with confirmationToken.");
+        "Show this summary to the user, ask the user to check the contact email, and ask for an"
+            + " explicit yes. Then call confirm_booking with confirmationToken.");
   }
 
   /** Step 2: creates the booking. Calling it again with the same token returns the same booking. */

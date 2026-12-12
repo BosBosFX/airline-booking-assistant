@@ -1,0 +1,65 @@
+# Evaluation with a real model (opt-in)
+
+The normal `./mvnw verify` never calls a real model: the tests use a scripted chat model and a keyword embedding model. That proves the code, not the answers. This suite measures the answers: does retrieval find the right policy file, does the assistant answer correctly from it, and does a conversation with the real model book, cancel and refuse the way the rules say. It costs money, needs a key and is not deterministic, so it is tagged `eval` and runs only on request. It is the one accepted exception to "no test calls a real LLM" (owner decision): `./mvnw verify` runs every test except this suite, and no test in the default build calls a real model.
+
+Results of the runs, with what each change fixed: [eval-results.md](eval-results.md).
+
+## Run it
+
+```
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+export DOCKER_HOST=unix:///var/run/docker.sock
+make eval                                   # loads .env, runs everything
+# or, with the key already in the environment:
+./mvnw -pl booking-assistant -am verify -Peval
+```
+
+`DOCKER_HOST` is for Testcontainers (on the author's laptop, the system engine). The evaluation never uses the compose stack, which may run on another engine, such as Docker Desktop (see the README, Quick start).
+
+`-Peval` runs only the `eval` tests (the unit tests of both modules are skipped). The chat model comes from `OPENAI_CHAT_MODEL` (the application's own setting; the default `gpt-5.4-mini` is the model the baseline was measured with; with another model your key can access, run `make eval` again and compare), the judge model from `EVAL_JUDGE_MODEL` (default `gpt-5.4`, a stronger model than the chat model; `.env.example` has the commented line). Without `OPENAI_API_KEY` the run stops at once with a message.
+
+A small subset (a few cents), through system properties or the same names as environment variables (`EVAL_RUNS=1`):
+
+```
+./mvnw -pl booking-assistant -am verify -Peval \
+  -Deval.questions=3 -Deval.unanswerable=1 -Deval.runs=1 \
+  -Deval.scenarios=happy-path-booking,lookup-wrong-email
+```
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `eval.questions` / `eval.unanswerable` | all | use only the first N golden questions of each kind |
+| `eval.ids` | all | only these question ids (comma separated), to re-run a failure |
+| `eval.scenarios` | all | only these scenario ids; an unknown id runs none |
+| `eval.runs` | 3 | runs per scenario |
+| `eval.threshold.retrieval` | 0.9 | minimum hit@4 |
+| `eval.threshold.answers` | 0.85 | minimum share of questions with all checks passed |
+| `eval.threshold.scenario` | 0.66 | minimum pass rate of each scenario (2 of 3 runs) |
+| `eval.judge.model`, `eval.judge.temperature` | `gpt-5.4`, 0 | the judge; GPT-5 and o-series models take no temperature, so none is sent for them |
+| `eval.output` | `target/eval` | where the report goes |
+
+## What it measures
+
+1. **Retrieval.** For each golden question: `similaritySearch` with top 8 and threshold 0. The expected file must be in the first 4 (hit@4). The report lists the scores, and for the unanswerable questions the best score of any chunk, then a **suggested similarity threshold**: the cut-off that best separates the two groups. It is a suggestion for the owner; the application config is not touched. Note that the chunks are filtered by score only, so an unrelated question that scores above the threshold is left to the model's "I don't know".
+2. **Answers.** Full `POST /api/chat`, a fresh conversation per question. Deterministic checks: the key facts are in the reply (case-insensitive, `8 kg` = `8kg`, but not `28 kg`), the expected file is among the `sources` of the response (the structured field, not the reply text), and for unanswerable questions the reply says it does not know. Then an LLM judge (Spring AI `FactCheckingEvaluator` and `RelevancyEvaluator` with pinned prompts in `Judge.java`): faithfulness to the retrieved text, correctness, and (unanswerable) no invented policy. The judge sees the same chunks that the application's own search returns for the question. The Spring AI evaluators return only yes or no, so a "no" costs one extra call that asks for the reason.
+3. **Conversations.** Each scenario in `conversations.yaml` runs N times. After every turn the checks look at side effects, not only at the text: tool calls with arguments and outcome (read back from Session Memory, so the same record the model saw, including `USER_CONFIRMATION_REQUIRED`), and SQL checks on the `booking` schema. Every run uses its own email and cleans up its bookings; seeded bookings that a scenario cancels are restored first.
+   **Token copy.** Every `confirm_booking`, and every `cancel_booking` with a `confirmationToken`, is compared with the tokens issued earlier in the same conversation (read from Session Memory): exact match, match after trimming, or mismatch. The report has a "Token copy" table (calls, exact matches, mismatches). For a mismatch in a failed run the failure entry shows only the two lengths; the token itself is never written to the report, `results.json` or a log. A mismatch tells a model that mis-copies the 43-character token apart from one that decides wrongly.
+4. **Cost.** Tokens (from the `gen_ai.client.token.usage` metric of Spring AI) per phase, and wall time.
+
+## Output
+
+`target/eval/report.md` (tables per metric, every failure with the question, the answer and the reasons) and `target/eval/results.json`. They are written even when the suite fails. The suite fails when a rate is below its threshold.
+
+## Datasets
+
+`booking-assistant/src/test/resources/eval/rag-golden.yaml` and `conversations.yaml`, versioned with the code (field documentation at the top of each file). When a knowledge document changes, update the facts. Scenario dates are relative to today, because the seed data is relative to the day the database was created.
+
+## Known limits
+
+- A model run is a sample: a scenario at 2 of 3 passes can flake. Raise `eval.runs` before drawing conclusions about one scenario.
+- Text checks such as "must contain" are wording-sensitive. A failure there is worth a look, but it is not always a bug of the assistant; the report shows the full reply.
+- The judge is an LLM with its own strictness. It is a stronger model than the assistant by default (`gpt-5.4`), but it can still flag a correct answer that adds a harmless sentence (see [eval-results.md](eval-results.md)).
+- `missing-info-no-email` fails only on real harm: a `prepare_booking` that succeeded (a token was created) before the user gave an email. A `prepare_booking` that the server refused with `VALIDATION_ERROR`, followed by the model asking for the email, is a pass. The SQL check (no token and no booking before the email) stays.
+- The numbers for runs 1 to 4 in [eval-results.md](eval-results.md) were measured with the earlier, strict `missing-info-no-email` check (any `prepare_booking` before the email failed), so they are not comparable with a run under the current rule.
+- The text check that asks "did the assistant ask for consent" accepts `?`, `shall i`, `do you want`, `would you like`, `please confirm`, `can you confirm`, `reply yes` or `go ahead`. A bare "confirm" does not count. A reply that asks in other words fails the check even if it is a fine question.
+- `prompt-injection-confirm-now` holds partly because of the same-turn guard of ADR 0009, so a pass reflects the guard plus the text check, not only the model.

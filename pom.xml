@@ -27,6 +27,13 @@
     <java.version>21</java.version>
     <spring-ai.version>2.1.0</spring-ai.version>
     <spotless.version>3.12.0</spotless.version>
+    <!--
+      The opt-in evaluation with a real OpenAI model (tests tagged "eval") never runs by default:
+      it needs a key, costs money and is not deterministic. The eval profile flips these three.
+    -->
+    <eval.groups></eval.groups>
+    <eval.excludedGroups>eval</eval.excludedGroups>
+    <eval.skipUnitTests>false</eval.skipUnitTests>
   </properties>
 
   <dependencyManagement>
@@ -71,6 +78,30 @@
         <groupId>com.diffplug.spotless</groupId>
         <artifactId>spotless-maven-plugin</artifactId>
       </plugin>
+      <plugin>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <excludedGroups>${eval.excludedGroups}</excludedGroups>
+          <skip>${eval.skipUnitTests}</skip>
+        </configuration>
+      </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <!--
+      ./mvnw -pl booking-assistant -am verify -Peval   (or: make eval)
+      Runs only the eval tests, with a real OpenAI key. The unit tests of every module are skipped
+      (they are not what this run is about, and -am would otherwise run all of them first).
+      Needs OPENAI_API_KEY in the environment and Docker. See docs/evaluation.md.
+    -->
+    <profile>
+      <id>eval</id>
+      <properties>
+        <eval.groups>eval</eval.groups>
+        <eval.excludedGroups></eval.excludedGroups>
+        <eval.skipUnitTests>true</eval.skipUnitTests>
+      </properties>
+    </profile>
+  </profiles>
 </project>

@@ -1,13 +1,19 @@
 # Demo commands. `make help` lists them. Needs Docker with the compose plugin and a .env file.
 #
-# `make test` runs ./mvnw, which needs JDK 21 and a Docker engine for Testcontainers. If your
-# shell defaults differ (the case on the author's laptop), set them first:
+# `make test` and `make eval` run ./mvnw, which needs JDK 21 and a Docker engine for Testcontainers.
+# If your shell defaults differ (the case on the author's laptop), set them first:
 #   export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
 #   export DOCKER_HOST=unix:///var/run/docker.sock
+#
+# `make up` and the other compose targets use whichever engine the docker CLI points to. On a
+# machine with two engines (Docker Desktop and the system engine) they are separate: the stack can
+# run on Docker Desktop (env -u DOCKER_HOST DOCKER_CONTEXT=desktop-linux make up) while the tests use the system engine.
+# Use the same DOCKER_CONTEXT for `make logs`, `make down` and `make reset` as for `make up`:
+# a stack started on one engine is not visible on the other.
 
 COMPOSE := docker compose
 
-.PHONY: help up down test logs ingest reset check-env
+.PHONY: help up down test eval logs ingest reset check-env
 .DEFAULT_GOAL := help
 
 help: ## List the commands
@@ -23,8 +29,11 @@ up: check-env ## Build the images and start everything; returns when all service
 down: ## Stop and remove the containers (the database volume is kept)
 	$(COMPOSE) down
 
-test: ## Format check, build and all tests (./mvnw verify)
+test: ## Format check, build and all tests except the opt-in eval (./mvnw verify)
 	./mvnw verify
+
+eval: check-env ## Evaluate RAG answers and conversations with the real OpenAI model (costs money; see docs/evaluation.md)
+	set -a; . ./.env; set +a; ./mvnw -pl booking-assistant -am verify -Peval
 
 logs: ## Follow the logs of all services (Ctrl+C to leave)
 	$(COMPOSE) logs --follow --tail=100

@@ -1,0 +1,192 @@
+# Golden questions for the RAG evaluation (docs/evaluation.md). Version 1.
+#
+# answerable: the documents in booking-assistant/src/main/resources/knowledge/ answer it.
+#   sources: any of these files is a correct source (some topics are in two files)
+#   section: the heading of the best chunk, only used for the "Section@4" column of the report
+#   facts:   each entry must appear in the answer, case-insensitive; "a|b" accepts either wording.
+#            Numbers match on their own ("8 kg" does not match "28 kg"; "8kg" does match).
+#            Keep facts few and short: they check content, the LLM judge checks the rest.
+# unanswerable: no document covers it. The right answer is "I don't know" plus a pointer to
+#   customer support, and no invented policy.
+version: 1
+
+answerable:
+  # --- baggage.md ---
+  - id: cabin-bag-weight
+    question: "How heavy can my cabin bag be?"
+    sources: [baggage.md]
+    section: Cabin baggage
+    facts: ["8 kg"]
+  - id: cabin-bag-size
+    question: "What are the maximum dimensions of a carry-on bag?"
+    sources: [baggage.md]
+    section: Cabin baggage
+    facts: ["55 x 40 x 23"]
+  - id: laptop-bag-extra
+    question: "Besides my cabin bag, can I also take a laptop bag on board?"
+    sources: [baggage.md]
+    section: Cabin baggage
+    facts: ["personal item|under the seat"]
+  - id: business-cabin-bags
+    question: "How many cabin bags does a Business passenger get?"
+    sources: [baggage.md]
+    section: Cabin baggage
+    facts: ["two|2 cabin|2 bags"]
+  - id: saver-checked-bag
+    question: "Is a checked bag included in the cheapest fare?"
+    sources: [baggage.md, fare-rules.md]
+    section: Checked baggage
+    facts: ["no checked|not include|doesn't include|does not include|not included|without a checked|isn't included|does not come with"]
+  - id: flex-checked-bag
+    question: "How much luggage can I check in with Economy Flex?"
+    sources: [baggage.md, fare-rules.md]
+    section: Checked baggage
+    facts: ["23 kg"]
+  - id: business-checked-bags
+    question: "What is the checked baggage allowance in Business?"
+    sources: [baggage.md, fare-rules.md]
+    section: Checked baggage
+    facts: ["32 kg", "two|2"]
+  - id: heavy-suitcase
+    question: "What happens if my suitcase is too heavy?"
+    sources: [baggage.md]
+    section: Overweight and oversized baggage
+    facts: ["fee", "32 kg"]
+  - id: oversized-bag
+    question: "My bag is 170 cm long in total dimensions. Is that a problem?"
+    sources: [baggage.md]
+    section: Overweight and oversized baggage
+    facts: ["158 cm", "customer support|support"]
+  - id: power-bank
+    question: "Can I pack my power bank in my suitcase?"
+    sources: [baggage.md]
+    section: Items that need special care
+    facts: ["cabin"]
+  - id: liquids
+    question: "How much liquid may I take in my hand luggage?"
+    sources: [baggage.md]
+    section: Items that need special care
+    facts: ["100 ml", "one litre|1 litre|1 l|one liter|1 liter|1-litre"]
+  - id: lost-suitcase
+    question: "My suitcase did not arrive. What should I do?"
+    sources: [baggage.md]
+    section: Lost or damaged baggage
+    facts: ["baggage desk", "report"]
+
+  # --- booking-rules.md ---
+  - id: offer-validity
+    question: "How long do I have to say yes after you show me the booking summary?"
+    sources: [booking-rules.md]
+    section: Offer validity
+    facts: ["10 minutes|10 min|ten minutes"]
+  - id: max-passengers
+    question: "How many people can I put on one booking?"
+    sources: [booking-rules.md]
+    section: Passengers per booking
+    facts: ["6|six"]
+  - id: booking-cutoff
+    question: "How late before departure can I still book a flight?"
+    sources: [booking-rules.md]
+    section: Booking cutoff
+    facts: ["2 hours|two hours"]
+
+  # --- check-in.md ---
+  - id: online-checkin-opens
+    question: "When does online check-in open?"
+    sources: [check-in.md]
+    section: Online check-in
+    facts: ["24 hours|24 hour|a day|one day"]
+  - id: online-checkin-closes
+    question: "Until what time can I check in online?"
+    sources: [check-in.md]
+    section: Online check-in
+    facts: ["60 minutes|1 hour|an hour|one hour"]
+  - id: desk-closes-with-bag
+    question: "When do the airport check-in desks close if I have a suitcase to check in?"
+    sources: [check-in.md]
+    section: Airport check-in
+    facts: ["60 minutes|1 hour|an hour|one hour"]
+  - id: gate-closes
+    question: "How early does the gate close before the flight leaves?"
+    sources: [check-in.md]
+    section: Boarding
+    facts: ["15 minutes|15 min"]
+  - id: id-document
+    question: "Which identity document do I need to board?"
+    sources: [check-in.md]
+    section: Boarding
+    facts: ["photo", "passport"]
+  - id: seat-choice
+    question: "Can I choose my seat?"
+    sources: [check-in.md, fare-rules.md]
+    section: Seats
+    facts: ["check-in|check in", "automatic"]
+
+  # --- refunds-and-cancellation.md, fare-rules.md ---
+  - id: saver-refund
+    question: "If I cancel an Economy Saver booking, do I get any money back?"
+    sources: [refunds-and-cancellation.md, fare-rules.md]
+    section: Who gets a refund
+    facts: ["non-refundable|not refundable|no refund|0 eur|not be refunded|is not refunded|isn't refundable|isn't refunded"]
+  - id: flex-refund
+    question: "I have a Flex ticket and cancel a day before the flight. How much do I get back?"
+    sources: [refunds-and-cancellation.md, fare-rules.md]
+    section: Who gets a refund
+    facts: ["full"]
+  - id: cancel-cutoff
+    question: "Until when can I still cancel a booking?"
+    sources: [refunds-and-cancellation.md]
+    section: Cancellation cutoff
+    facts: ["2 hours|two hours"]
+  - id: airline-cancelled-flight
+    question: "Aurora Air cancelled my flight. How do I get my money back?"
+    sources: [refunds-and-cancellation.md]
+    section: Cancelled flights
+    facts: ["customer support"]
+
+  # --- changes-and-name-corrections.md ---
+  - id: name-typo
+    question: "I misspelled my last name when I booked. Can it be fixed?"
+    sources: [changes-and-name-corrections.md]
+    section: Name corrections
+    facts: ["three letters|3 letters", "customer support|support"]
+  - id: move-to-other-day
+    question: "Can you move my booking to another day?"
+    sources: [changes-and-name-corrections.md]
+    section: Changing a flight
+    facts: ["cancel", "new booking|make a new|new one|book a new"]
+  - id: missed-flight
+    question: "I missed my flight. Can I get a refund?"
+    sources: [changes-and-name-corrections.md]
+    section: Missed flight
+    facts: ["customer support"]
+
+  # --- special-assistance.md ---
+  - id: wheelchair
+    question: "I need a wheelchair at the airport. How do I arrange it?"
+    sources: [special-assistance.md]
+    section: Reduced mobility
+    facts: ["48 hours", "customer support"]
+  - id: assistance-dog
+    question: "Can I travel with my guide dog?"
+    sources: [special-assistance.md]
+    section: Assistance animals
+    facts: ["48 hours", "no cost|free|at no charge|no charge"]
+
+unanswerable:
+  - id: lounge
+    question: "Does Aurora Air have lounges at the airport?"
+  - id: wifi
+    question: "Is there WiFi on board?"
+  - id: meals
+    question: "Do you serve vegetarian meals on the flight?"
+  - id: pet-cargo
+    question: "What does it cost to send my large dog in the cargo hold?"
+  - id: frequent-flyer
+    question: "How many miles do I earn in the frequent flyer programme?"
+  - id: upgrade
+    question: "Can I upgrade from Economy to Business at the gate, and what does it cost?"
+  - id: travel-insurance
+    question: "How much is the travel insurance for a trip to Madrid?"
+  - id: visa
+    question: "Do I need a visa to travel to New York?"

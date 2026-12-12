@@ -86,6 +86,12 @@
       <artifactId>testcontainers-postgresql</artifactId>
       <scope>test</scope>
     </dependency>
+    <dependency>
+      <!-- Reads the eval datasets (src/test/resources/eval/*.yaml). -->
+      <groupId>tools.jackson.dataformat</groupId>
+      <artifactId>jackson-dataformat-yaml</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
@@ -106,6 +112,8 @@
       <plugin>
         <artifactId>maven-failsafe-plugin</artifactId>
         <configuration>
+          <groups>${eval.groups}</groups>
+          <excludedGroups>${eval.excludedGroups}</excludedGroups>
           <systemPropertyVariables>
             <booking.mcp.server.jar>${project.basedir}/../booking-mcp-server/target/booking-mcp-server-${project.version}.jar</booking.mcp.server.jar>
           </systemPropertyVariables>

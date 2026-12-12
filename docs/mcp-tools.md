@@ -89,14 +89,14 @@ These codes are shared with the assistant's `ProblemDetail.code` where they over
 
 Annotations: `readOnlyHint=true, idempotentHint=true, openWorldHint=false`.
 
-**Description:** "Searches Aurora Air flights from an origin to a destination airport on one date. Returns up to 10 flights, ordered by departure time, with the fare classes that still have enough seats for the given number of passengers, and the price per passenger and in total. Use this before prepare_booking. Use it for availability and prices, not for the live status of a flight (use get_flight_status). Returns an empty list when nothing is available; do not invent flights."
+**Description:** "Searches Aurora Air flights from an origin to a destination airport on one date. Origin and destination are 3-letter airport codes, not city codes or names: map the city the user names to its airport. Returns up to 10 flights, ordered by departure time, with the fare classes that still have enough seats for the given number of passengers, and the price per passenger and in total. Use this before prepare_booking. Use it for availability and prices, not for the live status of a flight (use get_flight_status). Returns an empty list when nothing is available; do not invent flights."
 
 ```json
 {
   "type": "object",
   "properties": {
-    "origin":      {"type": "string", "pattern": "^[A-Za-z]{3}$", "description": "Origin airport IATA code, e.g. AMS."},
-    "destination": {"type": "string", "pattern": "^[A-Za-z]{3}$", "description": "Destination airport IATA code, e.g. LHR."},
+    "origin":      {"type": "string", "pattern": "^[A-Za-z]{3}$", "description": "Origin airport code, 3 letters, e.g. AMS. City codes such as LON or PAR are not accepted; use the city's airport (London is LHR)."},
+    "destination": {"type": "string", "pattern": "^[A-Za-z]{3}$", "description": "Destination airport code, 3 letters, e.g. LHR. City codes such as LON or PAR are not accepted; use the city's airport (London is LHR)."},
     "date":        {"type": "string", "format": "date", "description": "Departure date in the origin's local time, yyyy-MM-dd. Not in the past."},
     "passengers":  {"type": "integer", "minimum": 1, "maximum": 6, "description": "Number of passengers, 1 to 6. Default 1."}
   },
@@ -236,7 +236,7 @@ Example error, `{"email":"not-an-email","lastName":"Doe"}`:
 
 Annotations: `readOnlyHint=false, destructiveHint=false, idempotentHint=false, openWorldHint=false`.
 
-**Description:** "Step 1 of 2 to book a flight. Checks the flight, fare class and seats, and returns a price summary plus a single-use confirmationToken that expires in 10 minutes. It does NOT book and does NOT hold seats. After calling it, show the summary to the user (flight, times, fare, passengers, total price) and ask for an explicit yes. Only after the user says yes, call confirm_booking with the token. If the user changes anything, call prepare_booking again."
+**Description:** "Step 1 of 2 to book a flight. Every parameter is required: before calling it, ask the user for any missing detail (passenger names, contact email, fare class, date); never guess or leave one out. Checks the flight, fare class and seats, and returns a price summary plus a single-use confirmationToken that expires in 10 minutes. It does NOT book and does NOT hold seats. After calling it, show the summary to the user (flight, times, fare, passengers, contact email, total price), ask them to check the email, and ask for an explicit yes. Only after the user says yes, call confirm_booking with the token. If the user changes anything, call prepare_booking again."
 
 ```json
 {
@@ -267,12 +267,15 @@ Example arguments: `{"flightNumber":"AU101","date":"2026-12-20","fareClass":"ECO
     "departureTime": "2026-12-20T08:30:00+01:00", "arrivalTime": "2026-12-20T08:45:00Z",
     "fareClass": "ECONOMY_SAVER", "refundable": false,
     "passengers": [{"firstName": "Jane", "lastName": "Doe"}],
+    "contactEmail": "jane.doe@example.com",
     "pricePerPassenger": {"amount": 89.00, "currency": "EUR"},
     "totalPrice": {"amount": 89.00, "currency": "EUR"}
   },
-  "nextStep": "Show this summary to the user and ask for an explicit yes. Then call confirm_booking with confirmationToken."
+  "nextStep": "Show this summary to the user, ask the user to check the contact email, and ask for an explicit yes. Then call confirm_booking with confirmationToken."
 }
 ```
+`summary.contactEmail` is the validated, lower-cased email (the example input `Jane.Doe@example.com` comes back as `jane.doe@example.com`). It is in the summary so the user sees which address the booking will use and can catch one the model made up (ADR 0003). It is not logged.
+
 Errors: `VALIDATION_ERROR`, `FLIGHT_NOT_FOUND`, `FLIGHT_NOT_BOOKABLE`, `NOT_ENOUGH_SEATS`.
 
 Example error (AU101 two days from the seed day has no Economy Saver seats left):

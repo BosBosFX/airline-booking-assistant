@@ -30,5 +30,6 @@ Phase 1 used `JdbcClient` with hand-written SQL and internal row records. The ow
   - Locked reads need a write transaction. Postgres rejects `FOR UPDATE` in a `READ ONLY` transaction.
   - `save()` on a token (assigned id) runs `merge`, which adds one `SELECT`. Accepted.
   - A check-then-insert race on the reference needs two equal random references (32^6 space) at the same moment and fails only that confirm. Accepted for a demo.
+- The server `Clock` ticks at 1 microsecond (`Clock.tick(Clock.systemUTC(), 1 µs)`): `timestamptz` keeps microseconds, and without it the first confirm or cancel returned nanosecond instants that differed from the stored (and later read) values. Found by the reviewer; the same instant is now returned and stored.
 - Hibernate SQL and bind-parameter logging stay off, because bind values contain emails and names.
 - Schema drift between entities and migrations shows up in integration tests, not at startup.

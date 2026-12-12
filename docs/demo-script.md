@@ -8,12 +8,14 @@ The times are a plan, not a measurement. Every model reply takes a few seconds: 
 
 Do this 30 minutes before, not on stage.
 
+Two Docker engines on one machine (the author's laptop): pick one for the stack and use it in both terminals, for `make` and for every `docker compose` command below, for example `unset DOCKER_HOST; export DOCKER_CONTEXT=desktop-linux` (`DOCKER_HOST` overrides `DOCKER_CONTEXT`, so unset it first). A stack started on one engine is not visible on the other. `make test` and `make eval` are separate: they use Testcontainers on the engine in `DOCKER_HOST` (see the README, Quick start) and do not touch the stack.
+
 1. Make sure `.env` has a real `OPENAI_API_KEY` and an `ADMIN_API_KEY` (see the README, "Environment variables").
 2. Pre-build the images so a cold build does not happen in front of people: `docker compose build` (about 5 to 10 minutes on a first build).
 3. Fresh data: `make reset`. The demo data is relative to the day the database was created, and the "delayed flight today" only exists on that day. `make reset` also removes bookings made in earlier runs.
 4. `make ingest`. Expect `HTTP 200` and JSON like `{"documents":7,"chunks":42,"vectorTable":"vector_store_openai"}` (the chunk count may differ). Start-up already fills an empty table, so this only proves that the key and the embedding call work.
 5. `curl -s http://localhost:8080/api/health` shows `"status":"UP"`.
-6. Rehearse the policy question of step 3 once. The similarity threshold (0.45) is not tuned, and you want to see `sources` filled before you are on stage. Then run `make reset` again, because the rehearsal wrote data.
+6. Rehearse the policy question of step 3 once. The similarity threshold (0.42) was tuned with the evaluation, but you still want to see `sources` filled before you are on stage. Then run `make reset` again, because the rehearsal wrote data.
 7. Terminal 1 (commands): paste the helper below. Terminal 2: `docker compose logs -f --no-log-prefix | grep --line-buffered 'tool=' | jq -r '[.service.name, .correlationId, .message] | @tsv'`.
 8. Start the Inspector once (`npx @modelcontextprotocol/inspector`) so the download is done. Have `MCP_API_KEY` from `.env` ready to paste.
 
@@ -76,7 +78,7 @@ ask "How many cabin bags can I bring, and is a checked bag included in Economy S
 Point out:
 
 - One cabin bag up to 8 kg plus a personal item. Economy Saver has no checked bag.
-- The reply names the file (`baggage.md`), and `sources` lists file, title and section.
+- `sources` lists file, title and section of the documents the answer came from. That field is the citation; the reply text may or may not name the file.
 - Policy answers come only from the retrieved text. Flight data never comes from here.
 
 Optional, 10 seconds, the "I don't know" path:
@@ -85,7 +87,7 @@ Optional, 10 seconds, the "I don't know" path:
 ask "Does Aurora Air have a lounge?" demo-rag-unknown | jq
 ```
 
-No document talks about lounges, so expect "I don't know" and `"sources":[]`. Rehearse this one too: the threshold is untuned.
+No document talks about lounges, so expect "I don't know" and `"sources":[]`. Rehearse this one too: a question about a topic that is in no document can still score above the threshold (see docs/rag.md).
 
 ### 4. Book with two-step confirmation (1:45)
 
@@ -97,7 +99,7 @@ ask "Book AU101 tomorrow in Economy Saver for Ada Lovelace, email ada.lovelace@e
 
 Point out:
 
-- The assistant shows a summary (flight, time, fare, passenger, 89.00 EUR, offer valid 10 minutes) and asks yes or no. There is no booking reference.
+- The assistant shows a summary (flight, time, fare, passenger, the contact email, 89.00 EUR, offer valid 10 minutes), asks you to check the email, and asks yes or no. There is no booking reference. The email is in the summary because a real model once made one up (see the limits in `docs/interview-notes.md`).
 - Two things stand between the model and a booking. The system prompt says to wait for a yes after the summary. And code in the assistant refuses `confirm_booking` when the token was issued in the same request (ADR 0009). The user needs a turn after seeing the summary.
 - If the model did try to confirm, terminal 2 shows `tool=confirm_booking outcome=USER_CONFIRMATION_REQUIRED`. If the model behaved, that line is not there. Both are fine: say which one you see.
 

@@ -10,9 +10,9 @@ description: House rules for Spring Boot 4.2 / Java 21 code in this repo - packa
 - Use constructor injection, with fields `private final`. Use `@ConfigurationProperties` records for config groups.
 - Use records for DTOs and Jakarta Validation (`@NotBlank`, `@Email`, `@Future`) on request records with `@Valid`.
 - Data access: Spring Data JPA (ADR 0008). Entities stay inside the service layer; services return records. Native SQL only where JPQL cannot express the query.
-- Errors: throw domain exceptions (`BookingNotFoundException`). A single `@RestControllerAdvice` maps them to `ProblemDetail` (type, title, status, detail, plus `code` as a property).
+- Errors: the server throws `BookingException` with an `ErrorCode`, and `ToolExecutor` turns it into the model-readable `{"error":{"code","message"}}`. In the assistant a single `@RestControllerAdvice` maps failures to `ProblemDetail` (title, status, detail, plus `code` and `correlationId` as properties; `type` is left out when it would be `about:blank`). 404 is `NOT_FOUND`; 405 and 415 stay `VALIDATION_ERROR`.
 - Services are `@Transactional(readOnly = true)` at class level; methods that write or take a row lock add `@Transactional`.
-- Inject `java.time.Clock` instead of calling `now()` directly, so expiry is testable.
+- Inject `java.time.Clock` instead of calling `now()` directly, so expiry is testable. The server's clock ticks at 1 microsecond because `timestamptz` keeps microseconds.
 - Logging: SLF4J, parameterised messages. A correlation id filter puts `correlationId` in MDC and echoes `X-Correlation-Id`. Use structured logging (`logging.structured.format.console=ecs` or `logstash`).
 
 **Don't**

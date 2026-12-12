@@ -149,7 +149,18 @@ class BookingServiceTest {
       assertThat(prepared.summary().departureTime().toString()).isEqualTo("2026-12-20T08:30+01:00");
       assertThat(prepared.summary().pricePerPassenger().amount()).isEqualByComparingTo("89.00");
       assertThat(prepared.summary().totalPrice().amount()).isEqualByComparingTo("178.00");
-      assertThat(prepared.nextStep()).contains("confirm_booking");
+      assertThat(prepared.nextStep())
+          .contains("confirm_booking")
+          .contains("check the contact email");
+    }
+
+    @Test
+    void summaryCarriesTheValidatedLowerCasedContactEmail() {
+      flightWithSaver(flight(), 6);
+      when(generator.newToken()).thenReturn(TOKEN);
+
+      // prepare() passes "Jane.Doe@Example.com".
+      assertThat(prepare(1).summary().contactEmail()).isEqualTo("jane.doe@example.com");
     }
 
     @Test

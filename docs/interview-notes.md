@@ -60,7 +60,7 @@ Look at: `docs/adr/0005-session-memory-jdbc.md`, `ChatClientConfig`.
 
 ### 9. RAG with pgvector and QuestionAnswerAdvisor
 
-Policy answers come from seven fictional markdown documents. They are split by heading, each chunk starts with a `[Source: file - title - section]` line, and chunks are stored in pgvector inside the same Postgres. `QuestionAnswerAdvisor` retrieves the top 4 chunks with similarity of at least 0.45 and I wrote my own prompt template for it; the default one tells the model to refuse anything outside the context, which would block tool use. The trade-off is that every user message costs one embedding call, including "yes", because the code does not decide which messages are policy questions; and the threshold is a starting value, not a tuned one.
+Policy answers come from seven fictional markdown documents. They are split by heading, each chunk starts with a `[Source: file - title - section]` line, and chunks are stored in pgvector inside the same Postgres. `QuestionAnswerAdvisor` retrieves the top 4 chunks with similarity of at least 0.42 and I wrote my own prompt template for it; the default one tells the model to refuse anything outside the context, which would block tool use. The trade-off is that every user message costs one embedding call, including "yes", because the code does not decide which messages are policy questions; and the threshold (0.42) is tuned for one embedding model on 30 answerable and 8 unanswerable questions, so a different model needs a new run of `make eval`.
 
 Look at: `docs/rag.md`, `KnowledgeIngestionService`, `prompts/rag.st`, `docs/adr/0002-pgvector.md`.
 
@@ -98,7 +98,7 @@ Look at: `AdminKeyInterceptor`, `AdminKeyConfig`.
 
 Server tests run against a real Postgres (`pgvector/pgvector:pg18` through Testcontainers) with the real Flyway migrations, because the seat and token rules depend on how the database behaves. On the assistant side, a scripted stub model replaces OpenAI, and the `*IT` tests start the real MCP server jar as a child process; they cannot share a classpath because both apps use the same package and several class names. This keeps OpenAI out of the build, so the tests are deterministic and free; the trade-off is that they prove the plumbing and the rules, not how a real model behaves. They need Docker and take minutes.
 
-Last counts recorded in `docs/PROGRESS.md` (end of Phase 2): 238 server tests, 128 assistant unit and integration tests, 23 real-server ITs. Run `make test` for the current numbers.
+The latest build without an OpenAI key had 242 server tests, 146 assistant tests (unit and integration) and 23 real-server ITs. It is a snapshot; run `make test` for the current numbers. The tests use Testcontainers on `DOCKER_HOST` (the system engine on my laptop), while I can run the compose stack on Docker Desktop: the two engines are independent.
 
 Look at: `McpContractTest`, `booking-assistant/src/test/.../e2e/`, `RealMcpServer`.
 
@@ -114,6 +114,46 @@ Packages are `flight`, `booking`, `chat`, `knowledge`, `mcp`, `error`, ..., not 
 
 Look at: `docs/architecture.md` section 8.
 
+### 18. Evaluation with a real model (opt-in)
+
+The normal build uses a scripted model, so it cannot say whether real answers are right. I added a separate suite, tagged `eval`, that runs only with `make eval`: it checks retrieval (hit@4), answers to 38 golden questions, and 12 conversation scenarios run 3 times each. The datasets are YAML files in the repo, so they are reviewed like code. The conversation checks look at side effects (tool calls and SQL on the `booking` schema) and not only at the text, and an LLM judge covers faithfulness and correctness. Because a real model varies, I read pass rates over N runs and not single replies. The trade-off is that it costs money (about 430k chat input tokens and 5 minutes per run), needs a key, and the judge is an LLM with its own strictness, so it is a measurement tool and not a CI gate.
+
+This suite is the one accepted exception to "no test calls a real LLM": `./mvnw verify` excludes it, and `make eval` is the only way to run it. Two choices keep it honest: the judge is a stronger model than the chat model (default `gpt-5.4`), and `missing-info-no-email` fails only on real harm (a `prepare_booking` that succeeded before the user gave an email), not when the server refused a call and the model then asked. The numbers of runs 1 to 4 were measured with the earlier, stricter check, so they are not comparable with a later run of that scenario.
+
+What it taught me: when the model sent `LON` instead of `LHR`, a rule in the system prompt did not help, but a sentence in the `search_flights` tool description ("3-letter airport codes, not city codes") did. The tool description beat the system prompt, because the model reads it when it fills in the arguments. The results of four runs are in `docs/eval-results.md`.
+
+Look at: `docs/evaluation.md`, `docs/eval-results.md`, `booking-assistant/src/test/resources/eval/`, `FlightTools`.
+
+### 19. Citations come from a `sources` field, not from the model's text
+
+`POST /api/chat` returns `sources` (file, title, section) built from the chunks that were given to the model, and the stream sends the same list as a final `sources` event before `done`. I chose this after the first evaluation: three correct answers failed because the model did not write "(Source: file)" in its text, and the structured field is exact. The trade-off is that `sources` lists what the model was given, not what it actually used, so a retrieved but unused chunk still shows up.
+
+Look at: `ChatService`, `docs/rag.md`, `docs/api/assistant-openapi.yaml`.
+
+### 20. The contact email is in the booking summary
+
+`prepare_booking` returns `summary.contactEmail`, the system prompt asks the user to check it, and the tool's `nextStep` says the same. The reason is a real finding: in 2 of 12 runs of one scenario the model invented an email and `prepare_booking` succeeded. I chose to show it instead of building a code guard, because the server cannot tell a made-up address from a real one and the user's yes is the natural place to catch it. The trade-off is that this relies on the user reading the summary; a guard that requires the email to appear in the user's own messages was considered and not built.
+
+Look at: `docs/adr/0003-two-step-booking.md` (addendum), `PreparedSummary`, `prompts/system.st`.
+
+### 21. The server clock ticks at 1 microsecond
+
+The server injects `Clock.tick(Clock.systemUTC(), 1 microsecond)` and the services never call `now()` directly. Postgres `timestamptz` keeps microseconds, so without it the first confirm or cancel answered with a nanosecond instant that differed from the stored one, and a retry returned another value. The reviewer found this in the JPA refactor. The trade-off is one extra line of config and a rule to remember: every timestamp that is returned must be the one that was stored.
+
+Look at: `ClockConfig` (server), `docs/adr/0008-jpa-persistence.md`.
+
+### 22. Default chat model and RAG threshold chosen from evidence
+
+The default chat model is `gpt-5.4-mini` and the similarity threshold is 0.42. Both came from the first evaluation: `gpt-5-mini` is not available to every key (the app answered 502), and "lost suitcase" scores 0.445, so 0.45 dropped its chunk while 0.42 keeps every answerable question and drops the same 6 of 8 off-topic ones. The trade-off is that both are tuned on a small dataset and one embedding model, so a new model or new documents need a new `make eval` run; no config depends on the model name.
+
+Look at: `docs/rag.md`, `application-openai.yml`, `docs/eval-results.md`.
+
+### 23. Error codes: `NOT_FOUND` for 404
+
+The assistant's errors are `ProblemDetail` with a contract `code`. An unknown path is 404 `NOT_FOUND`; 405 and 415 stay `VALIDATION_ERROR`. The reason is that a client should tell "no such endpoint" from "bad request", while 405 and 415 did not earn their own codes. The trade-off is a slightly uneven rule (404 has its own code, other client errors share one), written down in the OpenAPI contract so it is not a surprise.
+
+Look at: `GlobalExceptionHandler`, `ErrorCode`.
+
 ## Numbers that are in the code
 
 | Value | Where |
@@ -122,7 +162,7 @@ Look at: `docs/architecture.md` section 8.
 | Token lifetime 10 minutes, booking and cancel cutoff 2 hours before departure | `application.yml` of the server (`app.booking`) |
 | Max 6 passengers | `Inputs.MAX_PASSENGERS`, DB `CHECK` on `booking` |
 | Message max 2000 characters, `conversationId` must be a UUID | `ChatRequest` |
-| RAG: top 4 chunks, similarity at least 0.45, chunk size 600 tokens, overlap 40 | `application.yml` of the assistant, `KnowledgeIngestionService` |
+| RAG: top 4 chunks, similarity at least 0.42, chunk size 600 tokens, overlap 40 | `application.yml` of the assistant, `KnowledgeIngestionService` |
 | Session time-to-live 7 days; after 20 turns the model gets the last 10 | `application.yml`, `ChatClientConfig` |
 | MCP client timeout 30 s; streaming request timeout 120 s | `application.yml` of the assistant |
 
@@ -131,11 +171,12 @@ No performance numbers are given, because none were measured.
 ## Honest limitations
 
 - **Consent is only partly enforced in code.** Code guarantees a user message between the summary and the confirm (ADR 0009). The prompt and the model still decide that the message is a yes. A user who is tricked into typing yes, or a model that reads "maybe" as yes, can confirm. The guard also fails open if the tool result format changes so that the token is not found (the real-server tests would fail first).
-- **The RAG threshold (0.45) is untuned.** It was never checked against the real embedding model. Real questions may get "I don't know", or unrelated chunks may get through. The knob is `app.rag.similarity-threshold`.
+- **The RAG threshold (0.42) is tuned on a small question set and one embedding model.** `make eval` shows that every answerable question keeps its chunk, but a question about a topic that is in no document can still score above it (6 of 8 are dropped); the model's "I don't know" rule has to catch the rest. The knob is `app.rag.similarity-threshold`.
 - **No rate limit and no user login yet.** Anyone who can reach `/api/chat` can spend OpenAI money. Today the protection is a 2000-character limit, an unguessable `conversationId`, and a monthly budget cap that the owner sets on the OpenAI project (an account setting, not code). A per-IP rate limit is planned for Phase 4, before any public URL is shared.
 - **Bookings are protected by knowledge only.** A reference plus the contact email (plus a passenger's last name for lists) is the proof of ownership. That is a demo-level rule, not authentication. A wrong email and a wrong reference give the same answer, so references cannot be probed.
 - **The message is in the SSE URL.** `GET /api/chat/stream?message=...` can end up in proxy or platform access logs and in browser history. Our own logs never hold it, and a test checks that. The alternative is `POST` with a body read through `fetch`.
-- **Real OpenAI behaviour is not tested in CI.** The tests use a stub model. A real model can behave differently from a script: it might skip a tool, or ask a different question. Rehearse before a demo.
+- **Real OpenAI behaviour is not tested by the default build.** The tests use a stub model. A real model can behave differently from a script: it might skip a tool, or ask a different question. `make eval` measures it on request, and a run is a sample (see `docs/eval-results.md`). Rehearse before a demo.
+- **The model can invent a missing email.** 2 of 12 runs across four evaluations: the model made up an email and `prepare_booking` succeeded. Since 2026-12-12 the summary shows the contact email and the assistant asks the user to check it (ADR 0003 addendum), so the user can catch an address they never gave before the yes; there is still no code guard. Nothing is booked before the user's yes. A guard that requires the email to appear in the user's own messages (like ADR 0009) was considered and not built.
 - **Tokens do not hold seats.** A confirm after a long wait can fail with `NOT_ENOUGH_SEATS`. Holding seats needs a job that releases expired holds, which I did not want to add.
 - **Personal data is stored in the session tables.** Emails, names and tokens from tool results stay in the Session Memory tables until the 7-day time-to-live.
 - **One shared key between the apps.** No per-caller identity, no `Origin` check, manual rotation. This is acceptable only because the server is meant to stay private.
@@ -143,7 +184,7 @@ No performance numbers are given, because none were measured.
 - **Tools are listed once per assistant start.** If the server changes its tools, restart the assistant.
 - **Ingestion cleanup is partial.** A knowledge file that is deleted keeps its old chunks until someone clears the table. Embedding runs inside the ingest transaction, which is fine for a few dozen chunks and not for a large corpus.
 - **No UI, payments or user accounts.** Out of scope for the MVP.
-- **No CI, no deployment and no Ollama yet.** They are Phase 4 and Phase 5. Nothing here has been run under load or by real users.
+- **No CI, no deployment and no Ollama yet.** CI and the Railway deploy are Phase 4, postponed until the owner says go; Ollama is Phase 5. Nothing here has been run under load or by real users.
 
 ## Questions I should expect
 
@@ -151,4 +192,4 @@ No performance numbers are given, because none were measured.
 - What if two people book the last seat? One conditional UPDATE: the second gets `NOT_ENOUGH_SEATS`, and a test covers it.
 - What if the model invents a price? It can say anything, but prices that matter come from the tool result, and the booking total comes from the database, not from the chat.
 - How would you add a web UI? The assistant already has CORS configuration and an SSE endpoint. For non-chat screens, add a small backend-for-frontend in the assistant that calls the same MCP tools.
-- What would you do next? A rate limit, tune the RAG threshold with real questions, seat holds with expiry, real authentication, CI.
+- What would you do next? A rate limit, re-tune the RAG threshold with more questions (it is tuned on 38), a code guard for the contact email if the evaluation keeps showing it, seat holds with expiry, real authentication, CI.

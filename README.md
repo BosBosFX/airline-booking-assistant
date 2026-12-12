@@ -69,6 +69,12 @@ curl -s http://localhost:8080/api/health
 
 On the author's laptop a warm `make up` took about 35 seconds and the first build several minutes. These are not benchmarks.
 
+Two Docker engines on one machine (the author's laptop has Docker Desktop and the system engine): they are separate, and each has its own containers and volumes.
+
+- The stack (`make up`, `logs`, `down`, `reset`) runs on the engine the `docker` CLI points to. On the author's laptop: `env -u DOCKER_HOST DOCKER_CONTEXT=desktop-linux make up`. `DOCKER_HOST` overrides `DOCKER_CONTEXT`, so keep it unset for these commands. Use the same `env -u DOCKER_HOST DOCKER_CONTEXT=desktop-linux` prefix for `make logs`, `make down` and `make reset`, and for the `docker compose` commands in the [demo script](docs/demo-script.md).
+- The tests and `make eval` use Testcontainers, which follows `DOCKER_HOST`. On the author's laptop that is the system engine: `export DOCKER_HOST=unix:///var/run/docker.sock` (the Docker Desktop one is often stopped). See [Run the tests](#run-the-tests).
+- With a single engine you need none of this.
+
 | Command | What it does |
 |---|---|
 | `make up` | Build the images, start Postgres, the MCP server and the assistant |
@@ -76,7 +82,8 @@ On the author's laptop a warm `make up` took about 35 seconds and the first buil
 | `make logs` | Follow the logs of all services |
 | `make down` | Stop and remove the containers. The database volume is kept |
 | `make reset` | Delete the database volume and start fresh (new 30-day seed, documents ingested again) |
-| `make test` | `./mvnw verify`: format check, build, all tests |
+| `make test` | `./mvnw verify`: format check, build, all tests except the opt-in eval |
+| `make eval` | Opt-in real-model evaluation (OpenAI), costs money, see [docs/evaluation.md](docs/evaluation.md) |
 | `make help` | List the commands |
 
 Good to know:
@@ -98,9 +105,10 @@ Compose reads `.env`. `.env.example` lists every name with placeholders. Never c
 | `MCP_API_KEY` | yes | Shared key. The assistant sends it as `X-API-Key`, the MCP server requires it |
 | `ADMIN_API_KEY` | for `make ingest` | Value of the `X-Admin-Key` header for `POST /api/admin/ingest`. If empty, that endpoint always answers 401 |
 | `OPENAI_API_KEY` | for chat and ingest | Without a real key chat and ingest answer 502 |
-| `OPENAI_CHAT_MODEL` | no | Default `gpt-5-mini` |
+| `OPENAI_CHAT_MODEL` | no | Default `gpt-5.4-mini`, the model the evaluation ran with. Use any chat model your key can access (a model your key cannot use gives a 502), then run `make eval` |
 | `SPRING_PROFILES_ACTIVE` | no | Default `openai`. An `ollama` profile does not exist yet (Phase 5) |
 | `CORS_ALLOWED_ORIGINS` | no | Comma-separated browser origins. Empty means no cross-origin calls |
+| `EVAL_JUDGE_MODEL` | no | Only for `make eval`: the model that judges the answers. Default `gpt-5.4`. Not used by compose; `.env.example` has it commented out |
 
 These are only for running an app outside compose, for example `./mvnw -pl booking-mcp-server spring-boot:run` against a Postgres on your machine: `BOOKING_DB_URL`, `BOOKING_DB_USER`, `ASSISTANT_DB_URL`, `ASSISTANT_DB_USER`, `MCP_SERVER_URL`, `PORT`. Compose sets its own values for them.
 
@@ -128,7 +136,7 @@ Response shape:
 {"conversationId":"<your uuid>","reply":"...","sources":[]}
 ```
 
-`sources` lists the policy documents that were given to the model (empty for flight questions). Optional header `-H 'X-Correlation-Id: my-test-1'` sets the id that appears in the logs of both apps. The response always carries `X-Correlation-Id` (use `curl -i` to see it).
+`sources` lists the policy documents that were given to the model (empty for flight questions). It is the citation: the reply text may or may not name the document. Optional header `-H 'X-Correlation-Id: my-test-1'` sets the id that appears in the logs of both apps. The response always carries `X-Correlation-Id` (use `curl -i` to see it).
 
 ### Policy question with sources
 
@@ -154,7 +162,7 @@ curl -sS -X POST http://localhost:8080/api/chat -H 'Content-Type: application/js
   -d "{\"conversationId\":\"$CID\",\"message\":\"Find flights from Amsterdam to London tomorrow for one adult\"}"
 
 # 2. Choose one. The assistant prepares the booking and shows a summary and a yes or no question.
-#    Nothing is booked yet.
+#    The summary shows the contact email and the assistant asks you to check it. Nothing is booked yet.
 curl -sS -X POST http://localhost:8080/api/chat -H 'Content-Type: application/json' \
   -d "{\"conversationId\":\"$CID\",\"message\":\"Book the Economy Saver on AU101 for Ada Lovelace, email ada.lovelace@example.com\"}"
 
@@ -175,7 +183,20 @@ curl -N -G http://localhost:8080/api/chat/stream \
   --data-urlencode "message=How many cabin bags can I bring?"
 ```
 
-You get many `token` events (pieces of text), then one `done` event with the `conversationId`. If something fails after the stream has started, you get one `error` event with a problem document. The citations are in the text. The structured `sources` list is only in `POST /api/chat`.
+You get many `token` events (pieces of text), then one `sources` event, then one `done` event with the `conversationId`. The `sources` event carries the same list as `sources` in `POST /api/chat` (a JSON array, `[]` when no document was used):
+
+```
+event:token
+data: up to 8 kg.
+
+event:sources
+data: [{"source":"baggage.md","title":"Baggage","section":"Cabin baggage"}]
+
+event:done
+data: {"conversationId":"..."}
+```
+
+If something fails after the stream has started, you get one `error` event with a problem document instead, and no `sources` or `done` event.
 
 The message is in the URL. That is a known trade-off: proxies and the hosting platform may log it. See [docs/architecture.md](docs/architecture.md) section 4.
 
@@ -222,6 +243,8 @@ curl -sS -X POST http://localhost:8080/api/chat -H 'Content-Type: application/js
 | 503 | `BOOKING_SERVICE_UNAVAILABLE` | The MCP server cannot be reached |
 | 500 | `INTERNAL_ERROR` | Anything else. Details only in the server log |
 
+A wrong HTTP method (405) or media type (415) keeps its status and also uses `VALIDATION_ERROR`.
+
 ## MCP tools with the MCP Inspector
 
 The MCP server is not public and has no REST API. To call its tools directly, use the [MCP Inspector](https://github.com/modelcontextprotocol/inspector) (needs Node.js):
@@ -242,14 +265,22 @@ Compose publishes the server only on `127.0.0.1:8081`, so only your machine can 
 ## Run the tests
 
 ```bash
-make test                                  # ./mvnw verify: Spotless format check, build, all tests
+make test                                  # ./mvnw verify: Spotless format check, build, all tests except the opt-in eval
 ./mvnw -pl booking-assistant -am verify    # only the assistant (and the server it needs)
 ./mvnw spotless:apply                      # fix formatting
 ```
 
-You need JDK 21 and a Docker engine (Testcontainers starts `pgvector/pgvector:pg18`). If your default `java` is not 21, set `JAVA_HOME` first. You do not need an OpenAI key: the tests use a scripted stub model and a stub embedding model. Real OpenAI behaviour is not tested.
+You need JDK 21 and a Docker engine (Testcontainers starts `pgvector/pgvector:pg18`). If your default `java` is not 21, set `JAVA_HOME` first. If you have two Docker engines, Testcontainers uses the one in `DOCKER_HOST` (see Quick start); on the author's laptop that is `export DOCKER_HOST=unix:///var/run/docker.sock`. You do not need an OpenAI key: the tests use a scripted stub model and a stub embedding model, and no test in `make test` calls a real model.
 
-What is covered: booking rules with a fixed clock, Postgres integration tests, concurrency tests (same token twice, last seat, two cancels), an MCP contract test, and end-to-end chat tests against the real MCP server (started from its jar). See [docs/architecture.md](docs/architecture.md) section 10.
+What is covered: booking rules with a fixed clock, Postgres integration tests, concurrency tests (same token twice, last seat, two cancels), an MCP contract test, and end-to-end chat tests against the real MCP server (started from its jar). The last build without a key had 242 server tests, 146 assistant tests and 23 real-server integration tests (a snapshot, not a promise). See [docs/architecture.md](docs/architecture.md) section 10.
+
+Real OpenAI behaviour is measured only by the opt-in evaluation, never by `make test`:
+
+```bash
+make eval    # needs OPENAI_API_KEY in .env, costs money (about 430k chat tokens, about 5 minutes)
+```
+
+It checks retrieval, 38 golden questions and 12 conversation scenarios (3 runs each) with a real model and a judge model, and writes `booking-assistant/target/eval/report.md`. It is a measurement, not a CI gate. See [docs/evaluation.md](docs/evaluation.md) and the results in [docs/eval-results.md](docs/eval-results.md).
 
 ## Project layout
 
@@ -259,9 +290,9 @@ booking-mcp-server/        MCP server: flight and booking packages, Flyway migra
 booking-assistant/         chat API, MCP client, RAG, Session Memory, prompts, knowledge/*.md
 infra/postgres/init/       one-time DB init: pgvector extension, two roles, two schemas
 docker-compose.yml         postgres, booking-mcp-server, booking-assistant
-Makefile                   up, down, test, logs, ingest, reset
+Makefile                   up, down, test, eval, logs, ingest, reset
 .env.example               names and placeholders for .env
-docs/                      architecture, contracts, ADRs, demo script, interview notes
+docs/                      architecture, contracts, ADRs, evaluation, demo script, interview notes
 ```
 
 Both apps use the package root `com.example.booking`, organised by feature (`flight`, `booking`, `chat`, `knowledge`, `mcp`, ...) and not by layer.
@@ -274,6 +305,8 @@ Both apps use the package root `com.example.booking`, organised by feature (`fli
 | [docs/mcp-tools.md](docs/mcp-tools.md) | The 7 tools with example calls and error codes |
 | [docs/api/assistant-openapi.yaml](docs/api/assistant-openapi.yaml) | Reference contract of the assistant API (not served by the app) |
 | [docs/rag.md](docs/rag.md) | How the policy documents are ingested and retrieved |
+| [docs/evaluation.md](docs/evaluation.md) | The opt-in evaluation with a real model: what it measures and how to run it |
+| [docs/eval-results.md](docs/eval-results.md) | Results of four evaluation runs and what each change fixed |
 | [docs/db-schema.md](docs/db-schema.md) | Tables of both schemas |
 | [docs/adr/](docs/adr/) | Decisions 0001 to 0009 |
 | [docs/demo-script.md](docs/demo-script.md) | A 7-minute live demo and what to do if it fails |
@@ -284,16 +317,18 @@ Both apps use the package root `com.example.booking`, organised by feature (`fli
 
 Short list. The full list is in [docs/interview-notes.md](docs/interview-notes.md).
 
-- The user's "yes" is checked by structure (a new message is required), not by language. The model still decides whether a message means yes.
-- There is no rate limit and no user login. Do not expose this to the internet as it is.
-- The RAG similarity threshold (0.45) has not been tuned with the real embedding model.
+- The user's "yes" is checked by structure (a new message is required), not by language. The model still decides whether a message means yes. Consent is partly enforced by the prompt.
+- The model can invent a contact email that the user never gave (2 of 12 runs of one evaluation scenario, over four evaluations). The booking summary now shows the email and the assistant asks the user to check it, but there is no code guard. Nothing is booked before the user's yes.
+- There is no rate limit and no user login (the rate limit is planned for Phase 4). Do not expose this to the internet as it is.
+- `GET /api/chat/stream` carries the message in the URL, so proxy and platform access logs can see it (our own logs do not).
+- The RAG similarity threshold (0.42) was tuned with `make eval` and the OpenAI embedding model only. Another embedding model needs its own run (see [docs/rag.md](docs/rag.md)).
 - Confirmation tokens do not hold seats, so a confirm can fail with `NOT_ENOUGH_SEATS`.
 - The demo data ages: it is relative to the day the database was created.
 
 ## Roadmap
 
-- Done: MCP server, assistant (chat, SSE, Session Memory, RAG), Docker Compose. Phase 3 (compose, docs, demo script) is waiting for the owner to run the demo locally.
-- Phase 4: GitHub Actions (build and test) and a deploy to Railway, with a per-IP rate limit before any public URL is shared.
+- Done and merged: MCP server (with the JPA refactor), assistant (chat, SSE, Session Memory, RAG), Docker Compose, README, demo script. On the `eval-rag-conversations` branch: the opt-in evaluation with a real model.
+- Phase 4 (postponed until the owner says go): GitHub Actions (build and test) and a deploy to Railway, with a per-IP rate limit before any public URL is shared.
 - Phase 5: an Ollama profile (open-weight model, config only), with honest measurements.
 
 ## Disclaimer

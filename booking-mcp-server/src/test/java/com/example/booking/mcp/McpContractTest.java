@@ -97,6 +97,31 @@ class McpContractTest extends PostgresIntegrationTest {
   }
 
   @Test
+  void searchFlightsParametersSayAirportCodesNotCityCodes() {
+    // The model picked LON for "London" until the descriptions said so; keep that wording.
+    Map<String, Object> properties =
+        (Map<String, Object>) toolNamed("search_flights").inputSchema().get("properties");
+
+    for (String name : List.of("origin", "destination")) {
+      assertThat(properties.get(name).toString())
+          .as("description of %s", name)
+          .contains("3 letters", "LON", "LHR");
+    }
+  }
+
+  @Test
+  void prepareBookingDescriptionSaysToAskForMissingDetailsFirst() {
+    assertThat(toolNamed("prepare_booking").description())
+        .contains("Every parameter is required", "ask the user for any missing detail");
+  }
+
+  @Test
+  void prepareBookingDescriptionSaysToShowAndCheckTheContactEmail() {
+    assertThat(toolNamed("prepare_booking").description())
+        .contains("contact email", "check the email");
+  }
+
+  @Test
   void listBookingsByEmailRequiresEmailAndLastName() {
     Tool tool = toolNamed("list_bookings_by_email");
 
@@ -137,6 +162,8 @@ class McpContractTest extends PostgresIntegrationTest {
     assertThat(token).hasSizeGreaterThanOrEqualTo(20);
     assertThat(prepared.path("summary").path("totalPrice").path("amount").decimalValue())
         .isEqualByComparingTo("159.00");
+    assertThat(prepared.path("summary").path("contactEmail").asString())
+        .isEqualTo("ada@example.com");
 
     CallToolResult confirm = call("confirm_booking", Map.of("confirmationToken", token));
     assertThat(confirm.isError()).isFalse();

@@ -15,4 +15,4 @@ Date: YYYY-MM-DD   Status: Accepted
 ## Alternatives (each one line, and why not)
 ## Consequences (trade-offs, what gets harder)
 ```
-Keep ADRs under one page. Planned: separate MCP server, pgvector, two-step booking, model profiles, memory store, API-key auth.
+Keep ADRs under one page. Existing: 0001 to 0009 in docs/adr/ (separate MCP server, pgvector, two-step booking, model profiles, session memory, API-key auth, MCP-only server, JPA, same-turn confirmation guard). The next one is 0010. A later change to an ADR goes in an "Addendum" section with a date (as in ADR 0003), not in a new file, unless the decision is replaced.

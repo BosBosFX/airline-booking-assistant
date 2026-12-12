@@ -9,6 +9,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -20,6 +21,7 @@ import org.springframework.ai.session.advisor.SessionAdvisors;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 /**
  * Runs one user message through the ChatClient. Memory (the conversation history) and the tools are
@@ -60,8 +62,11 @@ public class ChatService {
    * passed the similarity threshold, which is also when the model is told to say it does not know.
    */
   private static List<SourceRef> sources(ChatClientResponse response) {
-    if (!(response.context().get(QuestionAnswerAdvisor.RETRIEVED_DOCUMENTS)
-        instanceof List<?> retrieved)) {
+    return sources(response.context());
+  }
+
+  private static List<SourceRef> sources(Map<String, Object> context) {
+    if (!(context.get(QuestionAnswerAdvisor.RETRIEVED_DOCUMENTS) instanceof List<?> retrieved)) {
       return List.of();
     }
     return retrieved.stream()
@@ -78,23 +83,41 @@ public class ChatService {
   }
 
   /**
-   * The reply as Server-Sent Events: many {@code token} events, then one {@code done}. Once the
-   * stream has started the HTTP status can no longer change, so a failure becomes an {@code error}
-   * event that carries the same ProblemDetail the REST API would have returned.
+   * The reply as Server-Sent Events: many {@code token} events, one {@code sources} event (the same
+   * list as {@code sources} of POST /api/chat, {@code []} when nothing was retrieved), then one
+   * {@code done}. Once the stream has started the HTTP status can no longer change, so a failure
+   * becomes an {@code error} event that carries the same ProblemDetail the REST API would have
+   * returned; the stream then has no {@code sources} event.
    */
   public Flux<ServerSentEvent<Object>> stream(ChatRequest request) {
     // Read now, on the request thread: the Reactor threads that run the stream have no MDC.
     String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
     long start = System.nanoTime();
+    // The stream is built now, not on subscription: listing the tools can fail with a 503, and that
+    // must still happen before the response starts. The Flux is subscribed once, so one holder is
+    // enough. The advisor puts the retrieved chunks in the context of every streamed piece; after a
+    // tool loop the last piece belongs to the last model round.
+    AtomicReference<List<SourceRef>> retrieved = new AtomicReference<>(List.of());
     Flux<ServerSentEvent<Object>> tokens =
         prompt(request).stream()
-            .content()
+            .chatClientResponse()
+            .doOnNext(piece -> {
+              if (piece.context().get(QuestionAnswerAdvisor.RETRIEVED_DOCUMENTS) != null) {
+                retrieved.set(sources(piece));
+              }
+            })
+            .mapNotNull(ChatService::pieceText)
             .map(text -> ServerSentEvent.<Object>builder(text).event("token").build());
+    // Built after the last token, so it holds what the last model round retrieved.
+    Mono<ServerSentEvent<Object>> sourcesEvent =
+        Mono.fromSupplier(
+            () -> ServerSentEvent.<Object>builder(retrieved.get()).event("sources").build());
     ServerSentEvent<Object> done =
         ServerSentEvent.<Object>builder(Map.of("conversationId", request.conversationId()))
             .event("done")
             .build();
     return tokens
+        .concatWith(sourcesEvent)
         .concatWith(Flux.just(done))
         .doOnComplete(() -> {
           // These callbacks run on Reactor threads, which have no MDC: put the id back.
@@ -103,6 +126,16 @@ public class ChatService {
           }
         })
         .onErrorResume(failure -> Flux.just(errorEvent(failure, correlationId)));
+  }
+
+  /** The text of one streamed piece; null for pieces without text (tool calls, empty pieces). */
+  private static String pieceText(ChatClientResponse piece) {
+    org.springframework.ai.chat.model.ChatResponse chatResponse = piece.chatResponse();
+    if (chatResponse == null || chatResponse.getResult() == null) {
+      return null;
+    }
+    String text = chatResponse.getResult().getOutput().getText();
+    return text == null || text.isEmpty() ? null : text;
   }
 
   private ServerSentEvent<Object> errorEvent(Throwable failure, String correlationId) {
