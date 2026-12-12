@@ -13,7 +13,7 @@ Aurora Air is fictional, and so are the documents. The assistant answers policy 
 | Answer rules | `prompts/system.st`, "Policies" (answer only from the policy context, say you do not know; naming the file is allowed, not required) |
 | API | `POST /api/chat` returns `sources` (file, title, section); `POST /api/admin/ingest` re-ingests |
 
-**Citations.** The citation is the `sources` field of the response, built from the metadata of the chunks that were given to the model. It does not depend on the model writing "(Source: ...)" in its text, which the first evaluation showed it often does not do. The `[Source: ...]` header on each chunk stays, so the model may mention the document, but nothing requires it. The SSE stream sends text only, so `sources` exists only in `POST /api/chat`.
+**Citations.** The citation is the `sources` field of the response, built from the metadata of the chunks that were given to the model. It does not depend on the model writing "(Source: ...)" in its text, which the first evaluation showed it often does not do. The `[Source: ...]` header on each chunk stays, so the model may mention the document, but nothing requires it. `POST /api/chat` returns it as `sources`; `GET /api/chat/stream` sends the same list as one `sources` event after the last `token` and before `done` (`[]` when nothing was retrieved, and no `sources` event when the stream ends with an `error` event).
 
 ## Running it
 

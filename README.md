@@ -175,7 +175,20 @@ curl -N -G http://localhost:8080/api/chat/stream \
   --data-urlencode "message=How many cabin bags can I bring?"
 ```
 
-You get many `token` events (pieces of text), then one `done` event with the `conversationId`. If something fails after the stream has started, you get one `error` event with a problem document. The stream carries text only: the citations (the structured `sources` list) are only in `POST /api/chat`.
+You get many `token` events (pieces of text), then one `sources` event, then one `done` event with the `conversationId`. The `sources` event carries the same list as `sources` in `POST /api/chat` (a JSON array, `[]` when no document was used):
+
+```
+event:token
+data: up to 8 kg.
+
+event:sources
+data: [{"source":"baggage.md","title":"Baggage","section":"Cabin baggage"}]
+
+event:done
+data: {"conversationId":"..."}
+```
+
+If something fails after the stream has started, you get one `error` event with a problem document instead, and no `sources` or `done` event.
 
 The message is in the URL. That is a known trade-off: proxies and the hosting platform may log it. See [docs/architecture.md](docs/architecture.md) section 4.
 
