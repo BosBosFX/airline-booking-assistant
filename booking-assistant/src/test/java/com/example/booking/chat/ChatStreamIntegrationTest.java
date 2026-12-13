@@ -87,6 +87,21 @@ class ChatStreamIntegrationTest extends McpBackedIntegrationTest {
   }
 
   @Test
+  void theUsageOnlyChunkAtTheEndOfAStreamMakesNoTokenEvent() throws Exception {
+    // With usage switched on, OpenAI ends a stream with a chunk that has no choices (R9: it feeds
+    // gen_ai.client.token.usage). It must not reach the browser, not even as an empty token.
+    String id = UUID.randomUUID().toString();
+    model.thenReply("One cabin bag.");
+    model.streamEndsWithUsageChunk();
+
+    String events = stream(id, "bags?");
+
+    assertThat(parse(events).stream().map(event -> event[0]))
+        .containsExactly("token", "token", "token", "sources", "done");
+    assertThat(storedEvents(id)).isEqualTo(2);
+  }
+
+  @Test
   void aStreamedReplyIsInTheHistoryOfTheNextMessage() throws Exception {
     String id = UUID.randomUUID().toString();
     model.thenReply("Where to?");
