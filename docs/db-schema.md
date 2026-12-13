@@ -173,7 +173,7 @@ A verbatim copy of `org/springframework/ai/session/jdbc/schema-postgresql.sql` f
 
 On a Spring AI upgrade, diff the script and add a new migration if it changed.
 
-**Retention.** `spring.ai.session.time-to-live: P7D` only fills `expires_at`, 7 days after the first message (a later message does not extend it). Spring AI does not delete on it and does not check it when it loads a session. `ExpiredSessionPurger` (assistant) deletes the expired `ai_session` rows at start-up and then one hour after each run ends; `ai_session_event` and `ai_session_index` rows go with them through `ON DELETE CASCADE`. Until the purge runs, an expired session can still be replayed (at most one interval). After it, the same `conversationId` starts an empty conversation. The index on `expires_at` comes from the Spring AI script.
+**Retention.** `spring.ai.session.time-to-live: P7D` only fills `expires_at`, 7 days after the first message (a later message does not extend it). Spring AI does not delete on it and does not check it when it loads a session. `ExpiredSessionPurger` (assistant) deletes the expired `ai_session` rows first 1 minute after start and then one hour after each run ends; `ai_session_event` and `ai_session_index` rows go with them through `ON DELETE CASCADE`. Until the purge runs, an expired session can still be replayed (at most one interval). After it, the same `conversationId` starts an empty conversation. The index on `expires_at` comes from the Spring AI script.
 
 ### Vector store (V2__vector_store.sql)
 

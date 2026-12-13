@@ -189,7 +189,7 @@ Spring AI 2.1 session memory writes `ai_session.expires_at` and does nothing els
 | | Assistant: `ExpiredSessionPurger` | Server: `TokenPurgeJob` + `TokenPurgeService` |
 |---|---|---|
 | Deletes | Sessions with `expires_at` in the past (`SessionService.deleteExpiredSessions`). Their events and index rows go with them (`ON DELETE CASCADE` in `V1__session_memory.sql`) | `confirmation_token` rows (used or not, `BOOK` and `CANCEL`) whose `expires_at` is more than 24 hours ago, in one bulk `DELETE` |
-| When | At start-up, then `app.session.purge.interval` (`PT1H`) after each run ends (fixed delay) | First run 1 minute after start, then `app.tokens.purge.interval` (`PT1H`) after each run ends |
+| When | First run 1 minute after start, then `app.session.purge.interval` (`PT1H`) after each run ends (fixed delay) | First run 1 minute after start, then `app.tokens.purge.interval` (`PT1H`) after each run ends |
 | Switch | `app.session.purge.enabled` (default on; the test profile turns it off) | `app.tokens.purge.enabled` (default on; as an env var `APP_TOKENS_PURGE_ENABLED=false`, by Spring's relaxed binding; the test profile turns it off) |
 | Retention | `spring.ai.session.time-to-live: P7D` | `app.tokens.purge.after: PT24H` |
 | Log line | `session purge outcome=ok deleted=N` | `Purged N confirmation tokens that expired before the retention cutoff` |

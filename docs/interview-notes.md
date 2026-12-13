@@ -175,7 +175,7 @@ Look at: `docs/ui.md` section 4, `frontend/src/api/sse.ts`, `frontend/src/api/ch
 | Max 6 passengers | `Inputs.MAX_PASSENGERS`, DB `CHECK` on `booking` |
 | Message max 2000 characters, `conversationId` must be a UUID | `ChatRequest` |
 | RAG: top 4 chunks, similarity at least 0.42, chunk size 600 tokens, overlap 40 | `application.yml` of the assistant, `KnowledgeIngestionService` |
-| Session time-to-live 7 days after the first message (fixed, not extended), deleted by a purge job that runs at start-up and then 1 hour after each run ends; after 20 turns the model gets the last 10 | `application.yml` (`spring.ai.session.time-to-live`, `app.session.purge`), `ChatClientConfig`, `ExpiredSessionPurger` |
+| Session time-to-live 7 days after the first message (fixed, not extended), deleted by a purge job (first run 1 minute after start, then hourly); after 20 turns the model gets the last 10 | `application.yml` (`spring.ai.session.time-to-live`, `app.session.purge`), `ChatClientConfig`, `ExpiredSessionPurger` |
 | Confirmation tokens are deleted 24 hours after they expire; the purge runs hourly, first run 1 minute after start | `application.yml` of the server (`app.tokens.purge`), `TokenPurgeJob`, `TokenPurgeService` |
 | MCP client timeout 30 s; streaming request timeout 120 s | `application.yml` of the assistant |
 | OpenAI call timeout 30 s, 1 retry (chat and embedding) | `application-openai.yml` |
@@ -206,7 +206,7 @@ Look at: `frontend/nginx/templates/default.conf.template`, `frontend/nginx/test-
 
 ### 29. Retention: purge jobs for sessions and tokens
 
-Two small scheduled jobs. In the assistant, `ExpiredSessionPurger` runs once at start-up and then one hour after each run ends (`app.session.purge.interval: PT1H`), and calls `SessionService.deleteExpiredSessions`; the events and index rows go with the session through `ON DELETE CASCADE` in our migration. In the server, `TokenPurgeJob` runs hourly (first run 1 minute after start) and `TokenPurgeService` deletes, in one bulk `DELETE`, the confirmation tokens (used or not, `BOOK` and `CANCEL`) that expired more than 24 hours ago (`app.tokens.purge.after: PT24H`). Each has an on/off switch, and each logs only a count. Several instances running a job at once is safe.
+Two small scheduled jobs. In the assistant, `ExpiredSessionPurger` has its first run 1 minute after start and then runs one hour after each run ends (`app.session.purge.interval: PT1H`), and calls `SessionService.deleteExpiredSessions`; the events and index rows go with the session through `ON DELETE CASCADE` in our migration. In the server, `TokenPurgeJob` runs hourly (first run 1 minute after start) and `TokenPurgeService` deletes, in one bulk `DELETE`, the confirmation tokens (used or not, `BOOK` and `CANCEL`) that expired more than 24 hours ago (`app.tokens.purge.after: PT24H`). Each has an on/off switch, and each logs only a count. Several instances running a job at once is safe.
 
 Why: the docs said the 7-day time-to-live removes the session data, and it did not. Spring AI 2.1 writes `expires_at` but ships no scheduler, so nothing deleted a session, and it does not check the expiry when it loads one. The confirmation tokens, which hold emails and names, also stayed forever. A job per app is the smallest fix, and each job sits next to the data it owns (no shared tables).
 
