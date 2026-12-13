@@ -13,7 +13,7 @@ An independent demo of a chat assistant for a fictional airline, **Aurora Air (A
 | `booking-mcp-server` | Owns flights, fares, bookings, support tickets and their rules. Exposes 8 MCP tools (7 from Gate 0, plus `create_support_ticket` from R7). **MCP only**: no REST, no Swagger. | Private network only, `X-API-Key` required |
 | Postgres 18 + pgvector | One database `airline` with schema `booking` (server) and schema `assistant` (assistant). One DB user per app. No shared tables. | Private |
 | LLM provider | OpenAI (profile `openai`, default). Ollama later (profile `ollama`). | External |
-| `otel-lgtm` (R9, ADR 0012) | One `grafana/otel-lgtm` container: OTLP receiver, Tempo (traces), Prometheus (metrics), Loki (unused), Grafana with a provisioned dashboard. Both apps send traces and metrics to it by OTLP/HTTP. Always started by `make up`; local only | Compose: Grafana on `127.0.0.1:3001` (anonymous admin); OTLP only inside the compose network. Not on Railway |
+| `otel-lgtm` (R9, ADR 0012) | One `grafana/otel-lgtm` container: OTLP receiver, Tempo (traces), Prometheus (metrics), Loki (gets logs after the log-export follow-up), Grafana with a provisioned dashboard. Both apps send traces and metrics to it by OTLP/HTTP. Always started by `make up`; local only | Compose: Grafana on `127.0.0.1:3001` (anonymous admin); OTLP only inside the compose network. Not on Railway |
 
 **Design rules.** Business rules live only in `BookingService` / `FlightService` on the server. `@McpTool` methods are thin adapters (the server has no REST controllers). JPA entities never leave the services; tools get records. State-changing actions (book, cancel) always take two calls with a single-use token in between, and the user's explicit "yes" comes between those calls. A handoff to a person is a **support ticket, not a live transfer** (R7): `create_support_ticket` stores the request and a person answers by email later; the ticket and an outbox event are written in one transaction, and nothing reads the outbox before Phase K (ADR 0011, Proposed).
 
@@ -213,7 +213,7 @@ Nobody joins the chat, and the assistant never says it is transferring the user 
 | Database | One DB user per app. Each user owns only its own schema. `search_path` is set per app. The `vector` extension is created once by the superuser init script, not by the apps. |
 | Secrets | Env vars only; `.env.example` lists names, never values. Never logged. |
 | Logs | Correlation id, tool name, duration, outcome. Never emails, names, references, tokens or API keys. Since R9 also `traceId` and `spanId`. |
-| Telemetry (R9) | Spans and metrics hold no prompt or completion text, tool arguments or results, emails, names, tokens or conversation ids: Spring AI's content properties stay `false`, an `ObservationFilter` removes the RAG search text and the conversation id that Spring AI records by default, SQL parameter values are never recorded, and start-up SQL and health checks are not traced (section 9, "Privacy rules"). Logs are not exported. Grafana (otel-lgtm) gives anonymous visitors the Admin role, so it is bound to `127.0.0.1:3001` only; the OTLP ports are not published. The public API continues a caller's `traceparent` (strip it at nginx before Phase 4). |
+| Telemetry (R9) | Spans and metrics hold no prompt or completion text, tool arguments or results, emails, names, tokens or conversation ids: Spring AI's content properties stay `false`, an `ObservationFilter` removes the RAG search text and the conversation id that Spring AI records by default, SQL parameter values are never recorded, health checks are not traced, and neither is Flyway's SQL (section 9, "Privacy rules"). Log export to Loki is a follow-up in the same item and is not covered here yet. Grafana (otel-lgtm) gives anonymous visitors the Admin role, so it is bound to `127.0.0.1:3001` only; the OTLP ports are not published. The public API continues a caller's `traceparent` (strip it at nginx before Phase 4). |
 | Data at rest in assistant | The session event log stores messages and tool results (names, emails, tokens). `spring.ai.session.time-to-live: P7D` only sets `expires_at` (7 days after the first message, never extended); Spring AI does not delete on it. The `ExpiredSessionPurger` job deletes expired sessions and their events (see "Retention" below), so rows can stay up to about one hour longer. |
 | Data at rest in server | `booking.confirmation_token` holds the contact email and passenger names (BOOK tokens). `TokenPurgeJob` deletes tokens 24 hours after they expire. Bookings and passengers are kept. `support_ticket` and `outbox_event` (R7) hold an email, maybe a name, and the free-text summary; nothing purges them yet, and their retention is decided with the support process (Phase K, ADR 0011). |
 
@@ -227,7 +227,7 @@ Nobody joins the chat, and the assistant never says it is transferring the user 
   - The match is a case-insensitive substring. If the user wrote `joe@example.com`, a call with `e@example.com` passes. Chosen for simplicity; the summary still shows `summary.contactEmail` and the user checks it before the yes (ADR 0003 addendum).
   - It proves the user typed that address, not that it is theirs, and not that the model picked the right one when the user typed several.
   - Only `prepare_booking` is checked. The lookup tools need a reference plus an email, so an invented email there finds nothing.
-  - How a real model reacts to the refusal (asks the user instead of inventing again) is not measured until the next `make eval` run.
+  - How a real model reacts to the refusal (asks the user instead of inventing again) is **not measured with the real model**. The last real run (eval run 4, 2026-12-12) predates the guard. `make eval` is ready, and waits for budget (R10 was skipped, not enough OpenAI credit).
 
   Nothing is booked before the user's yes.
 - **Consent to a support ticket is prompt-only.** `create_support_ticket` has no token and no same-turn check (owner decision: it moves no money and changes no booking). The prompt and the tool description ask for the summary, a yes in a later message, then the call; a model that skips this creates an unwanted ticket, which staff close. `EmailGuard` still makes sure the email came from the user. The tool is not idempotent, so a model that calls it twice, or a user who asks again after a 503, can create a duplicate.
@@ -269,7 +269,7 @@ Honest limits:
 - **No per-user limit**, as there are no accounts.
 - **Only the public entry point is limited.** The assistant's own port `127.0.0.1:8080` (curl, `make ingest`) bypasses nginx; it is loopback only in compose, and on Railway the assistant becomes private.
 - Rejected requests still reach nginx: the limit protects the model's budget, not against a flood of packets.
-- **The RAG similarity threshold (0.42) is tuned on our small question set only** (30 answerable, 8 unanswerable, one embedding model, 7 documents; the two R7 questions and the eighth document came later and are not measured yet), see rag.md. An off-topic question can still score above it; the model's "I don't know" rule is the last guard.
+- **The RAG similarity threshold (0.42) is tuned on our small question set only** (30 answerable, 8 unanswerable, one embedding model, 7 documents; the two R7 questions and the eighth document came later and never ran against the real model: R10 was skipped for lack of OpenAI credit), see rag.md. An off-topic question can still score above it; the model's "I don't know" rule is the last guard.
 
 ## 5. Guardrails (system prompt outline)
 
@@ -548,7 +548,7 @@ booking-mcp-server/
     validation/ Inputs (shape checks for tool input, MAX_PASSENGERS)
     security/  ApiKeyFilter
     logging/   CorrelationIdFilter
-    observability/ (R9) ObservabilityConfig (ObservationPredicate: no health checks, no SQL without a parent)
+    observability/ (R9) ObservabilityConfig (ObservationPredicate: no health checks, no SQL without a real parent)
     config/    BookingProperties, TokenPurgeProperties (@ConfigurationProperties records), ClockConfig
   src/main/resources/application.yml, db/migration/V1__booking_schema.sql, V2__seed_demo_data.sql,
     V3__support_ticket_and_outbox.sql (R7)
@@ -577,7 +577,7 @@ booking-assistant/
                ResponseEntityExceptionHandler)
     logging/   CorrelationIdFilter
     observability/ (R9) ObservabilityConfig (ObservationPredicate: no health checks, no SQL without a
-               parent; ObservationFilter: drop the conversation id and the RAG search text)
+               real parent; ObservationFilter: drop the conversation id and the RAG search text)
     config/    AppProperties, ClockConfig
   src/main/resources/application.yml, application-openai.yml (application-ollama.yml: Phase 5, not written yet),
     prompts/system.st, prompts/rag.st, knowledge/*.md (8 files from R7: contact-and-support.md added),
@@ -616,72 +616,91 @@ The assistant has no repository classes of its own: the session tables are used 
 
 ### Observability (R9): one trace per chat request, metrics, trace ids in logs
 
-Contract for review item R9 (ADR 0012, owner decisions final). Not built yet: assistant-dev, mcp-server-dev and devops build against this section.
+Built for review item R9 (ADR 0012). This section describes what the code does; the places where the build differed from the first contract are listed under "Changes found while building" below. The demo has not run a real model with tracing yet, so everything that depends on OpenAI spans is marked as unverified.
 
 #### What is traced
 
-One chat request is **one trace** across both apps. Example waterfall for `POST /api/chat` "AMS to LHR on 20 Dec, 1 adult" (span names are indicative: they are the contextual names that Spring AI 2.1, Spring MVC and datasource-micrometer produce, and are confirmed on the first run):
+One chat request is **one trace** across both apps. Sketch of the waterfall for `POST /api/chat` "AMS to LHR on 20 Dec, 1 adult". The span names below were seen in the tests and on the running stack; the nesting is a sketch, and Tempo is the place to see the exact tree. The `gen_ai` spans exist only with the real model (the tests and the stack without a key have no chat or embedding span):
 
 ```
 booking-assistant   http post /api/chat                     http.server.requests (root, or child of a caller's traceparent)
 ├─ connection > query                                       read the user's messages for EmailGuard (JDBC)
 └─ spring_ai chat_client                                    spring.ai.chat.client
-   └─ advisor spans (session turn, tool calling, memory)     spring.ai.advisor
+   └─ advisor spans: session_turn, session_memory,          spring.ai.advisor
+      tool _calling ("_calling" is Spring AI's spelling), question_answer
       ├─ connection > query (x n)                            session events read and written (JDBC)
-      ├─ advisor QuestionAnswerAdvisor                       spring.ai.advisor
-      │  ├─ embedding text-embedding-3-small                 gen_ai.client.operation (gen_ai.usage.input_tokens)
-      │  │  └─ okhttp POST                                   OpenAI HTTP call
-      │  └─ pgvector query                                   db.vector.client.operation (top_k, threshold; no query text)
-      │     └─ connection > query                            SELECT ... embedding <=> ? (JDBC)
-      ├─ chat gpt-5.4-mini                                   gen_ai.client.operation (input and output tokens)
-      │  └─ okhttp POST
+      ├─ embedding text-embedding-3-small                    gen_ai (real model only)
+      ├─ pg_vector query                                     db.vector.client.operation (top_k, threshold; no query text)
+      │  └─ connection > query                               SELECT ... embedding <=> ? (JDBC)
+      ├─ chat gpt-5.4-mini                                   gen_ai (real model only; input and output tokens)
+      │  └─ call (or stream)                                 the OpenAI HTTP call
       ├─ execute_tool search_flights                         spring.ai.tool (+ booking.tool.outcome=ok)
       │  └─ booking-mcp-server  http post /mcp               http.server.requests, continued from the traceparent we send
       │     └─ tool search_flights                           mcp.tool.calls (tool, outcome=ok)
       │        └─ connection > query (x n)                   flight and fare SELECTs (JDBC)
-      ├─ advisor QuestionAnswerAdvisor (next model round)    one more embedding and vector search per tool round
+      ├─ question_answer, pg_vector query (next model round) one more vector search per tool round
       └─ chat gpt-5.4-mini                                   the final answer
 ```
 
-A retried tool call (R7) shows two `http post /mcp` spans under one `execute_tool` span, because both attempts carry the same `traceparent`. A guard refusal shows an `execute_tool` span with `booking.tool.outcome=EMAIL_NOT_FROM_USER` (or `USER_CONFIRMATION_REQUIRED`) and no server span below it.
+Names seen: `http post /api/chat`, `spring_ai chat_client`, `session_turn`, `session_memory`, `tool _calling`, `question_answer`, `pg_vector query`, `execute_tool <tool>`, `call` and `stream`, and on the server `http post /mcp`, `tool <name>`, `connection`, `query`. A streamed chat is `http post /api/chat/stream`. The test `everySpanOfAStreamedChatIsInTheTraceOfTheRequest` expects two `pg_vector query` spans (two model rounds) in the trace of the request.
+
+A retried tool call (R7) shows two `http post /mcp` spans under one `execute_tool` span, because both attempts carry the same `traceparent`. A guard refusal shows an `execute_tool` span with `booking.tool.outcome=EMAIL_NOT_FROM_USER` (or `USER_CONFIRMATION_REQUIRED`) and no server span below it. (The retry waterfall is a consequence of the design, not something a test or a real run has shown.)
+
+#### Changes found while building
+
+The first contract was written before the code. The builders found these differences, and the text of this section already follows them:
+
+1. **The predicate must ignore a dropped parent.** datasource-micrometer sets a query's parent to its connection observation. If the connection was dropped by the predicate, it is a no-op observation, and "has a parent" was true for a query that had no real parent. The final code (both apps) is:
+   ```java
+   var parent = context.getParentObservation();
+   boolean hasRealParent = parent != null && !(parent instanceof Observation o && o.isNoop());
+   return !name.startsWith("jdbc.") || hasRealParent;
+   ```
+2. **Flyway SQL is not traced at all**, with or without the predicate: Flyway uses its own `SimpleDriverDataSource`, not the proxied `DataSource`. So the predicate does not keep the seed out of the traces; it keeps out health-check SQL and SQL that runs outside a request (for example the scheduled purge jobs).
+3. **The `traceparent` flags end in `-03`, not `-01`.** OpenTelemetry 1.68 also sets the "random trace id" flag. The tests accept `-01` or `-03`.
+4. **There is no `spring.ai.openai.chat.stream-usage` property** in Spring AI 2.1.0 (the docs page lists it, the property metadata does not). Token usage of a stream needs no setting: `OpenAiChatModel.streamOptions()` asks for usage when no stream options are set. See "Metrics" for the test.
+5. **`spring.reactor.context-propagation: auto` is needed, but for another reason than first thought.** The link from the tool span to the MCP server works even with `limited`, because Spring AI parents the tool observation from the Reactor context. `auto` is needed so that later-round work on Reactor threads (for example the second vector search) stays in the request's trace: with `limited`, one streamed chat became 3 traces (the test `everySpanOfAStreamedChatIsInTheTraceOfTheRequest` fails). The fallback described in the first contract (capturing the span in `McpToolCallbacks`) was not needed and was not built.
+6. **A test-only change:** the assistant's test Hikari pool is 5 connections (`application-test.yml`), because the added traced test context made the full run exceed Postgres's connection limit.
 
 #### Propagation over MCP
 
 Boot instruments Spring MVC on both sides, but not the JDK `HttpClient` that the MCP client uses, so the assistant writes the W3C headers itself. It reuses the path the correlation id already takes (section 9, first bullet): the transport context provider runs on the thread that makes the tool call, and the HTTP request customizer copies values from the `McpTransportContext` onto the request.
 
-Contract for `booking-assistant/.../mcp/McpClientConfig.java`:
+What `booking-assistant/.../mcp/McpClientConfig.java` does:
 
-1. The bean `correlationIdContext()` becomes `requestContext(Tracer tracer, Propagator propagator)` (`io.micrometer.tracing.Tracer`, `io.micrometer.tracing.propagation.Propagator`, both auto-configured by the OpenTelemetry starter). Its provider builds one map:
-   - `correlationId` from the MDC, as today;
+1. The bean `requestContext(Tracer tracer, Propagator propagator)` (`io.micrometer.tracing.Tracer` and `Propagator`, both auto-configured by the OpenTelemetry starter) replaced `correlationIdContext()`. Its transport context provider builds one map:
+   - `correlationId` from the MDC, as before;
    - `traceHeaders`: if `tracer.currentSpan()` is not null, a `HashMap<String, String>` filled by `propagator.inject(span.context(), headers, Map::put)` (W3C `traceparent`, plus `tracestate` or `baggage` when they exist; Boot's default `management.tracing.propagation.produce` is `W3C`).
-   - An empty map gives `McpTransportContext.EMPTY`, as today.
-2. `mcpRequestHeaders` additionally does: if `context.get("traceHeaders")` is a `Map`, `request.setHeader(name, value)` for each entry. It never logs them.
-3. Nothing else changes: the API key and `X-Correlation-Id` stay.
+   - An empty map gives `McpTransportContext.EMPTY`.
+2. `mcpRequestHeaders` copies every entry of `traceHeaders` onto the request with `request.setHeader(name, value)`. It never logs them.
+3. The API key and `X-Correlation-Id` are unchanged.
 
-The current span at that point should be the `spring.ai.tool` span (Spring AI records that observation around the tool callback), so the server's request span becomes its child; T3a asserts the parent id. The listing requests (`initialize`, `tools/list`) of the first chat request carry that request's trace too.
+The current span at that point is the `spring.ai.tool` span (Spring AI records that observation around the tool callback), so the server's request span is its child; `TracePropagationIntegrationTest` asserts that the span id in the `traceparent` is the span id of `execute_tool search_flights`. The listing requests (`initialize`, `tools/list`) of the first chat request carry that request's trace too.
 
-**Stream path.** On `POST /api/chat/stream` the advisors and tools run on Reactor threads. `spring.reactor.context-propagation: auto` (assistant only; Boot's default is `limited`) makes Reactor restore the current observation on those threads, so the tool span is a child of the stream's request span and `tracer.currentSpan()` is that tool span. This must be proven by test T3b below. **Fallback** if T3b fails: `McpToolCallbacks.getToolCallbacks()` (request thread) also captures `tracer.currentSpan()`, like the correlation id; the wrapper, when the current span's trace id differs from the captured one (or there is no current span), wraps the delegate call in `try (var ignored = tracer.withSpan(captured))`, so the server joins the request's trace (as a child of the request span, not of the tool span). The wrapper's MDC handling of the correlation id stays as it is in both cases.
+**Stream path.** On `POST /api/chat/stream` the advisors and tools run on Reactor threads. `spring.reactor.context-propagation: auto` (assistant only; Boot's default is `limited`) makes Reactor restore the current observation on those threads. With `limited` the tool-to-server link still worked in the tests, but later-round work on Reactor threads, such as the second vector search, started traces of its own (one streamed chat became 3 traces). `auto` keeps all of a chat's spans in one trace, and `everySpanOfAStreamedChatIsInTheTraceOfTheRequest` proves it (a mutation to `limited` makes it fail). The tool test makes sure the tool really ran on a Reactor thread (`boundedElastic` in the log line). The fallback in `McpToolCallbacks` that the first contract described was not needed and does not exist.
 
-**Server side.** No code: Spring MVC's `ServerHttpObservationFilter` (Boot registers it at `Ordered.HIGHEST_PRECEDENCE + 1`, for REQUEST and ASYNC dispatches) extracts `traceparent` (Boot's default `management.tracing.propagation.consume` is `W3C, B3, B3_MULTI`) and opens the `/mcp` span. The stateless tool method runs on that servlet thread (proven today: the server's tool log line carries the correlation id from the servlet filter's MDC, `BookingFlowIT`), so the tool span and the SQL spans nest under it.
+**Server side.** No code: Spring MVC's `ServerHttpObservationFilter` (Boot registers it at `Ordered.HIGHEST_PRECEDENCE + 1`, for REQUEST and ASYNC dispatches) extracts `traceparent` (Boot's default `management.tracing.propagation.consume` is `W3C, B3, B3_MULTI`) and opens the `/mcp` span. The stateless tool method runs on that servlet thread (the server's tool log line carries the correlation id from the servlet filter's MDC, `BookingFlowIT`), so the tool span and the SQL spans nest under it.
 
-Contract for `booking-mcp-server/.../mcp/ToolExecutor.java`: inject `ObservationRegistry`; `run(tool, action)` starts `Observation.createNotStarted("mcp.tool.calls", registry).contextualName("tool " + tool).lowCardinalityKeyValue("tool", tool)`, opens its scope around the existing body, and in `finally` adds `lowCardinalityKeyValue("outcome", outcome)` (`ok`, the `ErrorCode` name, or `INTERNAL_ERROR`) and stops it. It does **not** call `observation.error(e)`: an exception message could carry data, and the stack trace is already in the log line with the same `traceId`.
+`booking-mcp-server/.../mcp/ToolExecutor.java` has an injected `ObservationRegistry`. `run(tool, action)` starts `Observation.createNotStarted("mcp.tool.calls", registry).contextualName("tool " + tool).lowCardinalityKeyValue("tool", tool)`, opens its scope around the body, and in `finally` adds `lowCardinalityKeyValue("outcome", outcome)` (`ok`, the `ErrorCode` name, or `INTERNAL_ERROR`) and stops it. It does **not** call `observation.error(e)`: an exception message could carry data, and the stack trace is already in the log line with the same `traceId`.
 
 #### Metrics
 
-All metrics go out by OTLP every 10 s (`management.otlp.metrics.export.step: 10s`) with seconds as the time unit (`base-time-unit: seconds`, so names match the usual Prometheus `_seconds`). Every series also carries `service_name` (`booking-assistant` or `booking-mcp-server`), which otel-lgtm's Prometheus promotes from the OTel resource attribute `service.name`; Boot takes it from `spring.application.name` (verified for traces; for metrics see "Not verified", item 3).
+All metrics go out by OTLP every 10 s (`management.otlp.metrics.export.step: 10s`) with seconds as the time unit (`base-time-unit: seconds`, so names match the usual Prometheus `_seconds`). Every series also carries `service_name` (`booking-assistant` or `booking-mcp-server`) as a label (checked on the running stack).
 
-| Micrometer name | Prometheus name in otel-lgtm | Kind | Tags | From |
-|---|---|---|---|---|
-| `http.server.requests` | `http_server_requests_seconds_count`, `_sum`, `_bucket` | timer with histogram buckets | `method`, `uri` (route pattern), `status`, `outcome`, `error` | Boot, both apps |
-| `gen_ai.client.operation` | `gen_ai_client_operation_seconds_*` | timer with histogram buckets | `gen_ai_operation_name` (`chat`, `embedding`), `gen_ai_system`, `gen_ai_request_model`, `gen_ai_response_model`, `error` | Spring AI, assistant |
-| `gen_ai.client.token.usage` | `gen_ai_client_token_usage_total` | counter | `gen_ai_token_type` (`input`, `output`, `total`) plus the four `gen_ai_*` tags above | Spring AI, assistant |
-| `assistant.tool.calls` | `assistant_tool_calls_seconds_count`, `_sum` | timer | `tool`, `outcome`, `retry` | ours, `McpToolCallbacks` |
-| `mcp.tool.calls` | `mcp_tool_calls_seconds_count`, `_sum` | timer (from the observation) | `tool`, `outcome`, `error` | ours, `ToolExecutor` |
-| `spring.ai.chat.client`, `spring.ai.advisor`, `spring.ai.tool`, `db.vector.client.operation` | `spring_ai_chat_client_seconds_*` and so on | timers | their low-cardinality keys (Spring AI 2.1 observability docs) | Spring AI; exported, not on the dashboard |
-| `jdbc.query`, `jdbc.connection` | `jdbc_query_seconds_*`, `jdbc_connection_seconds_*` | timers | `jdbc_datasource_name`, `error` | datasource-micrometer, both apps |
-| JVM, process, Hikari, Tomcat | `jvm_memory_used_bytes`, `jvm_gc_pause_seconds_*`, `process_cpu_usage`, `hikaricp_connections_active`, ... | gauges, timers | as Boot defines them | Boot, both apps |
+The "Checked" column says what was seen on the running stack on 2026-12-14. That run had no model traffic (no OpenAI credit), so everything that only appears after a real chat is unverified: the label names are the ones the Spring AI 2.1 docs give.
 
-`assistant.tool.calls` contract (in `McpToolCallbacks.LoggedToolCallback.timed`, next to the existing log line, so one sample per tool call, not per attempt):
+| Micrometer name | Prometheus name in otel-lgtm | Kind | Labels | From | Checked |
+|---|---|---|---|---|---|
+| `http.server.requests` | `http_server_requests_seconds_count`, `_sum`, `_bucket` | timer with histogram buckets | `uri` (route pattern), `status`, `outcome`, `method`, `exception`, `service_name` | Boot, both apps | yes |
+| `gen_ai.client.operation` | `gen_ai_client_operation_seconds_*` | timer with histogram buckets | `gen_ai_operation_name` (`chat`, `embedding`), `gen_ai_system`, `gen_ai_request_model`, `gen_ai_response_model`, `error` | Spring AI, assistant | no, needs a real chat |
+| `gen_ai.client.token.usage` | `gen_ai_client_token_usage_total` | counter | `gen_ai_token_type` (`input`, `output`, `total`) plus the four `gen_ai_*` labels above | Spring AI, assistant | no, needs a real chat |
+| `assistant.tool.calls` | `assistant_tool_calls_seconds_count`, `_sum` | timer | `tool`, `outcome`, `retry` | ours, `McpToolCallbacks` | no, needs a chat that calls a tool |
+| `mcp.tool.calls` | `mcp_tool_calls_seconds_count`, `_sum` | timer (from the observation) | `tool`, `outcome`, `error`, `service_name` | ours, `ToolExecutor` | yes |
+| `spring.ai.chat.client`, `spring.ai.advisor`, `spring.ai.tool`, `db.vector.client.operation` | `spring_ai_chat_client_seconds_*` and so on | timers | their low-cardinality keys (Spring AI 2.1 observability docs) | Spring AI; exported, not on the dashboard | no |
+| `jdbc.query`, `jdbc.connection` | `jdbc_query_seconds_*`, `jdbc_connection_seconds_*` | timers | `jdbc_datasource_name` | datasource-micrometer, both apps | yes, but only the `+Inf` bucket: no histogram, so no p95 |
+| JVM, process | `jvm_memory_used_bytes{area="heap"}`, `process_cpu_usage`, ... | gauges | as Boot defines them | Boot, both apps | yes |
+
+`assistant.tool.calls` (in `McpToolCallbacks.LoggedToolCallback.timed`, next to the existing log line, so one sample per tool call, not per attempt):
 - `tool`: the tool name; `outcome`: exactly the value of the log line (`ok`, the server's error code read by `outcomeOf`, `EMAIL_NOT_FROM_USER`, `USER_CONFIRMATION_REQUIRED`, `UNAVAILABLE`, `error`); `retry`: `"true"` when a second attempt ran, else `"false"`; duration: the same as `durationMs` (both attempts and the pause).
 - The values are bounded: tool names come from the server, error codes from its `ErrorCode` enum, the rest are constants.
 - The same `outcome` goes on the current observation (the `spring.ai.tool` one) as the **high**-cardinality key `booking.tool.outcome` (span only, never a metric tag), if there is a current observation.
@@ -689,13 +708,13 @@ All metrics go out by OTLP every 10 s (`management.otlp.metrics.export.step: 10s
 
 Histogram buckets (for p50/p95) only where the dashboard needs them: `management.metrics.distribution.percentiles-histogram` `http.server.requests: true` (both apps) and `gen_ai.client.operation: true` (assistant).
 
-Token usage needs one more property on the stream: OpenAI sends usage in a stream only when asked, so `application-openai.yml` sets `spring.ai.openai.chat.stream-usage: true` (Spring AI 2.1 key, default `false`). The extra last chunk has no choices and no text; `ChatService.pieceText` returns null for it, so it creates no `token` event (assistant-dev checks this in the stream tests).
+Token usage on the stream needs no property. OpenAI sends usage in a stream only when asked, and in Spring AI 2.1.0 `OpenAiChatModel.streamOptions()` asks for it (`includeUsage(true)`) when no stream options are set. The documented key `spring.ai.openai.chat.stream-usage` does not exist in 2.1.0, so none is set (a comment in `application-openai.yml` says so). The extra last chunk has no choices and no text; `ChatService.pieceText` returns null for it, so it creates no `token` event. A test sends a usage-only last chunk and checks that no `token` event comes out. That the token counters really fill up is not verified until a real chat runs.
 
 #### Logs
 
-- Stay on stdout as ECS JSON. Boot's ECS format adds every MDC entry as a top-level field, so a line inside a traced request has `traceId` and `spanId` (Micrometer Tracing's MDC keys) next to `correlationId`. No code change. `logging.pattern.correlation`, which Boot sets when tracing is present, only affects the plain-text pattern and is ignored by ECS.
-- Lines on Reactor threads (stream callbacks) have `traceId` only where an observation scope is open on that thread. The tool log line should have it, because it is written inside the `spring.ai.tool` observation (T4 asserts it); the correlation id is there as today in every case.
-- **Not exported by OTLP.** Boot 4.2 configures an OTel `SdkLoggerProvider` and an OTLP log exporter, but does not connect Logback to it: that needs a third-party appender (`opentelemetry-logback-appender`), a `logback-spring.xml` and a bean that calls `OpenTelemetryAppender.install(...)`. Three extra pieces fail the owner's "only if simple" rule, so Loki stays empty and Grafana's "logs for this trace" link finds nothing.
+- Structured JSON on stdout (ECS). Export to Loki is added in this same item after this pass (see the last bullet). Boot's ECS format adds every MDC entry as a top-level field, so a line inside a traced request has `traceId` and `spanId` (Micrometer Tracing's MDC keys) next to `correlationId`. No code change. `logging.pattern.correlation`, which Boot sets when tracing is present, only affects the plain-text pattern and is ignored by ECS.
+- Lines on Reactor threads (stream callbacks) have `traceId` only where an observation scope is open on that thread. The tool log line has it, because it is written inside the `spring.ai.tool` observation, on POST and on the stream (`TelemetryPrivacyIntegrationTest`); the correlation id is there in every case. On the server, `TraceAcrossServicesIT` shows that its log lines carry the same trace id as the assistant's request.
+- **Export to Loki: follow-up.** Boot 4.2 configures an OTel `SdkLoggerProvider` and an OTLP log exporter, but does not connect Logback to it: that needs a third-party appender (`opentelemetry-logback-appender`), a `logback-spring.xml` and a bean that calls `OpenTelemetryAppender.install(...)`. The owner has since added log export to this review item (appender, OTLP to the collector, Grafana trace-to-logs). It is built after this pass, and this bullet is rewritten then. Until then Loki is empty and Grafana's "logs for this trace" link finds nothing.
 
 **Correlation id and trace id.** Both stay; they answer different questions.
 
@@ -746,9 +765,11 @@ One `grafana/otel-lgtm` container (OTel Collector, Prometheus, Tempo, Loki, Pyro
   ```
 - **Health:** the image has its own `HEALTHCHECK` (every 30 s, `/otel-lgtm/docker/healthcheck.sh`), so `make up --wait` waits for it. If it never gets healthy, `make up` reports a failure but the demo works; `docker compose stop otel-lgtm` silences it.
 - **Data** lives in the container's `/data` and is lost on `make down` (no volume; demo telemetry is disposable).
-- **Size and memory:** about 960 MB compressed for linux/amd64 (Docker Hub, 0.43.0), so the first `make up` pulls longer. The README says 1 GB of memory is not enough and its run script gives 2 GB; plan about 2 GB more for the stack (memory limits are review item R8).
+- **Size and memory:** about 960 MB compressed for linux/amd64 (Docker Hub, 0.43.0), 3.8 GB on disk after the pull, so the first `make up` pulls longer. Measured on Docker Desktop after warm-up, with no model traffic: otel-lgtm about 822 MiB, assistant about 403, server about 416, pgAdmin about 283, Postgres about 121, frontend about 11; the whole stack about 2 GiB. The image's README says 1 GB is not enough and its run script gives 2 GB. A snapshot on one machine, not a benchmark. Memory limits are review item R8 and are not set.
+- **Plugins at start:** Grafana in otel-lgtm 0.43.0 tries to download plugins at start (`grafana-llm-app` and the default apps). Offline, the installs fail with an error in the log only; Grafana, Tempo and Prometheus still work, but the drilldown apps are missing. Setting `GF_PLUGINS_PREINSTALL_DISABLED=true` on the service stops all installs. It is not set; add that one line if the demo has to be quiet offline.
+- **Editing the dashboard:** Grafana does not reload the provisioned JSON live. After editing `infra/grafana/aurora-booking.json`, run `docker compose restart otel-lgtm` (this keeps the telemetry; `up --force-recreate` loses it). Grafana's own log lines are off in the image (`ENABLE_LOGS_GRAFANA=false`), so Grafana's own messages are not in `docker compose logs`.
 - **Authentication:** the image's `run-grafana.sh` sets `GF_AUTH_ANONYMOUS_ENABLED=true` and `GF_AUTH_ANONYMOUS_ORG_ROLE=Admin` unless they are set, so anyone who reaches the port is a Grafana admin. Loopback binding is the control, as for pgAdmin. Not for Railway.
-- `make up` prints the URL: add `Grafana http://localhost:3001` to the "Ready:" line in the Makefile.
+- `make up` prints the URL: the "Ready:" line in the Makefile ends with `Grafana http://localhost:3001`.
 
 #### The dashboard
 
@@ -766,13 +787,14 @@ File `infra/grafana/aurora-booking.json`: uid `aurora-booking`, title "Aurora Ai
 | 8 | Tools | Guard refusals (stat) | `sum(increase(assistant_tool_calls_seconds_count{A, outcome=~"EMAIL_NOT_FROM_USER\|USER_CONFIRMATION_REQUIRED"}[$__range]))` | count |
 | 9 | Tools | Retries, and retries that recovered (stat, two queries) | `sum(increase(assistant_tool_calls_seconds_count{A, retry="true"}[$__range]))` and the same with `outcome="ok"` added | count |
 | 10 | Tools | Server tool calls by outcome (table) | `sum by (tool, outcome) (increase(mcp_tool_calls_seconds_count{S}[$__range]))` | the server's view; differs from 7 by the guard refusals |
-| 11 | Traces | Recent chat traces (table, Tempo, TraceQL) | `{resource.service.name="booking-assistant" && span.uri=~"/api/chat.*"}`, limit 20 | clicking a trace id opens the waterfall; the attribute name `uri` is Micrometer's key, confirm on the first run |
-| 12 | Traces | How to find a trace (text) | Static text: "Click a trace above, or Explore > Tempo > TraceQL. From the widget's correlation id: `make logs \| grep <id>`, copy `traceId`, search it in Tempo. Logs are not in Loki (stdout only)." | |
+| 11 | Traces | Recent chat traces (table, Tempo, TraceQL) | `{resource.service.name="booking-assistant" && span.uri=~"/api/chat.*"}`, limit 20 | clicking a trace id opens the waterfall; the Tempo attribute `uri` is confirmed on the running stack |
+| 12 | Traces | How to find a trace (text) | Static text: click a trace in the table, or open Explore and choose Tempo (TraceQL); from the widget's correlation id: `make logs \| grep <id>`, copy the `traceId`, search it in Tempo; logs reach Loki only after the log-export follow-up; to see the assistant call the server, search `{ resource.service.name = "booking-mcp-server" }` | |
 | 13 | Basics | Heap used (time series) | `sum by (service_name) (jvm_memory_used_bytes{area="heap", service_name=~"booking-.*"})` | bytes |
 | 14 | Basics | CPU (time series) | `process_cpu_usage{service_name=~"booking-.*"}` | percent (0-1) |
 | 15 | Basics | SQL queries per second (time series) | `sum by (service_name) (rate(jdbc_query_seconds_count{service_name=~"booking-.*"}[$__rate_interval]))` | queries/s |
+| 16 | Basics | SQL query latency (time series) | average: `sum by (service_name) (rate(jdbc_query_seconds_sum{...}[$__rate_interval])) / sum by (service_name) (rate(jdbc_query_seconds_count{...}[$__rate_interval]))`; slowest: `max by (service_name) (jdbc_query_max_seconds{...})` | s; added during the build: `jdbc.query` has no histogram buckets (only `+Inf`), so there is no p95, only average and maximum |
 
-(The `\|` above is a table escape; the query has a plain `|`.) The Prometheus names assume Prometheus's default OTLP name translation (dots to underscores, unit and `_total` suffixes), which otel-lgtm does not override in its `prometheus.yaml`. Devops checks each name once in Grafana's metric browser on the first run and fixes the JSON if one differs.
+(The `\|` above is a table escape; the query has a plain `|`.) Which panels have data was checked on the running stack on 2026-12-14 without any model traffic. **Verified:** server tool calls (`mcp_tool_calls_seconds_*`), HTTP requests (`http_server_requests_seconds_*`), SQL, heap and CPU, and the Tempo span attribute `uri`. **Not verified until the first real chat:** chat requests and latency from a real answer, model call latency, the token panels (`gen_ai_client_token_usage_total` with `gen_ai_token_type`), the assistant's tool calls, guard refusals and retries, and the "recent chat traces" TraceQL query. Those queries follow the names in Spring AI's documentation and the tests; a wrong name would show as an empty panel, not an error.
 
 #### Privacy rules and the properties that guarantee them
 
@@ -783,10 +805,10 @@ File `infra/grafana/aurora-booking.json`: uid `aurora-booking`, title "Aurora Ai
 | Retrieved documents | `spring.ai.vectorstore.observations.log-query-response: false` (default). |
 | The RAG search text (the user's message) | Recorded **by default** as the high-cardinality key `db.vector.query.content` (v2.1.0 `DefaultVectorStoreObservationConvention`). Removed by our `ObservationFilter`. |
 | The conversation id (the key to a conversation, section 4) | Recorded **by default** as `spring.ai.chat.client.conversation.id` whenever a conversation id is in the advisor context (our session advisor puts it there). Removed by the same filter. |
-| SQL parameter values | `jdbc.datasource-proxy.include-parameter-values: false` (default, written out). Queries are parameterised (Hibernate, Spring AI's JDBC repositories, `JdbcClient` with parameters), so the recorded SQL text holds `?`, not values. The Flyway seed is literal SQL with fictional emails; the predicate drops JDBC observations that have no parent, which covers all start-up SQL. |
+| SQL parameter values | `jdbc.datasource-proxy.include-parameter-values: false` (default, written out). Queries are parameterised (Hibernate, Spring AI's JDBC repositories, `JdbcClient` with parameters), so the recorded SQL text holds `?`, not values. The Flyway seed is literal SQL with fictional emails; it is never traced, because Flyway uses its own `SimpleDriverDataSource` and not the proxied `DataSource` (`TracingIntegrationTest` also searches every span for the seed's emails). |
 | HTTP | `http.url` is the request path; the chat message is only in the body; headers and bodies are never recorded. |
 | Server tool spans | Tool name and outcome code only; no `observation.error(e)`. |
-| Exported logs | None (stdout only); the existing log rules apply. |
+| Exported logs | Not exported yet; export to Loki is added later in this item, and its privacy rules go here then. The existing log rules apply to stdout. |
 | Error spans | Spring AI records an exception on its spans. Our server's error messages hold no user data (checked: `BookingService`, `FlightService`, `Inputs` messages name fields, flight numbers and airport codes only). Messages from the OpenAI SDK are not under our control (known limit). |
 
 The two beans, one small `observability/ObservabilityConfig` per app (shared package, like `logging`):
@@ -800,9 +822,11 @@ ObservationPredicate noHealthChecksAndNoOrphanSql() {
       // Docker checks health every 10 s; as traces these would bury the chat requests.
       return !request.getCarrier().getRequestURI().startsWith("/api/health");
     }
-    // SQL with no parent is start-up work (Flyway and its seed, start-up ingestion): noise, and
-    // the seed SQL holds literal (fictional) emails.
-    return !name.startsWith("jdbc.") || context.getParentObservation() != null;
+    // SQL with no real parent is start-up work: noise. A parent that was itself dropped is a
+    // no-op observation (a query's parent is its connection), so it does not count.
+    var parent = context.getParentObservation();
+    boolean hasRealParent = parent != null && !(parent instanceof Observation o && o.isNoop());
+    return !name.startsWith("jdbc.") || hasRealParent;
   };
 }
 
@@ -876,7 +900,7 @@ jdbc:
     include-parameter-values: false
 ```
 
-Assistant `application-openai.yml` (added): `spring.ai.openai.chat.stream-usage: true`.
+Assistant `application-openai.yml`: no telemetry property. A comment explains that stream usage needs none (see "Metrics"); there is no `stream-usage` key in Spring AI 2.1.0.
 
 Server `application.yml` (added): the same `management` block without `gen_ai.client.operation`, and the same `jdbc` block. No `spring.reactor`, no `spring.ai` changes (the server makes no model calls).
 
@@ -890,7 +914,7 @@ Compose: the `otel-lgtm` service and the two environment variables per app above
 
 - **nginx and the browser.** nginx has no OTel module here and the SPA sends no `traceparent`; a trace starts at the assistant. nginx's 429 never reaches the JVM, so it has a correlation id (`$request_id`) but no trace.
 - **The MCP client's HTTP layer as its own span.** The JDK `HttpClient` is not instrumented; the `execute_tool` span stands in for it. Network time is the tool span minus the server span.
-- **Start-up work:** Flyway and the seed (dropped by the predicate), start-up ingestion (its embedding calls appear as standalone traces, its SQL is dropped). Health checks (dropped).
+- **Start-up work:** Flyway and the seed (never traced: Flyway has its own data source), start-up ingestion (its embedding calls would appear as standalone traces; not checked, because no real model ran). Health checks (dropped by the predicate, as is any SQL with no real parent observation).
 - **The model provider's side** and Postgres internals.
 - **OpenAI streaming HTTP spans** are recorded but not nested under their chat span (Spring AI 2.1 documents this: the OpenAI SDK's async streaming path hops to `ForkJoinPool.commonPool()`).
 
@@ -902,15 +926,17 @@ No test exports anywhere: `@SpringBootTest` turns tracing export off (Boot sets 
 |---|---|---|---|
 | T1 | `McpToolCallbacksTest` (new cases) | assistant, unit, `SimpleMeterRegistry` | one `assistant.tool.calls` sample per call with `tool`, `outcome`, `retry`: `ok`/`false`; `EMAIL_NOT_FROM_USER`/`false`; `USER_CONFIRMATION_REQUIRED`/`false`; I/O failure then success `ok`/`true`; both failed `UNAVAILABLE`/`true`; server tool error `TOKEN_EXPIRED`/`false` |
 | T2 | `McpClientConfigTest` | assistant, unit | the customizer copies every `traceHeaders` entry onto the request and sets nothing without them; the provider gives no `traceHeaders` when there is no current span |
-| T3a | `TracePropagationIntegrationTest`, POST | assistant, `@SpringBootTest` RANDOM_PORT, `@AutoConfigureTracing`, in-memory exporter, `FakeMcpServer` recording headers, stub model calling `search_flights` | the recorded `traceparent` matches `00-[0-9a-f]{32}-[0-9a-f]{16}-01`; its trace id equals the trace id of the exported `/api/chat` server span; its parent id is the span id of the `spring.ai.tool` span; `X-Correlation-Id` still arrives |
-| T3b | same, stream | as T3a with `POST /api/chat/stream` | the same trace id on the stream path (proves `context-propagation: auto`; if it fails, build the fallback and assert the trace id only) |
-| T3c | same, incoming trace | as T3a with a `traceparent` header on the chat request | the MCP request carries the caller's trace id |
-| T4 | `TelemetryPrivacyIntegrationTest` | assistant, as T3a, plus an output capture | the tool log line has `traceId` and `correlationId`; and a chat whose message contains a unique marker, whose stub model calls `prepare_booking` with `pii-probe-4711@example.com` and the passenger "Zebedee Quixote", and whose fake server returns a token: no span name, span attribute, event attribute or meter tag contains the email, either name, the marker, the conversation id or the token; no span has the keys `db.vector.query.content` or `spring.ai.chat.client.conversation.id`; and (so the test cannot pass empty) spans of `spring.ai.chat.client`, `spring.ai.tool`, `db.vector.client.operation` and a JDBC query exist; `GET /api/health` creates no span. POST and stream |
-| T5 | `NoTelemetryExportTest` | assistant and server, plain `@SpringBootTest` | no `OtlpHttpSpanExporter`, `OtlpGrpcSpanExporter` or `OtlpMeterRegistry` bean; `management.otlp.metrics.export.enabled` is `false` |
-| T6 | `TraceAcrossServicesIT` | assistant, failsafe, real server jar, `@AutoConfigureTracing` | the chat request sends a known `traceparent`; the server's ECS line `tool=search_flights outcome=ok` has `traceId` equal to it (the server continues the trace). Needs `traceId` in the ITs' `LogEntry` parser |
-| T7 | `TracingIntegrationTest` | server, `@SpringBootTest` RANDOM_PORT, `@AutoConfigureTracing`, in-memory exporter, Testcontainers, real `McpSyncClient` sending a known `traceparent` | the `/mcp` span has the caller's trace id and parent span id; a child `tool search_flights` span with `tool` and `outcome=ok`; JDBC query spans below it whose SQL text contains `?`; no attribute key starts with `jdbc.params`; a `prepare_booking` with a probe email and name leaves neither in any span; no exported span contains the seed's emails (`jane.doe@example.com`, `john.roe@example.com`), which would mean start-up SQL was traced; `GET /actuator/health` creates no span; `mcp.tool.calls` has `outcome=ok` and `outcome=VALIDATION_ERROR` samples |
+| T3a | `TracePropagationIntegrationTest`, POST (`postChatSendsATraceparentThatNamesTheToolSpanOfTheSameTrace`) | assistant, `@SpringBootTest` RANDOM_PORT, `@AutoConfigureTracing`, in-memory exporter, `FakeMcpServer` recording headers, stub model calling `search_flights` | the recorded `traceparent` matches `00-<32 hex>-<16 hex>-01` or `-03`; its trace id equals the trace id of the exported `http post /api/chat` span; its parent id is the span id of `execute_tool search_flights`; `X-Correlation-Id` still arrives; the `initialize` and `tools/list` requests are in the same trace |
+| T3b | same, stream (`theStreamSendsATraceparentThatNamesTheToolSpanOfTheSameTrace`, `everySpanOfAStreamedChatIsInTheTraceOfTheRequest`) | as T3a with `POST /api/chat/stream` and a model that answers on another thread | the same trace id on the stream path; the tool really ran on a Reactor thread; every exported span of a streamed chat has the request's trace id, with two `pg_vector query` spans (this one is what needs `context-propagation: auto`) |
+| T3c | same, incoming trace (`aTraceparentOnTheChatRequestIsContinued...`, POST and stream) | as T3a with a `traceparent` header on the chat request | the request span has the caller's trace id and parent span id, and the MCP request carries the caller's trace id |
+| T4 | `TelemetryPrivacyIntegrationTest` | assistant, as T3a, plus an output capture | the tool log line has `traceId` and `correlationId` (POST and stream); and a chat whose message contains a unique marker, whose stub model calls `prepare_booking` with `pii-probe-4711@example.com` and the passenger "Zebedee Quixote", and whose fake server returns a token: no span name, span attribute, event attribute or meter tag contains the email, either name, the marker, the conversation id or the token; no span has the keys `db.vector.query.content` or `spring.ai.chat.client.conversation.id`; and (so the test cannot pass empty) the spans `spring_ai chat_client`, `execute_tool prepare_booking`, `pg_vector query` and `query` exist; `GET /api/health` creates no span; the Spring AI content properties and `include-parameter-values` are `false` in the environment. POST and stream |
+| T5 | `NoTelemetryExportTest` | assistant and server, plain `@SpringBootTest` | no OTLP span exporter bean and no `OtlpMeterRegistry` bean; `management.otlp.metrics.export.enabled` is `false` and no endpoint is configured |
+| T6 | `TraceAcrossServicesIT` (`theServerContinuesTheTraceOfTheChatRequestAndLogsItsId`) | assistant, failsafe, real server jar, `@AutoConfigureTracing` | the chat request sends a known `traceparent`; the real server (another JVM) logs `tool=search_flights outcome=ok`, and every log line of that request, found by its correlation id, carries exactly that trace id |
+| T7 | `TracingIntegrationTest` | server, `@SpringBootTest` RANDOM_PORT, `@AutoConfigureTracing`, in-memory exporter, Testcontainers, real `McpSyncClient` sending a known `traceparent` | the `/mcp` span has the caller's trace id and the tool span is its child; the tool span carries only the tool name and the outcome; SQL spans exist below the tool span and hold placeholders, not values; a booking flow with a probe email and name leaves no email, name, token or seed value in any span; `GET /actuator/health` creates no span but a tool call does; `mcp.tool.calls` has `outcome=ok` and `outcome=VALIDATION_ERROR` samples |
+| T8 | `ObservabilityConfigTest` (both apps) | unit | the predicate drops a health request, keeps a chat or tool request and a model call, drops SQL with no parent, keeps SQL with a real parent, and drops SQL whose parent was itself dropped (the no-op parent); the assistant's filter removes the conversation id and the search text and keeps other keys |
+| T9 | `ChatStreamIntegrationTest.theUsageOnlyChunkAtTheEndOfAStreamMakesNoTokenEvent` | assistant | a stream that ends with a usage-only chunk produces no `token` event |
 
-Mutation checks to run once: remove the `ObservationFilter` (T4 fails), remove the header copy (T3, T6 fail), set `include-parameter-values: true` (T7 fails), remove the predicate (T4 and T7 health and seed checks fail).
+Mutation checks, done once by the builders (each change made, the named tests seen to fail, then reverted): removing the header copy in `McpClientConfig` makes the propagation tests fail (`TracePropagationIntegrationTest`, `TraceAcrossServicesIT`); removing the `ObservationFilter` makes `TelemetryPrivacyIntegrationTest` fail; removing the predicate makes the health and orphan-SQL tests fail; switching `context-propagation` to `limited` makes `everySpanOfAStreamedChatIsInTheTraceOfTheRequest` fail (3 traces instead of 1). Only the last one is named by the builders; the test classes for the other three come from reading the tests, so treat them as the likely ones.
 
 #### Known limits
 
@@ -918,9 +944,11 @@ Mutation checks to run once: remove the `ObservationFilter` (T4 fails), remove t
 - Spring AI's OpenAI HTTP layer sends `traceparent` to OpenAI (ids only, no content).
 - The tool span covers the MCP call, the guards and the retry pause together; there is no separate client span.
 - Exception messages from the OpenAI SDK on error spans are not scrubbed.
-- The metric names on the dashboard depend on Prometheus's OTLP translation in otel-lgtm (checked on the first run, see "The dashboard").
+- The metric names on the dashboard depend on Prometheus's OTLP translation in otel-lgtm. The HTTP, tool-server, SQL, heap and CPU names were checked on the running stack; the model, token and assistant tool names were not (see "The dashboard").
+- No tail sampling: sampling 1.0 is for a demo, and nothing keeps only errors or slow traces.
 - Telemetry is lost on `make down`; Grafana is an anonymous admin on loopback; the image is large and always on.
 - An exported span or metric is only as private as the keys Spring AI adds: a Spring AI upgrade can add new keys, and T4 is the guard (run it on every upgrade).
+- Nothing here was measured under load or with the real model. The traces and metrics in the tests come from a scripted model and fake servers.
 
 #### Verified facts (2026-12-14) and what is not verified
 
@@ -932,21 +960,28 @@ Verified (URLs in ADR 0012 and here):
 - `ServerHttpObservationFilter` registered at `Ordered.HIGHEST_PRECEDENCE + 1` for REQUEST and ASYNC (`WebMvcObservationAutoConfiguration`, v4.2.0); incoming trace context is consumed per `management.tracing.propagation.consume`.
 - ECS output adds every MDC entry at the top level, keys unchanged (`ElasticCommonSchemaStructuredLogFormatter`, v4.2.0; https://docs.spring.io/spring-boot/reference/features/logging.html).
 - Boot does not bridge Logback to OpenTelemetry (https://docs.spring.io/spring-boot/reference/actuator/observability.html; https://spring.io/blog/2025/11/18/opentelemetry-with-spring-boot/).
-- Spring AI 2.1.0 observation names, keys, `gen_ai.client.token.usage` with `gen_ai.token.type`, and the content properties with their `false` defaults (https://docs.spring.io/spring-ai/reference/observability/index.html); `db.vector.query.content` and the conversation id are recorded by default (v2.1.0 `DefaultVectorStoreObservationConvention`, `DefaultChatClientObservationConvention`); tool arguments and results are not part of the tool convention (v2.1.0 `DefaultToolCallingObservationConvention`); `spring.ai.openai.chat.stream-usage` defaults to `false` and the OpenAI streaming HTTP span is not nested (https://docs.spring.io/spring-ai/reference/api/chat/openai-chat.html).
+- Spring AI 2.1.0 observation names, keys, `gen_ai.client.token.usage` with `gen_ai.token.type`, and the content properties with their `false` defaults (https://docs.spring.io/spring-ai/reference/observability/index.html); `db.vector.query.content` and the conversation id are recorded by default (v2.1.0 `DefaultVectorStoreObservationConvention`, `DefaultChatClientObservationConvention`); tool arguments and results are not part of the tool convention (v2.1.0 `DefaultToolCallingObservationConvention`); the OpenAI streaming HTTP span is not nested (https://docs.spring.io/spring-ai/reference/api/chat/openai-chat.html). That page also lists `spring.ai.openai.chat.stream-usage`, but the key does not exist in the 2.1.0 property metadata, and `OpenAiChatModel.streamOptions()` already asks for usage when no stream options are set (read in the 2.1.0 source during the build).
 - Micrometer: `createNotStarted` sets the parent before the predicate runs; `stop()` applies filters after the convention and before `onStop`; `Context.removeHighCardinalityKeyValue` exists (micrometer-observation source). Micrometer Tracing 1.8.0 `Propagator.inject(TraceContext, C, Setter<C>)`.
 - datasource-micrometer 2.3.1 (2026-11-18), 2.x for Boot 4.x, properties `jdbc.includes`, `jdbc.datasource-proxy.include-parameter-values` (default `false`), observations `jdbc.connection`, `jdbc.query` (https://jdbc-observations.github.io/datasource-micrometer/docs/current/docs/html/).
 - otel-lgtm 0.43.0 (Docker Hub, 2026-12-11), ports, `HEALTHCHECK`, dashboard provisioning path, anonymous Admin default, datasource uids `prometheus`/`tempo`/`loki`, `service.name` promoted to a label (https://github.com/grafana/docker-otel-lgtm, files under `docker/` at tag v0.43.0).
 
-Not verified (checked by the builders, in this order):
-1. That `spring.reactor.context-propagation: auto` gives the stream's tool span the request's trace in Spring AI 2.1 (T3b; fallback specified).
-2. datasource-micrometer 2.3.1 with Boot 4.2.0 (its POM names Boot 4.1.2): `./mvnw verify`.
-3. The exact Prometheus metric names, that metric series carry `service_name` (Boot's docs say the OTLP meter registry does not use the `Resource` bean; the trace resource takes `service.name` from `spring.application.name`, verified in `OpenTelemetryResourceAttributes`; if metrics lack it, set `management.opentelemetry.resource-attributes.service.name`), and the Tempo attribute name `uri` in otel-lgtm 0.43.0 (first `make up`).
-4. Whether otel-lgtm's Grafana downloads the `grafana-llm-app` plugin at start (its run script adds it to `GF_PLUGINS_PREINSTALL`); matters only for an offline demo.
-5. The real memory use of otel-lgtm on this machine.
+Checked by the builders, which were open items in the first contract:
+1. `spring.reactor.context-propagation: auto` keeps a streamed chat in one trace (T3b). Yes; see "Changes found while building", item 5.
+2. datasource-micrometer 2.3.1 with Boot 4.2.0 (its POM names Boot 4.1.2): works; `./mvnw verify` is the check.
+3. On the running stack: metric series carry `service_name` as a label; the names and labels of the HTTP, `mcp_tool_calls`, SQL, heap and CPU series are as in the metrics table; the Tempo span attribute is `uri`; there are no health-check spans.
+4. Grafana in otel-lgtm 0.43.0 does try to download plugins at start (see "The otel-lgtm container").
+5. Memory: see "The otel-lgtm container".
+
+Still **not verified** (needs a real chat with a valid OpenAI key, which was not available):
+- Chat and embedding spans (`gen_ai`), their attributes, and the OpenAI HTTP spans.
+- Chat latency from a real answer, model call latency, and the token counters (`gen_ai_client_token_usage_total`, `gen_ai_token_type`).
+- The assistant's tool metric (`assistant_tool_calls_seconds_*`), guard refusals and retries on the dashboard.
+- The "recent chat traces" TraceQL query.
+- The waterfall of a real answer: the sketch above is built from test and stack observations, not from a real model run.
 
 #### Open questions for the owner (R9)
 
-The contract above works with the default answer of each; none blocks the build.
+The build uses the default answer of each; none is decided by the owner yet.
 
 - **OQ-R9-1** Put the correlation id on the root request span (`correlation.id`), so Tempo can search by the id the widget shows? About four lines in the `ObservationFilter`. Default: **no**, the bridge is `make logs | grep`.
 - **OQ-R9-2** Drop incoming `traceparent`, `tracestate` and `baggage` in nginx now (three `proxy_set_header ... ""` lines) or in Phase 4? Default: **Phase 4**, as everything is on loopback today.
@@ -964,11 +999,11 @@ The contract above works with the default answer of each; none blocks the build.
 - Running the assistant module with its server: `./mvnw -pl booking-mcp-server,booking-assistant verify`. The `*IT` tests start the real server from `booking-mcp-server/target/*.jar`; naming the server module in `-pl` builds it first in the same run, so they never test against a stale jar left from an earlier build. `-am` does not do it, because the server is not a Maven dependency of the assistant, and `./mvnw -pl booking-assistant verify` uses whatever jar is already in `target/` (or fails with "MCP server jar is missing" on a clean clone). From the repository root, `./mvnw verify` does the same thing for both modules.
 - Admin key test: a RANDOM_PORT test sends the raw paths `/api/%61dmin/ingest`, `/api/admin;x=1/ingest` and `/api;x/admin/ingest` to a running server (MockMvc does not parse paths like Tomcat). That is why the key check is an MVC interceptor and not a servlet filter: it is matched by the same code that routes to the controller.
 - Assistant E2E: stub `ChatModel` (scripted `AssistantMessage` with `ToolCall`s, then text) and stub `EmbeddingModel` (`KeywordEmbeddingModel`: deterministic keyword-bucket vectors, size taken from the configured `dimensions`, never all zeros; it can be told to fail, to test rollback). The fast tests use a `FakeMcpServer`. The `*IT` tests (failsafe, `booking-assistant/src/test/java/.../e2e`) use the **real** server: its Spring Boot jar is started as a child JVM (the two apps share the package `com.example.booking` and several class names, so they cannot share one classpath), against one Testcontainers pgvector container that is set up by `infra/postgres/init/01-init.sql` (two schemas, two users). They cover search, prepare, "yes", confirm (the booking is in the `booking` schema), get, and the two-call cancel; the API key and correlation id reaching the server; server refusals (`TOKEN_INVALID`, `TOKEN_EXPIRED`, `NOT_ENOUGH_SEATS`, ...) arriving as tool results; idempotent confirm; and a prompt-injection message (the model still gets the guardrails and the server refuses an invented token), plus injection through untrusted text: a poisoned policy chunk and a passenger name that is an instruction, with a model scripted to obey, are stopped by the same-turn guard (`PoisonedPolicyChunkIT`, `PoisonedToolResultIT`; section 5, "Untrusted text: two layers"). The `*IT` tests need `booking-mcp-server/target/*.jar`, so they run in `verify` after the server module has been packaged (module order in the parent pom). Other tests cover a RAG answer with a source and the "don't know" path (no chunk above the threshold, `sources` empty), Session Memory compaction and an SSE client that disconnects. No OpenAI in the default build.
-- The opt-in evaluation (`eval`-tagged `EvalSuiteIT` and its helpers in `booking-assistant/src/test/java/.../eval/`, `make eval`, `./mvnw -pl booking-mcp-server,booking-assistant verify -Peval`) is the one accepted exception to "no test calls a real LLM" (owner decision). The default `./mvnw verify` excludes it; `-Peval` runs only it. What it measures and how: [evaluation.md](evaluation.md); results: [eval-results.md](eval-results.md). Latest key-free build: 285 server tests, 199 assistant tests, 36 real-server ITs and 151 frontend tests (a snapshot; `make test` gives the current numbers).
+- The opt-in evaluation (`eval`-tagged `EvalSuiteIT` and its helpers in `booking-assistant/src/test/java/.../eval/`, `make eval`, `./mvnw -pl booking-mcp-server,booking-assistant verify -Peval`) is the one accepted exception to "no test calls a real LLM" (owner decision). The default `./mvnw verify` excludes it; `-Peval` runs only it. What it measures and how: [evaluation.md](evaluation.md); results: [eval-results.md](eval-results.md). Latest key-free build (R9 branch): 305 server tests, 234 assistant tests, 37 real-server ITs and 151 frontend tests (a snapshot, and the frontend count is carried over from the earlier build; `make test` gives the current numbers).
 - Frontend (Phase 3b, docs/ui.md section 12): Vitest + React Testing Library in jsdom, no network and no real model. Unit tests for the SSE parser (chunk boundaries, one-space stripping, multi-line data), the quick-reply rule, the localStorage id and the Markdown rendering (bold and lists become elements; `<script>`, `<img onerror>` and a `javascript:` link never become live elements); widget tests for the starter suggestions (fill and focus, never send) and with a mocked `fetch` whose body is a `ReadableStream` of scripted `token` / `sources` / `done` / `error` events, plus the 503 problem before the stream, a non-JSON 502, Stop, "New conversation", the debug toggle and the keyboard. No browser E2E test (owner decision). The nginx rate limit is checked by `frontend/nginx/test-rate-limit.sh` (`make test-nginx`, part of `make test`): the real template runs as the non-root user in front of a fake assistant, six requests pass, the seventh gets the 429 problem with its headers, `/api/health` is never limited, and a request passes again after `Retry-After`; `nginx -t` runs on the rendered config. The rest of the nginx config is checked by hand with `make up`. `make test` runs `./mvnw verify` and then, in `frontend/`, `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
 - Assistant stream tests move from GET to POST (`ChatStreamIntegrationTest`, `ChatStreamSourcesIntegrationTest`, `ChatStreamAbortIntegrationTest`, `BookingServiceUnavailableIntegrationTest`, `SameTurnConfirmationIntegrationTest`, `RetrievalIntegrationTest`, `RealStackIT`, `SameTurnConfirmationIT`), plus four new checks: a GET on `/api/chat/stream` is 405, a 400 problem+json comes back when the client sent `Accept: text/event-stream`, the stream response carries `X-Correlation-Id`, and a token that contains a newline arrives as several `data:` lines.
 - Time zone of the real-server ITs: the child server JVM runs with `-Duser.timezone=UTC` (`RealMcpServer`). Without it the JVM used the laptop's zone, PgJDBC set the session zone from it, the seed uses `CURRENT_DATE` and the tests count days in UTC, so the ITs failed between 00:00 and 04:00 on a machine at UTC+4. CI and Docker run in UTC and were never affected.
-- Observability (R9): tests T1 to T7 in section 9, "Observability (R9)", "Test plan". No test exports telemetry; tests that need trace propagation use `@AutoConfigureTracing` and an in-memory span exporter.
+- Observability (R9): tests T1 to T9 in section 9, "Observability (R9)", "Test plan". No test exports telemetry; tests that need trace propagation use `@AutoConfigureTracing` and an in-memory span exporter.
 - Two Docker engines: Testcontainers uses `DOCKER_HOST` (the system engine on the author's laptop), while the compose stack follows the docker CLI context (it may run on Docker Desktop). The two are independent.
 
 ## 11. API notes (verified against Spring AI 2.1.0 docs and the v2.1.0 source, 2026-12-12)
