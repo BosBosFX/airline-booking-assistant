@@ -7,3 +7,8 @@ spring:
 app:
   security:
     api-key: test-key
+  tokens:
+    purge:
+      # No scheduler in the tests: they call the service directly and a background delete must
+      # never run between a test's steps. TokenPurgeJobTest switches it on for itself.
+      enabled: false

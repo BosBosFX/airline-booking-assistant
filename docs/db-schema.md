@@ -114,7 +114,11 @@ Checks:
 - `CHECK (action <> 'CANCEL' OR booking_id IS NOT NULL)`
 - `CHECK (action <> 'BOOK' OR used_at IS NULL OR booking_id IS NOT NULL)`: a used BOOK token always points to its booking, which makes confirm idempotent.
 
-Tokens are stored as plain values: short-lived, single-use, never logged. Hashing them (SHA-256) is the production step; it is listed, not built. Expired tokens are not cleaned up (fine for a demo).
+Tokens are stored as plain values: short-lived, single-use, never logged. Hashing them (SHA-256) is the production step; it is listed, not built.
+
+**Purge.** `TokenPurgeJob` runs hourly (first run 1 minute after start) and `TokenPurgeService` deletes, with one bulk `DELETE`, every token whose `expires_at` is more than 24 hours ago, used or not, `BOOK` and `CANCEL` (`app.tokens.purge.after: PT24H`; switch `app.tokens.purge.enabled`). A token that expired exactly 24 hours ago is kept. Bookings and passengers are never touched: the foreign key points from the token to the booking, not the other way round. There is no index on `expires_at`; at demo size that does not matter, at millions of rows it would.
+
+**Replay trade-off.** A used token returns its booking (confirm) or its cancellation (cancel) again, also after it expired, because both calls are idempotent (ADR 0003). The purge ends that replay: 24 hours after expiry a repeat call gets `TOKEN_INVALID`. Until the purge runs, an unused expired token still gives `TOKEN_EXPIRED`; after it, `TOKEN_INVALID`.
 
 ### JPA mapping (booking-mcp-server, ADR 0008)
 
@@ -168,6 +172,8 @@ A verbatim copy of `org/springframework/ai/session/jdbc/schema-postgresql.sql` f
 | `ai_session_event` | `seq bigint identity`, `id varchar(255) PK`, `session_id`, `"timestamp"`, `event_type varchar(64)`, `message_type varchar(20)`, `message_content text`, `payload text`, `synthetic boolean`, `metadata text` | FK -> ai_session ON DELETE CASCADE; indexes `(session_id, seq)`, `(session_id, event_type, seq)` |
 
 On a Spring AI upgrade, diff the script and add a new migration if it changed.
+
+**Retention.** `spring.ai.session.time-to-live: P7D` only fills `expires_at`, 7 days after the first message (a later message does not extend it). Spring AI does not delete on it and does not check it when it loads a session. `ExpiredSessionPurger` (assistant) deletes the expired `ai_session` rows first 1 minute after start and then one hour after each run ends; `ai_session_event` and `ai_session_index` rows go with them through `ON DELETE CASCADE`. Until the purge runs, an expired session can still be replayed (at most one interval). After it, the same `conversationId` starts an empty conversation. The index on `expires_at` comes from the Spring AI script.
 
 ### Vector store (V2__vector_store.sql)
 

@@ -92,3 +92,10 @@ app:
   knowledge:
     # Only when the vector table is empty; the admin endpoint refreshes it later.
     ingest-on-startup: true
+  session:
+    purge:
+      # Spring AI never deletes expired sessions and does not check the expiry when it loads one,
+      # so ExpiredSessionPurger deletes them. An expired session can still be replayed for at
+      # most one interval.
+      enabled: true
+      interval: PT1H

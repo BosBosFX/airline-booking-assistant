@@ -105,7 +105,7 @@ sequenceDiagram
   A-->>U: reply
 ```
 
-If confirm runs twice with the same token (retry, double click), the server returns the same booking. If the token has expired, the model calls `prepare_booking` again and shows a new summary.
+If confirm runs twice with the same token (retry, double click), the server returns the same booking, also after the token expired, until the purge job deletes the token (24 hours after expiry; a repeat after that gets `TOKEN_INVALID`). If the token has expired, the model calls `prepare_booking` again and shows a new summary.
 
 ### 3b. RAG question
 
@@ -165,20 +165,43 @@ sequenceDiagram
 | Browser storage | Only the conversation id (a UUID) in `localStorage` (`aurora.conversationId`); messages are kept in memory and lost on reload. Model output is rendered by `react-markdown` as a small Markdown subset: React elements from a nine-tag allow-list (p, strong, em, ul, ol, li, code, pre, br), raw HTML shown as text, links and images not rendered, never an HTML string or `dangerouslySetInnerHTML` (docs/ui.md section 4, ADR 0010). |
 | Admin ingest | `POST /api/admin/ingest` needs `X-Admin-Key`, checked by an MVC `HandlerInterceptor` on `/api/admin/**` (not a servlet filter, so encoded paths cannot bypass it) and compared in constant time (`MessageDigest.isEqual`). If `ADMIN_API_KEY` is blank, the endpoint always returns 401 (fail closed). |
 | Assistant to MCP server | The server has no public domain (Railway private networking only). Every request except `/actuator/health` needs `X-API-Key`, checked by a servlet filter in constant time. Missing or wrong key: 401, nothing logged except the outcome. Compose also publishes the server on `127.0.0.1:8081` so the MCP Inspector on the same machine can connect (the header is still required); Postgres is published on `127.0.0.1:5432` in the same way, for psql or a GUI tool on this machine, and pgAdmin runs on `127.0.0.1:5050` in desktop mode (no pgAdmin login; Postgres still asks for its password). Neither exists on Railway, where Postgres stays private. |
-| Booking data | Lookup needs reference + email; wrong reference and wrong email give the same `BOOKING_NOT_FOUND` (no oracle). Tools return only the caller's booking. See open question 1 for `list_bookings_by_email`. |
+| Booking data | `get_booking` and `cancel_booking` need reference + email; a wrong reference and a wrong email give the same `BOOKING_NOT_FOUND`. `list_bookings_by_email` needs only the email and a passenger's last name and returns the references, so those two facts open the whole chain (see "Known limits" below). There is no login. |
 | State changes | Only through `confirm_booking` / `cancel_booking` with a single-use, expiring token issued by the server. Tokens are random (32 bytes, base64url) and bound to one action and one booking or fare. The assistant also refuses a token that was issued in the same chat request (`ConfirmationGuard`, ADR 0009), so the user's "yes" must come in a new message. |
 | Database | One DB user per app. Each user owns only its own schema. `search_path` is set per app. The `vector` extension is created once by the superuser init script, not by the apps. |
 | Secrets | Env vars only; `.env.example` lists names, never values. Never logged. |
 | Logs | Correlation id, tool name, duration, outcome. Never emails, names, references, tokens or API keys. |
-| Data at rest in assistant | The session event log stores messages and tool results (names, emails, tokens). `spring.ai.session.time-to-live: P7D` limits retention. |
+| Data at rest in assistant | The session event log stores messages and tool results (names, emails, tokens). `spring.ai.session.time-to-live: P7D` only sets `expires_at` (7 days after the first message, never extended); Spring AI does not delete on it. The `ExpiredSessionPurger` job deletes expired sessions and their events (see "Retention" below), so rows can stay up to about one hour longer. |
+| Data at rest in server | `booking.confirmation_token` holds the contact email and passenger names (BOOK tokens). `TokenPurgeJob` deletes tokens 24 hours after they expire. Bookings and passengers are kept. |
 
 **Known limits (demo).**
 
 - ~~**The stream carries the message in the URL.**~~ Resolved in Phase 3b (ADR 0010): the stream is `POST /api/chat/stream` with the same JSON body as `POST /api/chat`, so the message and the conversation id are never in a URL, an access log line or the browser history. The GET was removed. The application's own logs still never contain the message (the existing log test moves to the POST).
-- **The conversation id in `localStorage` is the key to the conversation.** Anyone with access to that browser profile can continue the conversation (and see the booking details the model repeats) for 7 days. Acceptable for a demo without accounts; "New conversation" starts a fresh id.
+- **The conversation id in `localStorage` is the key to the conversation.** Anyone with access to that browser profile can continue the conversation (and see the booking details the model repeats) until the session expires, 7 days after its first message. Acceptable for a demo without accounts; "New conversation" starts a fresh id.
+- **Booking ownership is two facts anyone close to the customer may know.** `list_bookings_by_email` needs the contact email and one passenger's last name and returns the booking references. With a reference and the email, `get_booking` returns all passengers and `cancel_booking` can cancel (two calls, with the user's yes). The server limits no attempts, and an empty list against a non-empty one tells whether an email and last name match. The nginx limit slows guessing through the chat only (10 requests per minute per address); a caller that holds the API key is not limited, and the server is private. A real system would use a login (for example OIDC) with bookings tied to an account, limits on failed lookups, and an audit log.
 - **The user's yes is checked by structure, not by language.** Code guarantees that the user had a turn between the summary and the action (ADR 0009: a token issued in a chat request cannot be used by `confirm_booking` or `cancel_booking` in the same request, for POST and stream). Code does not decide that the user's next message really was a yes: that stays with the system prompt and the model, so a model that is fooled into reading "maybe" as yes can still confirm in the next turn. A deterministic yes classifier was considered and rejected (ADR 0009).
 - **The model can invent a missing contact email.** The real-model evaluation saw it in 2 of 12 runs of one scenario (four evaluations): `prepare_booking` succeeded with an address the user never gave. The server cannot tell a made-up address from a real one. The mitigation is `summary.contactEmail` plus the prompt rule that asks the user to check it before the yes (ADR 0003 addendum). There is no code guard (a check that the email appears in the user's own messages was considered and not built). Nothing is booked before the user's yes.
 - **No login, and a rate limit in nginx only.** The public `/api/chat` and `/api/chat/stream` spend the OpenAI key. nginx limits them per client IP (next section), but there are no accounts, so there is no per-user limit, and the assistant itself limits nothing. Compose binds the frontend and the assistant to `127.0.0.1`; going public is Phase 4 (postponed), and the client-IP point in the next section has to be settled first.
+
+### Retention (purge jobs)
+
+Spring AI 2.1 session memory writes `ai_session.expires_at` and does nothing else with it: there is no scheduler, and loading a session does not check the expiry. So each app has a small job that deletes its own old rows.
+
+| | Assistant: `ExpiredSessionPurger` | Server: `TokenPurgeJob` + `TokenPurgeService` |
+|---|---|---|
+| Deletes | Sessions with `expires_at` in the past (`SessionService.deleteExpiredSessions`). Their events and index rows go with them (`ON DELETE CASCADE` in `V1__session_memory.sql`) | `confirmation_token` rows (used or not, `BOOK` and `CANCEL`) whose `expires_at` is more than 24 hours ago, in one bulk `DELETE` |
+| When | First run 1 minute after start, then `app.session.purge.interval` (`PT1H`) after each run ends (fixed delay) | First run 1 minute after start, then `app.tokens.purge.interval` (`PT1H`) after each run ends |
+| Switch | `app.session.purge.enabled` (default on; the test profile turns it off) | `app.tokens.purge.enabled` (default on; as an env var `APP_TOKENS_PURGE_ENABLED=false`, by Spring's relaxed binding; the test profile turns it off) |
+| Retention | `spring.ai.session.time-to-live: P7D` | `app.tokens.purge.after: PT24H` |
+| Log line | `session purge outcome=ok deleted=N` | `Purged N confirmation tokens that expired before the retention cutoff` |
+
+Both log a count only, never data. Several instances can run a job at once: the delete is idempotent, so the worst case is one instance deleting 0 rows.
+
+Trade-offs, stated plainly:
+- **An expired session can be replayed for up to one interval (1 hour).** The library does not check the expiry on load, so until the purge runs the old messages still reach the model. A test pins this (`anExpiredSessionIsStillReplayedUntilThePurgeRuns`).
+- **The 7 days are fixed.** `expires_at` is set at the first message and a later message does not extend it. After the purge the same conversation id starts an empty conversation.
+- **Rare race.** A session purged in the middle of a turn can fail that one request (500); the next message works. Not covered by a test.
+- **Token replay ends after 24 hours.** A used token returns its booking (confirm) or its cancellation (cancel) again, also after it expired (ADR 0003). The purge deletes the token, so a repeat call after that gets `TOKEN_INVALID`. An unused token that was purged also gives `TOKEN_INVALID`, not `TOKEN_EXPIRED`. Bookings are never deleted (the foreign key points from the token to the booking).
+- **No index on `confirmation_token.expires_at`.** It does not matter at demo size; at millions of rows it would.
 
 ### Rate limit (nginx)
 
@@ -229,6 +252,7 @@ The default template is not used because it tells the model to refuse anything n
 | Memory | `SessionAdvisors` (Session Memory, JDBC), compaction `TurnCountTrigger(20)` + `WindowCompactionStrategy.lastTurns(10)` | Tool calls and tool results are stored in the session, so the token from prepare is still there when the user says yes. |
 | Vector tables | One table per profile: `vector_store_openai` (1536), `vector_store_ollama` (768), both created by one static Flyway migration | No mixing of vectors. Not done with Flyway placeholders: a versioned migration runs once per database, so it would only ever create the first profile's table. |
 | Session tables | Owned by Flyway (verbatim copy of Spring AI 2.1.0's `schema-postgresql.sql`), `initialize-schema: never` | All DDL in one place, and the app user needs no DDL at runtime. A Spring AI upgrade that changes this schema needs a new migration (check it on upgrade). |
+| Retention | One small `@Scheduled` purge job per app: `ExpiredSessionPurger` (assistant, expired sessions) and `TokenPurgeJob` (server, tokens 24 h after expiry). Details in section 4, "Retention (purge jobs)" | Spring AI deletes nothing and does not check expiry on load, so without a job the stored emails and tokens stay forever. The cost: an expired session can be replayed for up to one hour, the 7 days are fixed, and a token replay ends after 24 hours. No shared scheduler, no extra library. |
 | Streaming | `POST /api/chat/stream` (JSON body, `consumes` JSON, `produces` `text/event-stream`; the GET was removed in Phase 3b, ADR 0010) returns `Flux<ServerSentEvent<Object>>` from a WebMVC controller (`token` events carry a string, `sources` a list of `{source,title,section}`, `done` and `error` a map or `ProblemDetail`, written as JSON; the order is tokens, `sources`, `done`, and an `error` replaces the rest). The reactive classes (Reactor, `spring-webflux`) already arrive through the OpenAI starter, so no extra dependency is declared | No WebFlux server; only Reactor types. |
 | Clock (server) | `Clock.tick(Clock.systemUTC(), 1 microsecond)`, injected into the services (`ClockConfig`) | Postgres `timestamptz` keeps microseconds, so an instant we return after a write equals the one we stored, and a repeated confirm or cancel returns identical timestamps. The plain system clock returned nanoseconds, so the first confirm or cancel answered with a timestamp that differed from the stored one (reviewer finding, Phase 1b). |
 | Error codes (assistant) | `ProblemDetail` with a contract `code`: 404 is `NOT_FOUND`; 405, 415 and other client errors stay `VALIDATION_ERROR` | One small enum shared by REST and SSE. An unknown path and a bad request are different things for a client, but 405 and 415 did not need their own codes. |
@@ -262,7 +286,7 @@ spring:
       request-timeout: 30s
       streamable-http.connections.booking.url: ${MCP_SERVER_URL:http://localhost:8081}   # endpoint defaults to /mcp
     session:
-      time-to-live: P7D
+      time-to-live: P7D                             # only sets expires_at; ExpiredSessionPurger does the deleting
       repository.jdbc.initialize-schema: never      # Flyway owns the tables
     vectorstore.pgvector:
       initialize-schema: false                      # Flyway owns the tables
@@ -283,6 +307,7 @@ app:
   admin.api-key: ${ADMIN_API_KEY:}
   rag: { top-k: 4, similarity-threshold: 0.42 }
   knowledge.ingest-on-startup: true                 # only when the table is empty
+  session.purge: { enabled: true, interval: PT1H }  # deletes expired sessions; see "Retention (purge jobs)"
 ```
 
 Server settings (`application.yml`):
@@ -312,6 +337,10 @@ app:
   booking:
     token-ttl: PT10M
     cutoff-before-departure: PT2H      # no booking or cancel later than this
+  tokens.purge:
+    enabled: true                      # APP_TOKENS_PURGE_ENABLED=false switches it off (relaxed binding)
+    interval: PT1H                     # pause between the end of one purge and the start of the next
+    after: PT24H                       # tokens are kept this long after they expire
 ```
 
 ### Environment variables
@@ -388,6 +417,7 @@ booking-mcp-server/
     booking/   BookingService, TokenGenerator, BookingTools (@McpTool get_booking,
                list_bookings_by_email, prepare_booking, confirm_booking, cancel_booking),
                entities: Booking, Passenger, ConfirmationToken,
+               TokenPurgeService + TokenPurgeJob (hourly delete of old confirmation tokens),
                repositories (package-private): BookingRepository, ConfirmationTokenRepository,
                records: BookingView, BookingSummary, BookingList, PreparedBooking, PreparedSummary,
                CancelResult, PassengerName; enums: ConfirmationAction, CancelStage
@@ -397,13 +427,14 @@ booking-mcp-server/
     validation/ Inputs (shape checks for tool input, MAX_PASSENGERS)
     security/  ApiKeyFilter
     logging/   CorrelationIdFilter
-    config/    BookingProperties (@ConfigurationProperties record), ClockConfig
+    config/    BookingProperties, TokenPurgeProperties (@ConfigurationProperties records), ClockConfig
   src/main/resources/application.yml, db/migration/V1__booking_schema.sql, V2__seed_demo_data.sql
 booking-assistant/
   src/main/java/com/example/booking/
     BookingAssistantApplication.java
     chat/      ChatController (POST + SSE), ChatService, ChatClientConfig (system prompt, session advisors,
-               tools), ChatRequest (validation), ChatResponse, SourceRef
+               tools), ChatRequest (validation), ChatResponse, SourceRef,
+               ExpiredSessionPurger (@Scheduled delete of expired sessions)
     knowledge/ KnowledgeIngestionService (read, split, label, delete-then-add, in one transaction),
                StartupIngestion (ApplicationRunner, only when the table is empty), AdminController,
                IngestResponse, RagConfig (QuestionAnswerAdvisor bean)
@@ -448,6 +479,7 @@ The assistant has no repository classes of its own: the session tables are used 
 
 - **Correlation id.** The assistant's `CorrelationIdFilter` accepts `X-Correlation-Id` if it matches `[A-Za-z0-9-]{1,64}`, otherwise it generates a UUID. It puts the id in MDC (`correlationId`) and echoes it in the response header and in every `ProblemDetail`. For MCP calls, a `McpClientCustomizer<McpClient.SyncSpec>` sets `transportContextProvider(() -> McpTransportContext.create(Map.of("correlationId", MDC.get(...))))`, and the `McpSyncHttpClientRequestCustomizer` bean copies it into the `X-Correlation-Id` header. The server's `CorrelationIdFilter` reads it into MDC.
 - **Tool log line** (server, `ToolExecutor`; also logged by the assistant around each tool callback, in `McpToolCallbacks`): `tool=prepare_booking outcome=ok durationMs=42`, `outcome=TOKEN_EXPIRED` (the code is read from the server's error text), or `outcome=UNAVAILABLE` when the server could not be reached. No arguments.
+- **Purge log lines.** Assistant: `session purge outcome=ok deleted=3`. Server: `Purged 3 confirmation tokens that expired before the retention cutoff`. Counts only, no ids, emails or names. The scheduled jobs run without a request, so they have no correlation id.
 - **Streaming and the correlation id (Phase 2).** `transportContextProvider` is called on the thread that makes the tool call. On `POST /api/chat` that is the request thread. On `POST /api/chat/stream` (a GET until Phase 3b) the tool loop runs on a Reactor thread without the MDC (verified in 2a: no id reached the server). Fixed in 2b without any context-propagation library: `McpToolCallbacks.getToolCallbacks()` runs on the request thread (the ChatClient builds its request there; tested, a failure to list the tools is a plain 503 before the stream starts), so it reads the id from the MDC and gives it to each wrapped callback; the callback sets that id in the MDC of whatever thread runs the call and puts the previous value back afterwards. The id then reaches the server header and the assistant's tool log line (tested for both the wrapper on a bare thread and a real stream).
 - **Correlation id in the browser (Phase 3b).** `CorrelationIdFilter` sets `X-Correlation-Id` on the response before the controller runs, so it is also on the stream's response headers (sent with the first flush). nginx passes response headers through unchanged and the page is same-origin, so the SPA reads it with `response.headers.get('X-Correlation-Id')` and shows it per reply when the debug toggle is on; an `error` event or problem body carries the same id. The SPA sends no id of its own. A test that asserts the header on a stream response is part of the POST stream change (today only POST /api/chat asserts it).
 - **nginx logs.** The default access log format writes the request line (method, path, protocol), status and client address to stdout; no bodies, so no message text. They appear in `make logs` next to the apps' JSON lines.
@@ -457,6 +489,7 @@ The assistant has no repository classes of its own: the session tables are used 
 ## 10. Testing approach (summary; see the testing-standards skill)
 
 - Server unit tests: `BookingService` with a fixed `Clock`, mocking its own repositories and `FlightService` (never flight repositories). Covers token expiry, reuse, idempotent confirm, seats, cutoff, cancel rules and the reference + email check.
+- Purge jobs: `TokenPurgeServiceTest`, `TokenPurgeIntegrationTest` and `TokenPurgeJobTest` (server: the retention boundary, kept rows, untouched bookings, the switch) and `ExpiredSessionPurgeIntegrationTest` (assistant: sessions and events deleted, a live session kept, an empty conversation afterwards, the replay before the purge, the configured delay). The test profiles switch the jobs off so a timer never deletes rows in the middle of a test.
 - Server integration: Testcontainers `pgvector/pgvector:pg18` with Flyway and the real entities. Covers the entity mappings against the migrated schema (incl. the `jsonb` passengers), the conditional seat update under two concurrent confirms, the same-token race, and two concurrent cancels with different tokens (seats released once).
 - MCP contract test: start the server on a random port, connect a real `McpSyncClient`, assert the 7 tool names, their required params and a happy-path call; a missing key gives 401.
 - Real-server end-to-end (`*IT`, failsafe): `BookingFlowIT`, `TokenRulesIT`, `ToolErrorsIT`, `GuardrailIT`, `RealStackIT` and `SameTurnConfirmationIT` (prepare and confirm in one chat request, also with a padded token, and the cancel and stream variants: refused, no booking row, seats unchanged; the next message books or cancels).
@@ -494,6 +527,7 @@ Pages are under `https://docs.spring.io/spring-ai/reference/` (2.1.0 is the curr
 - Advisor: `org.springframework.ai.session.advisor.SessionAdvisors.builder(sessionService).compaction(new TurnCountTrigger(20), WindowCompactionStrategy.builder().lastTurns(10).build()).build()` in `defaultAdvisors`; per request `.advisors(SessionAdvisors.session(conversationId))`. That sets the context key `SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY` (= `MemoryAdvisor.CONVERSATION_ID`). A missing id throws `IllegalStateException`. - api/session.html, source `SessionAdvisors.java`, `SessionMemoryAdvisor.java`
 - Tool calls and tool results are stored in the session ("inside a tool loop the trailing tool results, always"; "a reply with tool calls, always"). - source `SessionMemoryAdvisor.java`
 - JDBC: tables `AI_SESSION`, `AI_SESSION_INDEX`, `AI_SESSION_EVENT`; `spring.ai.session.repository.jdbc.initialize-schema` = `embedded` (default) / `always` / `never`; script `org/springframework/ai/session/jdbc/schema-postgresql.sql`. The docs allow copying the script into a migration tool. Names are unqualified, so the schema comes from `search_path`. `spring.ai.session.time-to-live` defaults to 60d. - api/session/jdbc.html, source script
+- Expiry: the library only stores `expires_at`; it ships no scheduler and does not check the expiry when it loads a session. `SessionService.deleteExpiredSessions(Instant)` exists, and our `ExpiredSessionPurger` calls it. The events and index rows are removed by `ON DELETE CASCADE` in our migration. Pinned by `ExpiredSessionPurgeIntegrationTest` (a session past its expiry is still replayed until the purge runs; after it the same id starts empty). - 2.1.0 jars, 2026-12-13
 
 **4. RAG.**
 - (Phase 2b built exactly this: `QuestionAnswerAdvisor` with `topK`/`similarityThreshold` from `app.rag.*` and the template in `prompts/rag.st`; see item 8.) `QuestionAnswerAdvisor` is in `spring-ai-vector-store-advisor` (package `org.springframework.ai.chat.client.advisor.vectorstore`); `RetrievalAugmentationAdvisor` is in `spring-ai-rag`. Builder: `QuestionAnswerAdvisor.builder(vectorStore).searchRequest(SearchRequest.builder().similarityThreshold(..).topK(..).build()).promptTemplate(..)`. The template needs `{query}` and `{question_answer_context}`. - api/retrieval-augmented-generation.html
@@ -522,7 +556,7 @@ Pages are under `https://docs.spring.io/spring-ai/reference/` (2.1.0 is the curr
 - JSON mapper: Hibernate picks `org.hibernate.type.format.jackson.Jackson3JsonFormatMapper` for the `jsonb` column. - local run, JPA refactor
 
 **7. Phase 2a facts (verified 2026-12-12 against the v2.1.0 sources and a real run).**
-- `SessionAdvisors.builder(sessionService).compaction(trigger, strategy).build()` returns a `List<Advisor>` (turn advisor + memory advisor), so it goes straight into `defaultAdvisors(...)`. `TurnCountTrigger` and `WindowCompactionStrategy` are in `org.springframework.ai.session.compaction`; `SessionAdvisors`, `SessionService` in `org.springframework.ai.session[.advisor]`. A session that does not exist is created on first use; `spring.ai.session.time-to-live` sets `expires_at` (checked in the table: 7 days). `spring.ai.session.allow-system-messages` is false by default, so the system prompt is sent on every request and is not stored. - `SessionAdvisors.java`, `SessionMemoryAdvisor.java`, `SessionServiceProperties.java`
+- `SessionAdvisors.builder(sessionService).compaction(trigger, strategy).build()` returns a `List<Advisor>` (turn advisor + memory advisor), so it goes straight into `defaultAdvisors(...)`. `TurnCountTrigger` and `WindowCompactionStrategy` are in `org.springframework.ai.session.compaction`; `SessionAdvisors`, `SessionService` in `org.springframework.ai.session[.advisor]`. A session that does not exist is created on first use; `spring.ai.session.time-to-live` sets `expires_at` (checked in the table: 7 days after the first message; it is not a deletion, see the "Expiry" fact in item 3). `spring.ai.session.allow-system-messages` is false by default, so the system prompt is sent on every request and is not stored. - `SessionAdvisors.java`, `SessionMemoryAdvisor.java`, `SessionServiceProperties.java`
 - The ChatClient resolves `ToolCallbackProvider`s on every request (`DefaultChatClientUtils`). `SyncMcpToolCallbackProvider` lists the server's tools on the first request, keeps them until a tools-changed event, and does not cache a failed listing. So a server that starts later is picked up, and a server that changes its tools needs an assistant restart. - `SyncMcpToolCallbackProvider.java`
 - A tool result with `isError=true` becomes a `ToolExecutionException` whose message holds the server's error JSON; Spring AI's default processor gives that text to the model. A connection failure is also a `ToolExecutionException` (cause `java.net.ConnectException`), which is why `McpToolCallbacks` checks the cause chain for `IOException`/`TimeoutException` and turns it into a 503. - `SyncMcpToolCallback.java`
 - `McpSyncHttpClientRequestCustomizer` (a lambda bean) is applied to every request, including `initialize` and `tools/list`. `McpClientCustomizer<McpClient.SyncSpec>` sets `transportContextProvider`. Both are picked up by the starter with no extra property. The client names its tools exactly as the server does (all 7 seen by the model in a manual run against the real server).

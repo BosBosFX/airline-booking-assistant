@@ -12,6 +12,10 @@ spring:
         table-name: vector_store_openai
         dimensions: 1536
 app:
+  session:
+    purge:
+      # Tests control their own sessions; the purge test switches it on again and calls the job itself.
+      enabled: false
   mcp:
     api-key: test-key
   admin:

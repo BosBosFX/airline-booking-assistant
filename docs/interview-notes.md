@@ -54,9 +54,9 @@ Look at: `docs/adr/0003-two-step-booking.md`, `docs/adr/0009-same-turn-confirmat
 
 ### 8. Session Memory (JDBC)
 
-Conversation history uses Spring AI 2.1 Session Memory with a JDBC repository, because `ChatMemory` is deprecated in 2.1. It stores tool calls and results too, which is what lets the model still have the confirmation token when the user says yes in the next request. The trade-offs: it is a newer API with less community material, personal data and tokens sit in the session tables until the 7-day time-to-live removes them, a Spring AI upgrade can change the table schema (Flyway owns a copy of it), and the `conversationId` is the only key to a history, so the API requires a UUID.
+Conversation history uses Spring AI 2.1 Session Memory with a JDBC repository, because `ChatMemory` is deprecated in 2.1. It stores tool calls and results too, which is what lets the model still have the confirmation token when the user says yes in the next request. The trade-offs: it is a newer API with less community material, personal data and tokens sit in the session tables for up to 7 days after the first message, and only because I added a purge job that deletes expired sessions (design choice 29; Spring AI 2.1 stores the expiry but never deletes and does not check it on load), a Spring AI upgrade can change the table schema (Flyway owns a copy of it), and the `conversationId` is the only key to a history, so the API requires a UUID.
 
-Look at: `docs/adr/0005-session-memory-jdbc.md`, `ChatClientConfig`.
+Look at: `docs/adr/0005-session-memory-jdbc.md`, `ChatClientConfig`, `ExpiredSessionPurger`.
 
 ### 9. RAG with pgvector and QuestionAnswerAdvisor
 
@@ -84,7 +84,7 @@ Look at: `CorrelationIdFilter` (both apps), `McpClientConfig`, `McpToolCallbacks
 
 ### 13. No PII in logs
 
-Tool calls are logged as name, outcome and duration, never arguments or results. The Postgres driver is set not to put the failing row into exceptions, and Hibernate SQL and bind logging are off. The reviewer found a real leak in Phase 1: the Postgres error detail put emails into the logs, which led to `logServerErrorDetail=false`. The trade-off is that debugging a bad tool call is harder; you have the correlation id and the outcome code, but not the input. The session tables do hold emails and names for 7 days, so "no PII in logs" does not mean "no PII stored".
+Tool calls are logged as name, outcome and duration, never arguments or results. The Postgres driver is set not to put the failing row into exceptions, and Hibernate SQL and bind logging are off. The reviewer found a real leak in Phase 1: the Postgres error detail put emails into the logs, which led to `logServerErrorDetail=false`. The trade-off is that debugging a bad tool call is harder; you have the correlation id and the outcome code, but not the input. The session tables do hold emails and names for up to 7 days (until the purge job deletes the session), so "no PII in logs" does not mean "no PII stored".
 
 Look at: `ToolExecutor`, `application.yml` (`logServerErrorDetail`), `docs/architecture.md` section 4.
 
@@ -175,7 +175,8 @@ Look at: `docs/ui.md` section 4, `frontend/src/api/sse.ts`, `frontend/src/api/ch
 | Max 6 passengers | `Inputs.MAX_PASSENGERS`, DB `CHECK` on `booking` |
 | Message max 2000 characters, `conversationId` must be a UUID | `ChatRequest` |
 | RAG: top 4 chunks, similarity at least 0.42, chunk size 600 tokens, overlap 40 | `application.yml` of the assistant, `KnowledgeIngestionService` |
-| Session time-to-live 7 days; after 20 turns the model gets the last 10 | `application.yml`, `ChatClientConfig` |
+| Session time-to-live 7 days after the first message (fixed, not extended), deleted by a purge job (first run 1 minute after start, then hourly); after 20 turns the model gets the last 10 | `application.yml` (`spring.ai.session.time-to-live`, `app.session.purge`), `ChatClientConfig`, `ExpiredSessionPurger` |
+| Confirmation tokens are deleted 24 hours after they expire; the purge runs hourly, first run 1 minute after start | `application.yml` of the server (`app.tokens.purge`), `TokenPurgeJob`, `TokenPurgeService` |
 | MCP client timeout 30 s; streaming request timeout 120 s | `application.yml` of the assistant |
 | OpenAI call timeout 30 s, 1 retry (chat and embedding) | `application-openai.yml` |
 | nginx read timeout 130 s for `/api/chat` and the stream (longer than the assistant's 120 s) | `frontend/nginx/templates/default.conf.template` |
@@ -203,17 +204,33 @@ Honest limits: locally everything on my machine arrives through the Docker bridg
 
 Look at: `frontend/nginx/templates/default.conf.template`, `frontend/nginx/test-rate-limit.sh`, `docs/architecture.md` section 4 "Rate limit".
 
+### 29. Retention: purge jobs for sessions and tokens
+
+Two small scheduled jobs. In the assistant, `ExpiredSessionPurger` has its first run 1 minute after start and then runs one hour after each run ends (`app.session.purge.interval: PT1H`), and calls `SessionService.deleteExpiredSessions`; the events and index rows go with the session through `ON DELETE CASCADE` in our migration. In the server, `TokenPurgeJob` runs hourly (first run 1 minute after start) and `TokenPurgeService` deletes, in one bulk `DELETE`, the confirmation tokens (used or not, `BOOK` and `CANCEL`) that expired more than 24 hours ago (`app.tokens.purge.after: PT24H`). Each has an on/off switch, and each logs only a count. Several instances running a job at once is safe.
+
+Why: the docs said the 7-day time-to-live removes the session data, and it did not. Spring AI 2.1 writes `expires_at` but ships no scheduler, so nothing deleted a session, and it does not check the expiry when it loads one. The confirmation tokens, which hold emails and names, also stayed forever. A job per app is the smallest fix, and each job sits next to the data it owns (no shared tables).
+
+Trade-offs:
+- **Replay window of up to one hour.** Because the library does not check expiry on load, an expired session can still be replayed until the next purge. A test pins this (`anExpiredSessionIsStillReplayedUntilThePurgeRuns`), so if an upgrade starts to filter, it fails and I can revisit the interval.
+- **Fixed 7 days.** The expiry is set at the first message and a later message does not extend it. A conversation older than 7 days starts again from nothing after the purge, even if the user was active yesterday. A purge in the middle of a turn can fail that one request with a 500; the next message works. I did not test that race.
+- **Token replay ends after 24 hours.** A used token still returns its booking or its cancellation after it expired, because confirm and cancel are idempotent (ADR 0003). The purge ends that: a repeat call after it gets `TOKEN_INVALID`. 24 hours is far longer than any client retry. Bookings are never touched (the foreign key points from the token to the booking).
+- **No index on the token `expires_at`.** The table scan does not matter at demo size; at millions of rows I would add one.
+
+How I found it: a review read the docs against the code and saw the claim "until the time-to-live removes them" with no code behind it. I then checked the Spring AI jars and pinned the behaviour with tests, and I fixed the docs in the same change.
+
+Look at: `ExpiredSessionPurger`, `ExpiredSessionPurgeIntegrationTest`, `TokenPurgeJob`, `TokenPurgeService`, `TokenPurgeIntegrationTest`, `docs/adr/0003-two-step-booking.md` (note of 2026-12-13).
+
 ## Honest limitations
 
 - **Consent is only partly enforced in code.** Code guarantees a user message between the summary and the confirm (ADR 0009). The prompt and the model still decide that the message is a yes. A user who is tricked into typing yes, or a model that reads "maybe" as yes, can confirm. The guard also fails open if the tool result format changes so that the token is not found (the real-server tests would fail first).
 - **The RAG threshold (0.42) is tuned on a small question set and one embedding model.** `make eval` shows that every answerable question keeps its chunk, but a question about a topic that is in no document can still score above it (6 of 8 are dropped); the model's "I don't know" rule has to catch the rest. The knob is `app.rag.similarity-threshold`.
 - **No user login, and only a per-IP rate limit in nginx.** Anyone who can reach the chat can still spend OpenAI money, at up to 10 requests per minute per address (design choice 28, with its limits). The other protection is a 2000-character limit, an unguessable `conversationId`, and a monthly budget cap that the owner sets on the OpenAI project (an account setting, not code). Restoring the real client IP behind Railway comes before any public URL is shared (Phase 4).
-- **Bookings are protected by knowledge only.** A reference plus the contact email (plus a passenger's last name for lists) is the proof of ownership. That is a demo-level rule, not authentication. A wrong email and a wrong reference give the same answer, so references cannot be probed.
+- **Bookings are protected by knowledge only, and the chain is weaker than "reference plus email" sounds.** `get_booking` and `cancel_booking` need a reference and the contact email, and a wrong email and a wrong reference give the same `BOOKING_NOT_FOUND`, so a reference cannot be guessed directly. But `list_bookings_by_email` needs only the contact email and one passenger's last name, and it returns the references. So anyone who knows a customer's email and a passenger's last name can list the references, read the booking with all its passengers (`get_booking`), and cancel it (`cancel_booking`, two calls, which the user's yes protects only as far as design choice 7 says). The list tool also tells a matching pair from a wrong one, because the answer is empty or not. The MCP server limits no attempts. The nginx limit (design choice 28) only slows guessing through the chat, to 10 requests per minute per address; a caller with the API key is not limited. This is a demo-level rule, not authentication. A real system would have a login (for example OIDC), bookings tied to an account so the caller is identified instead of proven by facts other people know, limits on failed lookups, and an audit log.
 - **The stream used to carry the message in the URL (fixed in Phase 3b).** The first version was `GET /api/chat/stream?message=...`, which could end up in proxy or platform access logs and in browser history. It is now `POST /api/chat/stream` with a JSON body, read in the browser with `fetch` and a stream reader. See design choice 25 above. Our own logs never held the message, and a test still checks that.
 - **Real OpenAI behaviour is not tested by the default build.** The tests use a stub model. A real model can behave differently from a script: it might skip a tool, or ask a different question. `make eval` measures it on request, and a run is a sample (see `docs/eval-results.md`). Rehearse before a demo.
 - **The model can invent a missing email.** 2 of 12 runs across four evaluations: the model made up an email and `prepare_booking` succeeded. Since 2026-12-12 the summary shows the contact email and the assistant asks the user to check it (ADR 0003 addendum), so the user can catch an address they never gave before the yes; there is still no code guard. Nothing is booked before the user's yes. A guard that requires the email to appear in the user's own messages (like ADR 0009) was considered and not built.
 - **Tokens do not hold seats.** A confirm after a long wait can fail with `NOT_ENOUGH_SEATS`. Holding seats needs a job that releases expired holds, which I did not want to add.
-- **Personal data is stored in the session tables.** Emails, names and tokens from tool results stay in the Session Memory tables until the 7-day time-to-live.
+- **Personal data is stored, for a limited time.** Emails, names and tokens from tool results stay in the Session Memory tables for 7 days after the first message of a conversation, and a purge job deletes them within about an hour after that (design choice 29). Confirmation tokens in the booking schema hold emails and names too, and are deleted 24 hours after they expire. Both jobs delete rows, not backups or logs, and a database snapshot would keep the old data. Bookings and passengers are kept; there is no delete or export function for a customer.
 - **One shared key between the apps.** No per-caller identity, no `Origin` check, manual rotation. This is acceptable only because the server is meant to stay private.
 - **Demo data ages.** The seed is relative to the day the database was created, so run `make reset` before a demo. "Today" in the prompt is the UTC date.
 - **Tools are listed once per assistant start.** If the server changes its tools, restart the assistant.

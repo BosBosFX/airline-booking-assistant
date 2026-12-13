@@ -178,7 +178,7 @@ ask "Cancel booking P9X3LM, my email is jane.doe@example.com" demo-cancel-1
 ask "yes" demo-cancel-2
 ```
 
-Nothing is cancelled after the first message. The assistant shows the refund quote: P9X3LM is Economy Flex, so the refund is the full total, 159.00 EUR. After the yes the booking is cancelled and its seat is free again. `K7Q2ZP` (Economy Saver) shows a refund of 0 EUR; answer `no`. A wrong email for a real reference gives the same "not found" as an unknown reference, so nobody can probe for references.
+Nothing is cancelled after the first message. The assistant shows the refund quote: P9X3LM is Economy Flex, so the refund is the full total, 159.00 EUR. After the yes the booking is cancelled and its seat is free again. `K7Q2ZP` (Economy Saver) shows a refund of 0 EUR; answer `no`. A wrong email for a real reference gives the same "not found" as an unknown reference, so references cannot be guessed through the lookup. (The list tool is the weak point: an email plus a passenger's last name returns the references. If asked, say so; it is a known limit, see interview-notes.md.)
 
 ## If something fails
 
