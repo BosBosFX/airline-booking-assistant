@@ -42,7 +42,7 @@ class RealStackIT extends RealMcpServerTestBase {
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
   @Test
-  void theModelIsOfferedTheSevenToolsOfTheRealServerWithTheirRequiredParameters() throws Exception {
+  void theModelIsOfferedTheEightToolsOfTheRealServerWithTheirRequiredParameters() throws Exception {
     chat(UUID.randomUUID().toString(), "hello", "stack-tools");
 
     ToolCallingChatOptions options = (ToolCallingChatOptions) model.lastPrompt().getOptions();
@@ -61,7 +61,8 @@ class RealStackIT extends RealMcpServerTestBase {
                 "prepare_booking",
                 Set.of("flightNumber", "date", "fareClass", "passengers", "email")),
             Map.entry("confirm_booking", Set.of("confirmationToken")),
-            Map.entry("cancel_booking", Set.of("reference", "email")));
+            Map.entry("cancel_booking", Set.of("reference", "email")),
+            Map.entry("create_support_ticket", Set.of("category", "email", "summary")));
   }
 
   private static Set<String> requiredParameters(ToolCallback tool) {
