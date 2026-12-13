@@ -82,6 +82,7 @@ Then open http://localhost:3000 and click the "Ask" bubble. The ports are all pu
 | http://localhost:8081/mcp | The MCP server (MCP Inspector, needs `X-API-Key`) |
 | `localhost:5432` | Postgres, database `airline` (psql or a GUI tool such as DBeaver) |
 | http://localhost:5050 | pgAdmin, already connected to the `airline` database (no pgAdmin login; Postgres asks for `POSTGRES_PASSWORD`) |
+| http://localhost:3001 | Grafana (container `otel-lgtm`): the "Aurora Air assistant (demo)" dashboard and the traces. No login (anonymous admin, loopback only). The image is about 960 MB and the container needs about 2 GB of memory; telemetry is lost on `make down` |
 
 `make up` does not need Node: the frontend is built inside Docker. Node is only needed for `make test` and for local frontend work.
 
