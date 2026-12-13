@@ -19,7 +19,6 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -36,16 +35,18 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 /**
  * The real OpenAI chat and embedding clients, against a fake OpenAI that never answers. The
  * "openai" profile is on, so the retry count is the one the application ships with; only the
- * timeout is shortened (1 s instead of 30 s), to keep the test fast. The point: a slow model ends
- * as the contract's MODEL_UNAVAILABLE after the first call plus the configured retries, not after
- * the SDK defaults (60 s, 3 retries) and not after a second retry layer multiplied the attempts.
+ * timeout is shortened (2 s instead of 30 s), to keep the test fast. The point: a slow model ends
+ * as the contract's MODEL_UNAVAILABLE after exactly 2 upstream calls (the first plus the one retry
+ * of application-openai.yml), not after the SDK defaults (60 s, 3 retries) and not after a second
+ * retry layer multiplied the attempts. The count is a literal on purpose: a changed retry setting
+ * must turn this test red.
  */
 @SpringBootTest(
     properties = {
       "spring.ai.model.chat=openai",
       "spring.ai.model.embedding=openai",
       "spring.ai.openai.api-key=test-key",
-      "spring.ai.openai.timeout=1s"
+      "spring.ai.openai.timeout=2s"
     })
 @AutoConfigureMockMvc
 // "openai" before "test": the test profile switches the models off, the properties above win.
@@ -66,9 +67,6 @@ class OpenAiTimeoutIntegrationTest {
 
   @Autowired MockMvc mockMvc;
   @Autowired ApplicationContext context;
-
-  @Value("${spring.ai.openai.max-retries:3}")
-  int configuredRetries;
 
   @BeforeEach
   void reset() {
@@ -108,10 +106,9 @@ class OpenAiTimeoutIntegrationTest {
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.code").value("MODEL_UNAVAILABLE"));
 
-    // The first call plus the configured retries: the retry layers do not multiply.
-    assertThat(configuredRetries).isEqualTo(1);
-    assertThat(OPENAI.chatCalls()).isEqualTo(1 + configuredRetries);
-    // 2 x 1 s timeout plus the SDK's back-off (about 0.5 s). The SDK default would take minutes.
+    // The first call plus one retry: the retry layers do not multiply.
+    assertThat(OPENAI.chatCalls()).isEqualTo(2);
+    // 2 x 2 s timeout plus the SDK's back-off (about 0.5 s). The SDK default would take minutes.
     assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(10));
   }
 
@@ -124,7 +121,7 @@ class OpenAiTimeoutIntegrationTest {
         .andExpect(status().isBadGateway())
         .andExpect(jsonPath("$.code").value("MODEL_UNAVAILABLE"));
 
-    assertThat(OPENAI.embeddingCalls()).isEqualTo(1 + configuredRetries);
+    assertThat(OPENAI.embeddingCalls()).isEqualTo(2);
     assertThat(OPENAI.chatCalls()).isZero();
   }
 
@@ -142,15 +139,15 @@ class OpenAiTimeoutIntegrationTest {
         mockMvc.perform(asyncDispatch(started)).andReturn().getResponse().getContentAsString();
 
     assertThat(events).contains("event:error").contains("\"code\":\"MODEL_UNAVAILABLE\"");
-    assertThat(OPENAI.chatCalls()).isEqualTo(1 + configuredRetries);
+    assertThat(OPENAI.chatCalls()).isEqualTo(2);
   }
 
   @Test
   void theTimeoutIsForTheWholeCallSoAStreamLongerThanItIsCutOffWithoutARetry() throws Exception {
-    // A healthy stream: a word every 0.5 s for 3 s, against a 1 s timeout. The limit is on the
+    // A healthy stream: a word every 0.5 s for 4 s, against a 2 s timeout. The limit is on the
     // whole call, not on the silence between two words, so 30 s in production is also the
     // longest answer a stream can have. Answers here are a few seconds, so this is accepted.
-    OPENAI.chatStreams(6, Duration.ofMillis(500));
+    OPENAI.chatStreams(8, Duration.ofMillis(500));
 
     MvcResult started =
         mockMvc

@@ -7,6 +7,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -15,14 +16,16 @@ import java.util.concurrent.atomic.AtomicInteger;
  * A tiny OpenAI API for tests that need the real OpenAI client (its timeout and retry settings)
  * without the network: {@code POST /v1/chat/completions} and {@code POST /v1/embeddings}. It counts
  * the requests per endpoint, and an endpoint can be made to hang, which is how a model that is too
- * slow looks from the outside. A hanging request is held until the server is closed, so no test
- * sleeps.
+ * slow looks from the outside. A hanging request waits on a latch until the server is closed, so
+ * the server code has no timed sleep for it. Only the streaming mode sleeps between pieces, because
+ * that delay is what is being simulated.
  */
 public class FakeOpenAiServer implements AutoCloseable {
 
   private static final int EMBEDDING_SIZE = 1536;
 
   private final HttpServer server;
+  private final ExecutorService executor = Executors.newCachedThreadPool();
   private final CountDownLatch release = new CountDownLatch(1);
   private final AtomicInteger chatCalls = new AtomicInteger();
   private final AtomicInteger embeddingCalls = new AtomicInteger();
@@ -38,7 +41,7 @@ public class FakeOpenAiServer implements AutoCloseable {
       throw new IllegalStateException(e);
     }
     // One thread per request: a retry must not queue behind the hanging attempt before it.
-    server.setExecutor(Executors.newCachedThreadPool());
+    server.setExecutor(executor);
     server.createContext("/v1/chat/completions", exchange -> handle(exchange, true));
     server.createContext("/v1/embeddings", exchange -> handle(exchange, false));
     server.start();
@@ -83,6 +86,7 @@ public class FakeOpenAiServer implements AutoCloseable {
   public void close() {
     release.countDown();
     server.stop(0);
+    executor.shutdownNow();
   }
 
   private void handle(HttpExchange exchange, boolean chat) throws IOException {
