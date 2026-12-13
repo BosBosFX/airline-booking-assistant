@@ -90,7 +90,7 @@
 
   <profiles>
     <!--
-      ./mvnw -pl booking-assistant -am verify -Peval   (or: make eval)
+      ./mvnw -pl booking-mcp-server,booking-assistant verify -Peval   (or: make eval)
       Runs only the eval tests, with a real OpenAI key. The unit tests of every module are skipped
       (they are not what this run is about, and -am would otherwise run all of them first).
       Needs OPENAI_API_KEY in the environment and Docker. See docs/evaluation.md.

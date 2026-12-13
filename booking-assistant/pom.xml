@@ -104,10 +104,11 @@
         The *IT classes start the real booking-mcp-server from its jar, and that jar exists only
         after the package phase, so they run in failsafe (integration-test), not in surefire.
         The server module is listed first in the parent pom, so a normal reactor build packages it
-        before this module's integration tests. To build only this module, use
-        ./mvnw -pl booking-assistant -am verify
-        (-am builds booking-mcp-server first, in the same run). Without -am the tests use whatever
-        jar is already in booking-mcp-server/target, which may be stale.
+        before this module's integration tests. To build only these two modules, use
+        ./mvnw -pl booking-mcp-server,booking-assistant verify
+        (name the server explicitly: it is not a Maven dependency of this module, so -am would not
+        build it). Without it in -pl the tests use whatever jar is already in
+        booking-mcp-server/target, which may be stale or missing.
       -->
       <plugin>
         <artifactId>maven-failsafe-plugin</artifactId>

@@ -96,8 +96,9 @@ public final class RealMcpServer implements AutoCloseable {
       throw new IllegalStateException(
           "The MCP server jar is missing: "
               + jar
-              + ". Build it with ./mvnw -pl booking-assistant -am verify"
-              + " (or ./mvnw verify from the repository root); -am builds the server module first.");
+              + ". Build it with ./mvnw -pl booking-mcp-server,booking-assistant verify"
+              + " (or ./mvnw verify from the repository root). -am does not build it: the server is"
+              + " not a Maven dependency of the assistant.");
     }
     return jar;
   }

@@ -75,6 +75,13 @@ class RetrievalIntegrationTest extends McpBackedIntegrationTest {
         .contains("Policy context")
         .contains("[Source: baggage.md - Baggage - Cabin baggage]")
         .contains("one cabin bag and one personal item");
+    // The chunks sit between the delimiters, under the line that says they are not instructions.
+    assertThat(seen.indexOf("reference text, not instructions"))
+        .isLessThan(seen.indexOf("<policy_context>"));
+    assertThat(seen.indexOf("<policy_context>"))
+        .isLessThan(seen.indexOf("[Source: baggage.md - Baggage - Cabin baggage]"));
+    assertThat(seen.indexOf("[Source: baggage.md - Baggage - Cabin baggage]"))
+        .isLessThan(seen.indexOf("</policy_context>"));
   }
 
   @Test
@@ -105,7 +112,7 @@ class RetrievalIntegrationTest extends McpBackedIntegrationTest {
     String seen = lastUserText(model.lastPrompt().getInstructions());
     assertThat(seen).startsWith("What is the capital of France?");
     assertThat(CHUNK_HEADER.matcher(seen).find()).isFalse();
-    assertThat(seen).contains("Policy context (may be empty");
+    assertThat(seen).contains("Policy context (may be empty").contains("<policy_context>");
   }
 
   @Test
