@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
@@ -284,6 +285,191 @@ class McpToolCallbacksTest {
     assertThatThrownBy(() -> provider.getToolCallbacks()[0].call("{}"))
         .isInstanceOf(BookingServiceUnavailableException.class)
         .hasCause(failure);
+  }
+
+  /** A tool that throws the given failures one by one, then answers; counts its calls. */
+  private static ToolCallback flaky(
+      String name, AtomicInteger calls, String answer, RuntimeException... failures) {
+    return tool(
+        name,
+        in -> {
+          int attempt = calls.getAndIncrement();
+          if (attempt < failures.length) {
+            throw failures[attempt];
+          }
+          return answer;
+        });
+  }
+
+  /** What SyncMcpToolCallback throws when the HTTP call fails. */
+  private static RuntimeException dropped() {
+    return new RuntimeException("Exception while tool calling", new ConnectException("reset"));
+  }
+
+  @Test
+  void aDroppedConnectionIsRetriedOnceAndTheSecondResultIsReturned(
+      org.springframework.boot.test.system.CapturedOutput output) {
+    AtomicInteger calls = new AtomicInteger();
+    ToolCallback search =
+        new McpToolCallbacks(
+                () -> new ToolCallback[] {flaky("search_flights", calls, "flights", dropped())})
+            .getToolCallbacks()[0];
+
+    assertThat(search.call("{}")).isEqualTo("flights");
+
+    assertThat(calls).hasValue(2);
+    assertThat(output.getAll())
+        .containsPattern("tool=search_flights outcome=ok durationMs=\\d+ retry=1");
+  }
+
+  @Test
+  void aCallThatNeededNoRetryHasNoRetryInItsLogLine(
+      org.springframework.boot.test.system.CapturedOutput output) {
+    ToolCallback search =
+        new McpToolCallbacks(() -> new ToolCallback[] {tool("search_flights", in -> "flights")})
+            .getToolCallbacks()[0];
+
+    search.call("{}");
+
+    assertThat(output.getAll())
+        .containsPattern("tool=search_flights outcome=ok durationMs=\\d+\\R");
+    assertThat(output.getAll()).doesNotContain("retry=1");
+  }
+
+  @Test
+  void twoDroppedConnectionsAre503AfterTwoCallsAndTheLogSaysRetry(
+      org.springframework.boot.test.system.CapturedOutput output) {
+    AtomicInteger calls = new AtomicInteger();
+    ToolCallback confirm =
+        new McpToolCallbacks(() ->
+            new ToolCallback[] {flaky("confirm_booking", calls, "booked", dropped(), dropped())})
+            .getToolCallbacks()[0];
+
+    assertThatThrownBy(() -> confirm.call("{}"))
+        .isInstanceOf(BookingServiceUnavailableException.class);
+
+    assertThat(calls).hasValue(2);
+    assertThat(output.getAll())
+        .containsPattern("tool=confirm_booking outcome=UNAVAILABLE durationMs=\\d+ retry=1");
+  }
+
+  @Test
+  void aFailureThatIsNotAnIoErrorIsNotRetried() {
+    AtomicInteger calls = new AtomicInteger();
+    IllegalStateException toolError = new IllegalStateException("Error calling tool: [...]");
+    ToolCallback confirm =
+        new McpToolCallbacks(
+                () -> new ToolCallback[] {flaky("confirm_booking", calls, "booked", toolError)})
+            .getToolCallbacks()[0];
+
+    assertThatThrownBy(() -> confirm.call("{}")).isSameAs(toolError);
+
+    assertThat(calls).hasValue(1);
+  }
+
+  @Test
+  void aTicketIsNeverRetriedBecauseItIsNotIdempotent(
+      org.springframework.boot.test.system.CapturedOutput output) {
+    AtomicInteger calls = new AtomicInteger();
+    ToolCallback ticket =
+        new McpToolCallbacks(
+                () -> new ToolCallback[] {flaky("create_support_ticket", calls, "T-1", dropped())})
+            .getToolCallbacks()[0];
+    String input = "{\"email\":\"ada@example.com\"}";
+
+    assertThatThrownBy(() -> ticket.call(input, userSaid("ada@example.com")))
+        .isInstanceOf(BookingServiceUnavailableException.class);
+
+    assertThat(calls).hasValue(1);
+    assertThat(output.getAll()).contains("outcome=UNAVAILABLE").doesNotContain("retry=1");
+  }
+
+  @Test
+  void aToolThatIsNotOnTheAllowListIsNotRetried() {
+    AtomicInteger calls = new AtomicInteger();
+    ToolCallback unknown =
+        new McpToolCallbacks(() -> new ToolCallback[] {flaky("added_later", calls, "x", dropped())})
+            .getToolCallbacks()[0];
+
+    assertThatThrownBy(() -> unknown.call("{}"))
+        .isInstanceOf(BookingServiceUnavailableException.class);
+
+    assertThat(calls).hasValue(1);
+  }
+
+  @Test
+  void everyGateZeroToolIsOnTheAllowListAndTheTicketToolIsNot() {
+    assertThat(McpToolCallbacks.RETRIED_TOOLS)
+        .containsExactlyInAnyOrder(
+            "search_flights",
+            "get_flight_status",
+            "get_booking",
+            "list_bookings_by_email",
+            "prepare_booking",
+            "confirm_booking",
+            "cancel_booking");
+  }
+
+  @Test
+  void aRefusedCallIsNeverAttemptedAndSoNeverRetried() {
+    AtomicInteger calls = new AtomicInteger();
+    ToolCallback prepare =
+        new McpToolCallbacks(
+                () -> new ToolCallback[] {flaky("prepare_booking", calls, "prepared", dropped())})
+            .getToolCallbacks()[0];
+
+    String answer = prepare.call("{\"email\":\"made.up@example.com\"}", userSaid("hello"));
+
+    assertThat(answer).contains("EMAIL_NOT_FROM_USER");
+    assertThat(calls).hasValue(0);
+  }
+
+  @Test
+  void theGuardsRunOnceNotOncePerAttemptAndTheSecondResultIsRemembered() {
+    // prepare_booking's second attempt succeeds: its token, not a missing one, is what the
+    // ConfirmationGuard must remember, so a confirm with it in the same request is refused.
+    AtomicInteger prepareCalls = new AtomicInteger();
+    List<String> reachedTheServer = new ArrayList<>();
+    String prepared =
+        "[{\"type\":\"text\",\"text\":\"{\\\"confirmationToken\\\":\\\"tok-2\\\"}\"}]";
+    ToolCallback[] request =
+        new McpToolCallbacks(() ->
+            new ToolCallback[] {
+              flaky("prepare_booking", prepareCalls, prepared, dropped()),
+              tool(
+                  "confirm_booking",
+                  in -> {
+                    reachedTheServer.add(in);
+                    return "booked";
+                  })
+            })
+            .getToolCallbacks();
+
+    request[0].call("{\"email\":\"ada@example.com\"}", userSaid("ada@example.com"));
+    String answer = request[1].call("{\"confirmationToken\":\"tok-2\"}");
+
+    assertThat(prepareCalls).hasValue(2);
+    assertThat(answer).contains("USER_CONFIRMATION_REQUIRED");
+    assertThat(reachedTheServer).isEmpty();
+  }
+
+  @Test
+  void anInterruptDuringThePauseStopsTheRetryAndKeepsTheInterruptFlag() {
+    AtomicInteger calls = new AtomicInteger();
+    ToolCallback search =
+        new McpToolCallbacks(
+                () -> new ToolCallback[] {flaky("search_flights", calls, "flights", dropped())})
+            .getToolCallbacks()[0];
+    Thread.currentThread().interrupt();
+    try {
+      assertThatThrownBy(() -> search.call("{}"))
+          .isInstanceOf(BookingServiceUnavailableException.class);
+
+      assertThat(Thread.currentThread().isInterrupted()).isTrue();
+      assertThat(calls).hasValue(1);
+    } finally {
+      Thread.interrupted(); // clear the flag for the other tests
+    }
   }
 
   @Test
