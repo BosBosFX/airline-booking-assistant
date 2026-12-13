@@ -1,0 +1,9 @@
+# Tells Grafana (in the otel-lgtm container) to load every dashboard JSON in the folder below.
+# docker-compose.yml mounts aurora-booking.json there.
+apiVersion: 1
+providers:
+  - name: "Custom Dashboards"
+    type: file
+    options:
+      path: /otel-lgtm/grafana/conf/provisioning/dashboards/custom
+      foldersFromFilesStructure: false
