@@ -102,7 +102,7 @@ Two Docker engines on one machine (the author's laptop has Docker Desktop and th
 | `make reset` | Delete the database volume and start fresh (new 30-day seed, documents ingested again) |
 | `make test` | `./mvnw verify` (format check, build, all tests except the opt-in eval), the frontend checks, then the nginx rate-limit check. Needs Node 26 (see below) |
 | `make test-frontend` | Only the frontend: `npm ci`, lint, typecheck, tests, build. Needs Node 26 |
-| `make test-nginx` | Only the nginx rate-limit check (real config, fake assistant, no key, about 10 s). Needs Docker, curl and python3 |
+| `make test-nginx` | Only the nginx rate-limit check (real config, fake assistant, no key, about 8 s). Needs Docker, curl and python3 |
 | `make eval` | Opt-in real-model evaluation (OpenAI), costs money, see [docs/evaluation.md](docs/evaluation.md) |
 | `make help` | List the commands |
 
@@ -352,7 +352,7 @@ Node: the version is in `frontend/.nvmrc`. With nvm, run `nvm use` inside `front
 
 What is covered: booking rules with a fixed clock, Postgres integration tests, concurrency tests (same token twice, last seat, two cancels), an MCP contract test, and end-to-end chat tests against the real MCP server (started from its jar). The frontend has Vitest and React Testing Library tests with a mocked `fetch` (SSE parser, Markdown rendering of hostile text, quick replies, starter suggestions, the widget); there is no browser end-to-end test. The last build without a key had 242 server tests, 151 assistant unit and integration tests (surefire), 23 real-server integration tests (failsafe) and 150 frontend tests in 7 files (a snapshot, not a promise). See [docs/architecture.md](docs/architecture.md) section 10.
 
-The nginx rate limit is covered by `make test-nginx` (also run by `make test`): the real config in a container in front of a fake assistant, about 10 seconds, needs Docker and curl but no key. The rest of the nginx config and the real browser behaviour (tokens arriving one by one, no CSP error in the console) are not covered by any automated test. They are checked by hand with `make up`.
+The nginx rate limit is covered by `make test-nginx` (also run by `make test`): the real config in a container in front of a fake assistant, about 8 seconds, needs Docker, curl and python3 but no key. The rest of the nginx config and the real browser behaviour (tokens arriving one by one, no CSP error in the console) are not covered by any automated test. They are checked by hand with `make up`.
 
 Real OpenAI behaviour is measured only by the opt-in evaluation, never by `make test`:
 

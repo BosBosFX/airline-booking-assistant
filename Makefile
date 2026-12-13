@@ -50,7 +50,7 @@ test: check-node ## Backend (./mvnw verify, no eval), the frontend checks, then 
 test-frontend: check-node ## Frontend only: npm ci, lint, typecheck, tests, build
 	cd frontend && npm ci && npm run lint && npm run typecheck && npm test && npm run build
 
-test-nginx: ## nginx rate limit: the real config in a container in front of a fake assistant (needs Docker, no key, ~10 s)
+test-nginx: ## nginx rate limit: the real config in a container in front of a fake assistant (needs Docker, no key, about 8 s)
 	frontend/nginx/test-rate-limit.sh
 
 eval: check-env ## Evaluate RAG answers and conversations with the real OpenAI model (costs money; see docs/evaluation.md)

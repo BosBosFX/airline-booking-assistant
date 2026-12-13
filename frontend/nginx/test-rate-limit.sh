@@ -2,7 +2,7 @@
 # Checks the per-IP rate limit of the frontend's nginx (docs/architecture.md section 4).
 # Runs the real default.conf.template and nginx.conf in the same nginx image the Dockerfile uses,
 # as the non-root user, in front of a fake assistant that always answers 200. No OpenAI key, no
-# assistant, no SPA build. Needs Docker, curl and python3. Takes about 15 seconds.
+# assistant, no SPA build. Needs Docker, curl and python3. Takes about 8 seconds.
 # What it does not cover: the static files and the SPA (the Dockerfile's other stage).
 set -euo pipefail
 
@@ -86,14 +86,22 @@ check "POST /api/chat/stream" 429 "$(chat /api/chat/stream)"
 echo "The 429 follows the problem contract"
 curl -s -i -X POST -H 'Content-Type: application/json' -d '{}' "$base/api/chat" > "$work/429.txt"
 tr -d '\r' < "$work/429.txt" > "$work/429-lf.txt"
-header() { { grep -i "^$1:" "$work/429-lf.txt" || true; } | head -n1 | cut -d: -f2- | sed 's/^ *//'; }
+header() { # header <name> <file>: the value of one header, or empty
+  { grep -i "^$1:" "$2" || true; } | head -n1 | cut -d: -f2- | sed 's/^ *//'
+}
+# The 429 repeats the three security headers by hand, so compare them with the ones on a normal
+# page (GET /, not limited): the two copies cannot drift apart without this test failing.
+curl -s -i "$base/" | tr -d '\r' > "$work/page-lf.txt"
+
 check "status line" 429 "$(head -n1 "$work/429-lf.txt" | cut -d' ' -f2)"
-check "Content-Type" "application/problem+json" "$(header Content-Type)"
-check "Retry-After" 7 "$(header Retry-After)"
-check "X-Content-Type-Options" nosniff "$(header X-Content-Type-Options)"
-check "Referrer-Policy" no-referrer "$(header Referrer-Policy)"
-check "Content-Security-Policy present" 1 "$(header Content-Security-Policy | grep -c "default-src 'self'")"
-header_id=$(header X-Correlation-Id)
+check "Content-Type" "application/problem+json" "$(header Content-Type "$work/429-lf.txt")"
+check "Retry-After" 7 "$(header Retry-After "$work/429-lf.txt")"
+for name in Content-Security-Policy X-Content-Type-Options Referrer-Policy; do
+  page=$(header "$name" "$work/page-lf.txt")
+  check "$name is on GET /" 1 "$([ -n "$page" ] && echo 1 || echo 0)"
+  check "$name on the 429 is identical to GET /" "$page" "$(header "$name" "$work/429-lf.txt")"
+done
+header_id=$(header X-Correlation-Id "$work/429-lf.txt")
 check "X-Correlation-Id is 32 hex characters" 1 "$(printf '%s' "$header_id" | grep -c -E '^[0-9a-f]{32}$')"
 # The body is the part after the first empty line. python3 also proves that it is valid JSON.
 sed '1,/^$/d' "$work/429-lf.txt" > "$work/body.json"
@@ -107,7 +115,10 @@ EOF
 check "JSON body" "Too Many Requests 429 RATE_LIMITED /api/chat True True" "$fields"
 
 # limit_req_log_level warn: the error_log (level notice) shows the rejections.
-check "rejections are logged" 1 "$(docker logs "$fe" 2>&1 | grep -q '\[warn\].*limiting requests' && echo 1 || echo 0)"
+# The logs go to a file first: with "docker logs | grep -q", grep stops at the first match and,
+# under pipefail, the closed pipe could make the pipeline fail.
+docker logs "$fe" > "$work/log.txt" 2>&1
+check "rejections are logged" 1 "$(grep -q '\[warn\].*limiting requests' "$work/log.txt" && echo 1 || echo 0)"
 
 echo "Health still works while chat is limited"
 check "GET /api/health" 200 "$(status "$base/api/health")"
