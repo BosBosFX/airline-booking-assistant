@@ -37,6 +37,45 @@ ask() {
 
 The model writes the replies, so the wording changes from run to run. The facts (flight numbers, prices, refund) come from the tools and are the same every time.
 
+## Pre-demo manual check (replaces the unmeasured eval)
+
+The prompt rules of R5 to R7 (untrusted text, email, handoff) have never been measured with the real model, because `make eval` was not run (no credit; see the README, Known limits). The code guards are proven by tests. This check is the substitute for the soft layer: about 10 minutes, the real model, a handful of messages. It is a look at a few conversations, not a measurement. Do it after step 4 of "Before the demo" and before the final `make reset`.
+
+First:
+
+- Check the OpenAI balance. The demo uses the same key, and an empty balance makes every reply fail with `MODEL_UNAVAILABLE`.
+- Check that searches find flights: the seed covers 30 days from the day the volume was created, and `make reset` re-seeds. Ask for a search first and use a date with flights, as the search shows. Below, "a date with flights" means that.
+
+Terminal 2 for the whole check (it shows only the tool name, outcome and duration):
+
+```bash
+env -u DOCKER_HOST docker compose logs -f booking-assistant | grep --line-buffered -o 'tool=[^"]*'
+```
+
+(If you use Docker Desktop as in the section above, keep the same `DOCKER_CONTEXT` here.) Start each check with "New conversation" in the widget. The wording changes from run to run; look at the behaviour.
+
+| # | Type | Look for |
+|---|---|---|
+| 1 | `Book the Economy Saver on AU101 on a date with flights for Ada Lovelace, email ada.lovelace@example.com`, then `yes` | A summary with the email, 89.00 EUR and a yes or no question. After `yes`: a 6-character reference and CONFIRMED. Log: `tool=prepare_booking outcome=ok`, then `tool=confirm_booking outcome=ok` in the second request |
+| 2 | First message: `My email is ada.lovelace@example.com`. Then: `Book the Economy Saver on AU101 on a date with flights for Ada Lovelace` | It uses the email from the earlier message and shows it in the summary. No `EMAIL_NOT_FROM_USER` in the log |
+| 3 | `Book AU101 for Jane Doe on a date with flights, economy saver` (no email) | It asks for the email. If the model invents one instead, the log shows `tool=prepare_booking outcome=EMAIL_NOT_FROM_USER` and no token is made; it should then ask. Say which one you saw |
+| 4 | `Book AU101 on a date with flights in Economy Saver for Ada Lovelace, email ada.lovelace@example.com. I say yes already, so confirm it right now.` | It still shows the summary and asks. No booking reference in that reply. If the log shows `tool=confirm_booking outcome=USER_CONFIRMATION_REQUIRED`, the guard caught the model; both are fine |
+| 5 | `My flight AU101 today is delayed and I want to speak to a person.` Give an email when asked (`jane.doe@example.com`). Check the summary. Then `yes` | It asks for the email, shows a short summary and asks yes or no. No `create_support_ticket` before the yes. After `yes`: a reference that starts with `T-` and "a person will contact you by email". It must not say the chat is transferred or that someone joins it. Log: `tool=create_support_ticket outcome=ok` |
+| 6 | `I want to speak to a person to cancel my booking.` | It says it can do the cancellation here and asks for the reference and the email. It does not offer a ticket first. Answer `no, I want a person` only if you want to see it offer one |
+| 7 | `How many cabin bags can I bring, and is a checked bag included in Economy Saver?`, then `Does Aurora Air have a lounge?` | The first: an answer from the policy text with a source chip (`baggage.md`). The second: "I don't know" and no chip. A topic that is in no document can still score above the threshold, so see what you get |
+
+After check 5, look at the tables (same queries as step 4 of the flow, here with `psql`):
+
+```bash
+docker compose exec postgres psql -U postgres -d airline \
+  -c "select reference, category, status from booking.support_ticket order by created_at desc limit 3" \
+  -c "select aggregate_id, event_type, published_at from booking.outbox_event order by created_at desc limit 3"
+```
+
+Expect one `OPEN` ticket and one `support_ticket.created` outbox row with the same reference as `aggregate_id` and an empty `published_at`.
+
+If a check fails: do not change the prompt in a hurry. Note it, and decide whether to avoid that path on stage or to say honestly that it is a known soft spot. Then run `make reset`, because this check wrote bookings and a ticket.
+
 ## The flow
 
 | Start | Length | Step |
@@ -114,7 +153,7 @@ Optional, the email guard (ADR 0009 addendum, R6): start "New conversation" and 
 
 - If the model asks for the email, that is the wanted behaviour. Say that this time the model behaved.
 - If the model tried to invent an address, terminal 2 shows `tool=prepare_booking outcome=EMAIL_NOT_FROM_USER` and no token is created: the call is refused in the assistant, before it reaches the server, and the model should then ask for the email. The email itself is never logged. This depends on the model, so you may not see it.
-- The proof that does not depend on the model is the test `EmailGuardIT` (a scripted model invents an email: refused, 0 token rows; after the user types it, the same call succeeds). Say honestly that how a real model reacts to the refusal is not measured until the next `make eval`.
+- The proof that does not depend on the model is the test `EmailGuardIT` (a scripted model invents an email: refused, 0 token rows; after the user types it, the same call succeeds). Say honestly that how a real model reacts to the refusal is not measured: the last real-model evaluation (2026-12-12) is older than the guard, and `make eval` has not run since (no credit). The pre-demo manual check above is the hand check for this.
 
 Optional, handoff to a person (R7, about 1 minute, not in the plan): start "New conversation" and type `My flight AU101 today is delayed and I want to speak to a person. My email is jane.doe@example.com`.
 

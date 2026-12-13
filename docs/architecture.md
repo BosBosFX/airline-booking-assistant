@@ -218,8 +218,8 @@ Nobody joins the chat, and the assistant never says it is transferring the user 
 - **The model can try to invent a missing contact email; code now refuses it, with limits.** The real-model evaluation saw it in 2 of 12 runs of one scenario (four evaluations): `prepare_booking` succeeded with an address the user never gave. The server cannot tell a made-up address from a real one, so the assistant checks it (`EmailGuard`, review item R6, ADR 0009 addendum): `prepare_booking` is refused with `EMAIL_NOT_FROM_USER` unless its `email` appears in one of the user's own messages. The remaining limits:
   - The match is a case-insensitive substring. If the user wrote `joe@example.com`, a call with `e@example.com` passes. Chosen for simplicity; the summary still shows `summary.contactEmail` and the user checks it before the yes (ADR 0003 addendum).
   - It proves the user typed that address, not that it is theirs, and not that the model picked the right one when the user typed several.
-  - Only `prepare_booking` is checked. The lookup tools need a reference plus an email, so an invented email there finds nothing.
-  - How a real model reacts to the refusal (asks the user instead of inventing again) is not measured until the next `make eval` run.
+  - Only `prepare_booking` and `create_support_ticket` are checked. The lookup tools need a reference plus an email, so an invented email there finds nothing.
+  - How a real model reacts to the refusal (asks the user instead of inventing again) is not measured with the real model (no eval run since run 4, 2026-12-12).
 
   Nothing is booked before the user's yes.
 - **Consent to a support ticket is prompt-only.** `create_support_ticket` has no token and no same-turn check (owner decision: it moves no money and changes no booking). The prompt and the tool description ask for the summary, a yes in a later message, then the call; a model that skips this creates an unwanted ticket, which staff close. `EmailGuard` still makes sure the email came from the user. The tool is not idempotent, so a model that calls it twice, or a user who asks again after a 503, can create a duplicate.
