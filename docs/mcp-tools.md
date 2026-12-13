@@ -1,9 +1,9 @@
 # MCP tools (booking-mcp-server)
 
-The contract for the 7 tools. Names are fixed. Descriptions are written for the LLM and go verbatim into `@McpTool(description = ...)` and `@McpToolParam(description = ...)`.
+The contract for the 8 tools. Names are fixed. Descriptions are written for the LLM and go verbatim into `@McpTool(description = ...)` and `@McpToolParam(description = ...)`. The first 7 were approved at Gate 0; `create_support_ticket` was added in review item R7 (owner decision, 2026-12-14).
 
 - Endpoint: `POST /mcp`, protocol STATELESS (streamable HTTP without a session), header `X-API-Key` required.
-- Implementation: `@McpTool` methods in `FlightTools` / `BookingTools` call the service through `ToolExecutor`, which maps results and errors and logs `tool`, `outcome` and `durationMs`.
+- Implementation: `@McpTool` methods in `FlightTools` / `BookingTools` / `SupportTools` call the service through `ToolExecutor`, which maps results and errors and logs `tool`, `outcome` and `durationMs`.
 - Formats: dates are ISO `yyyy-MM-dd` in the **origin airport's local date**. Times are ISO-8601 with the local offset of the airport they refer to (`2026-12-20T08:30:00+01:00`). Airport codes are 3 letters and flight numbers look like `AU101`; both are upper-cased by the server. Money is `{"amount": 89.00, "currency": "EUR"}`.
 - The JSON schemas below are the intended contract. The schema the SDK generates from the Java parameters has the same names, types, required fields and enums, but **no** `pattern`, `format`, `minimum`, `minItems` or `maxLength` keywords; those limits are enforced in the services and return `VALIDATION_ERROR`. Dates are strings, so a malformed date also returns `VALIDATION_ERROR`. A missing required argument or an unknown enum value is rejected by the SDK before our code, as a plain-text error. The MCP contract test pins names, required params and descriptions.
 
@@ -27,17 +27,20 @@ Messages are short, contain no stack trace or internal ids, and tell the model t
 
 The examples below show only `arguments` and the parsed `text`.
 
-## The 7 tools at a glance
+## The 8 tools at a glance
 
-| Tool | Changes data | Needs |
-|---|---|---|
-| `search_flights` | no | origin, destination, date, optional passengers |
-| `get_flight_status` | no | flight number, date |
-| `get_booking` | no | reference + contact email |
-| `list_bookings_by_email` | no | contact email + a passenger's last name |
-| `prepare_booking` | no (issues a token) | flight, date, fare class, passengers, email |
-| `confirm_booking` | yes (books) | the token from `prepare_booking` |
-| `cancel_booking` | yes (cancels, on the second call) | reference + email, then the token |
+| Tool | Changes data | Needs | Assistant retries once on an I/O error |
+|---|---|---|---|
+| `search_flights` | no | origin, destination, date, optional passengers | yes |
+| `get_flight_status` | no | flight number, date | yes |
+| `get_booking` | no | reference + contact email | yes |
+| `list_bookings_by_email` | no | contact email + a passenger's last name | yes |
+| `prepare_booking` | no (issues a token) | flight, date, fare class, passengers, email | yes |
+| `confirm_booking` | yes (books) | the token from `prepare_booking` | yes |
+| `cancel_booking` | yes (cancels, on the second call) | reference + email, then the token | yes |
+| `create_support_ticket` | yes (creates a ticket and an outbox row) | category, email, summary; optional name, booking reference | **no** |
+
+The last column is assistant behaviour, not a server rule; see "Retry in the assistant" below.
 
 ## Try the tools
 
@@ -83,8 +86,17 @@ These codes are shared with the assistant's `ProblemDetail.code` where they over
 | `BOOKING_ALREADY_CANCELLED` | Cancel requested (without a token) on a cancelled booking. | cancel_booking |
 | `CANCELLATION_NOT_ALLOWED` | Departure within the cutoff or already departed. | cancel_booking |
 | `USER_CONFIRMATION_REQUIRED` | **Not a server code: the assistant returns it** (ADR 0009) when `confirm_booking`, or `cancel_booking` with a `confirmationToken`, uses a token that was issued earlier in the same chat request, or when its arguments cannot be read as JSON (then for `cancel_booking` even without a token). The call is not sent to the server. The message tells the model to show the summary and wait for the user's next message. | confirm_booking, cancel_booking |
-| `EMAIL_NOT_FROM_USER` | **Not a server code: the assistant returns it** (ADR 0009 addendum) when `prepare_booking` is called with an `email` that is not (case-insensitive substring) in any of the user's own messages of the conversation, or when its arguments cannot be read as JSON. The call is not sent to the server, so no token is issued. The message tells the model to ask the user for the email and never guess it. | prepare_booking |
+| `EMAIL_NOT_FROM_USER` | **Not a server code: the assistant returns it** (ADR 0009 addendum) when `prepare_booking` or `create_support_ticket` is called with an `email` that is not (case-insensitive substring) in any of the user's own messages of the conversation, or when its arguments cannot be read as JSON. The call is not sent to the server, so no token or ticket is created. The message tells the model to ask the user for the email and never guess it. | prepare_booking, create_support_ticket |
 | `INTERNAL_ERROR` | Unexpected failure. The message is generic and the details are in the server log with the correlation id. | all |
+
+### Retry in the assistant (review item R7)
+
+Not a server rule: this is what the assistant's tool wrapper (`McpToolCallbacks`) does. When a tool call fails with an I/O error (an `IOException` or `TimeoutException` in the cause chain, the existing `isConnectionFailure` check), the wrapper waits about 300 ms and calls the tool **once more**. If the second attempt also fails, the request ends with the same 503 `BOOKING_SERVICE_UNAVAILABLE` as before; the model never sees an I/O failure. A tool error that the server returns on purpose (`isError: true`, any code above) is never retried.
+
+- Retried: the 7 tools from Gate 0. The read tools change nothing. A second `prepare_booking` (or first-call `cancel_booking`) only issues a second token, which holds no seats and expires after 10 minutes. `confirm_booking` and `cancel_booking` with a token are idempotent by token, and the server locks the token row (`ConfirmationTokenRepository.findForUpdateByToken`, `PESSIMISTIC_WRITE`), so a retry that overlaps a first attempt still running waits for it and returns the same booking or cancellation.
+- **Not retried: `create_support_ticket`.** It is not idempotent: if the first attempt reached the server and only the answer was lost, a retry would create a second ticket.
+- The guards (`EmailGuard`, `ConfirmationGuard`) run once, before the first attempt; a retry does not run them again.
+- The wrapper's log line gets `retry=1` when a second attempt ran (details in architecture.md section 7, "Timeouts and retries").
 
 ## 1. search_flights
 
@@ -369,4 +381,64 @@ Example error, the first call (no token) on a booking that is already cancelled 
 {"error": {"code": "BOOKING_ALREADY_CANCELLED", "message": "This booking is already cancelled."}}
 ```
 
-Why one tool with two calls: the tool list is fixed, and it mirrors prepare/confirm (summary, yes, action with a token) without a separate `prepare_cancel` tool.
+Why one tool with two calls: the tool list was fixed at Gate 0, and it mirrors prepare/confirm (summary, yes, action with a token) without a separate `prepare_cancel` tool. (The list changed once since, by owner decision: `create_support_ticket` in R7.)
+
+## 8. create_support_ticket
+
+Added in review item R7 (owner decision, 2026-12-14). A **handoff is a ticket, not a live transfer**: the tool stores the request, and a person from the (fictional) support team answers by email later. Nobody joins the chat. Implementation: `SupportTools` (package `support`) calls `SupportTicketService.createTicket`, which inserts the `support_ticket` row and an `outbox_event` row in one transaction (docs/db-schema.md, V3).
+
+Annotations: `readOnlyHint=false, destructiveHint=false, idempotentHint=false, openWorldHint=false`.
+
+**Description:** "Creates a support ticket so that a person from the Aurora Air support team contacts the user by email. It does not transfer the chat: nobody joins this conversation, and you must never say that you are transferring the user or that you are a human. Use it when the user asks for a human, for a complaint, a special assistance or medical need, a refund dispute, or anything the other tools and the policies cannot settle, or after two failed attempts at the same task. Never use it for something the other tools can do (search, flight status, booking lookups, booking, cancelling). Before calling it: get the contact email from the user (never guess it), write a short summary of the request from the user's words, show the summary to the user and ask whether to send it. Call it only after the user explicitly said yes in a later message. Never put card numbers, passwords or other secrets in the summary. Calling it twice creates two tickets. After it succeeds, give the user the ticket reference and say that a person will contact them by email; do not promise an outcome."
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "category":         {"type": "string", "enum": ["HUMAN_REQUEST", "COMPLAINT", "SPECIAL_ASSISTANCE", "REFUND_DISPUTE", "OTHER"],
+                         "description": "Kind of request: HUMAN_REQUEST (the user asks for a person), COMPLAINT, SPECIAL_ASSISTANCE (wheelchair, medical or other help), REFUND_DISPUTE (the user disagrees with a refund), OTHER."},
+    "email":            {"type": "string", "format": "email", "maxLength": 254, "description": "Contact email exactly as the user wrote it in this conversation. Support answers to this address."},
+    "summary":          {"type": "string", "minLength": 1, "maxLength": 1000, "description": "The request in the user's words, as shown to the user and agreed by them. No card numbers or passwords."},
+    "name":             {"type": "string", "maxLength": 100, "description": "Optional. The user's name, if they gave it."},
+    "bookingReference": {"type": "string", "maxLength": 20, "description": "Optional. A booking reference the user mentioned, as written. It is not checked."}
+  },
+  "required": ["category", "email", "summary"]
+}
+```
+
+`category` is a Java enum parameter (`TicketCategory`), like `fareClass`: an unknown value is rejected by the SDK before our code (see the note at the top). `name` and `bookingReference` are `@McpToolParam(required = false)`.
+
+Validation (in the service, `VALIDATION_ERROR`; values are trimmed first):
+- `email`: `Inputs.email` (the same check as the booking tools), stored lower-case.
+- `summary`: 1 to 1000 characters.
+- `name`: optional, at most 100 characters, free text (no letters-only pattern: a contact name is not a passport name). Blank means none.
+- `bookingReference`: optional, at most 20 characters, **stored as written** (trimmed, not upper-cased), with no format check and **not checked against the email or the booking table**. A ticket is a request, not an authorisation: staff verify identity before they act, and a typo must not block someone who needs help. The tool never reads booking data, so it reveals nothing about the reference.
+
+Example arguments (after the user said yes to the summary): `{"category":"SPECIAL_ASSISTANCE","email":"jane.doe@example.com","summary":"Jane needs a wheelchair from check-in to the gate for her flight AU101 on 2026-12-17.","name":"Jane Doe","bookingReference":"K7Q2ZP"}` returns
+```json
+{
+  "ticketReference": "T-4KX9QP",
+  "status": "OPEN",
+  "nextStep": "Tell the user the ticket reference and that a person from the Aurora Air support team will contact them by email. Do not say that the chat is being transferred or that a person will join it, and do not promise an outcome."
+}
+```
+
+- `ticketReference`: `T-` plus 6 characters from the booking reference alphabet (no 0, O, 1 or I), drawn by the same `TokenGenerator.newReference()` (`SecureRandom`). The hyphen means it can never be mistaken for a booking reference: `get_booking` and `cancel_booking` reject it with `VALIDATION_ERROR` (`^[A-Za-z0-9]{6}$`). Uniqueness: `existsByReference` with up to 3 draws, `UNIQUE` as the safety net, the same pattern as bookings.
+- `status`: always `OPEN` (the only status for now).
+- `nextStep`: a fixed text, like the other tools' `nextStep`.
+- The email and the summary are not echoed back (the user just agreed to them; the privacy rule says not to repeat the email without need).
+
+Errors: `VALIDATION_ERROR` (and `INTERNAL_ERROR`, as for every tool). No new server codes. In the assistant, `EMAIL_NOT_FROM_USER` also applies (see below).
+
+Example error, `{"category":"COMPLAINT","email":"jane.doe@example.com","summary":"   "}`:
+```json
+{"error": {"code": "VALIDATION_ERROR", "message": "summary is required"}}
+```
+
+**Consent is prompt-enforced (owner decision).** There is no token and no `ConfirmationGuard` check: a ticket moves no money and changes no booking, so the two-step token pattern of ADR 0003 is not used. The description and the system prompt (architecture.md section 5, rule 10) tell the model to show the summary and wait for an explicit yes in a later message. Code does not stop a model that calls the tool in the same turn; the worst case is an unwanted ticket, which staff close.
+
+**What the assistant adds around this tool:**
+- `EmailGuard` (ADR 0009 addendum) applies to it as to `prepare_booking`: the `email` must appear in one of the user's own messages, otherwise `EMAIL_NOT_FROM_USER` and no call to the server. (`EmailGuard` today checks only `prepare_booking`; assistant-dev extends it to a set of two tool names.)
+- **No retry.** The assistant's one retry on an I/O error does not apply (see "Retry in the assistant"). An I/O error on this tool ends the request with 503, and the outcome is unknown: the ticket may or may not exist. If the user asks again, a second ticket can be created; staff merge duplicates.
+
+**Logging.** The tool log line is the usual `tool=create_support_ticket outcome=ok durationMs=...`. Never the email, name, summary, booking reference or ticket reference.
