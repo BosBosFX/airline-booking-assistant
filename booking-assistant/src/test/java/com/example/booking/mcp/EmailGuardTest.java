@@ -19,6 +19,40 @@ class EmailGuardTest {
     assertThat(guard.refusal("search_flights", "{}", List.of("nothing"))).isEmpty();
   }
 
+  private static String ticket(String email) {
+    return "{\"category\":\"COMPLAINT\",\"email\":\"" + email + "\",\"summary\":\"Late bag\"}";
+  }
+
+  @Test
+  void aTicketWithAnEmailTheUserNeverWroteIsRefused() {
+    var refusal =
+        guard.refusal(
+            "create_support_ticket", ticket("invented@example.com"), List.of("I want a human"));
+
+    assertThat(refusal).isPresent();
+    assertThat(refusal.get())
+        .contains("\"code\":\"EMAIL_NOT_FROM_USER\"")
+        .doesNotContain("invented@example.com");
+  }
+
+  @Test
+  void aTicketWithTheUsersOwnEmailPasses() {
+    assertThat(
+            guard.refusal(
+                "create_support_ticket",
+                ticket("Ada@Example.com"),
+                List.of("I want a human", "my email is ada@example.com")))
+        .isEmpty();
+  }
+
+  @Test
+  void aTicketWithoutUserMessagesOrWithUnreadableArgumentsIsRefused() {
+    assertThat(guard.refusal("create_support_ticket", ticket("ada@example.com"), List.of()))
+        .isPresent();
+    assertThat(guard.refusal("create_support_ticket", "not json", List.of("ada@example.com")))
+        .isPresent();
+  }
+
   @Test
   void anEmailInTheCurrentMessagePasses() {
     assertThat(
