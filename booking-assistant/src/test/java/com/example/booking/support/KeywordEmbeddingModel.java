@@ -31,7 +31,11 @@ public class KeywordEmbeddingModel implements EmbeddingModel {
           List.of("change", "rename", "correction", "transfer"),
           List.of("wheelchair", "assistance", "mobility", "medical", "impairment"),
           List.of("fare", "saver", "flex", "business"),
-          List.of("cutoff", "passengers per", "offer", "expire", "book"));
+          List.of("cutoff", "passengers per", "offer", "expire", "book"),
+          // Contact and support. Not just "support": most documents say "customer support" in
+          // passing, which must not pull them towards this topic.
+          List.of(
+              "human", "person", "talk to", "speak to", "ticket", "support take", "working days"));
 
   /** Topic dimensions are 0..15; the hashed fallback dimension is above them. */
   private static final int FIRST_HASH_DIMENSION = 16;
