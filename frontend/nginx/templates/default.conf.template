@@ -1,5 +1,18 @@
 # The image's entrypoint runs envsubst on this file; NGINX_ENVSUBST_FILTER limits it to
 # ASSISTANT_URL, so nginx's own $variables stay as they are.
+
+# Per-IP rate limit for the two endpoints that call the paid model (docs/architecture.md section 4).
+# This file is included inside nginx's http context (see nginx.conf), and limit_req_zone is only
+# allowed there, so it sits above the server block.
+# One shared zone: switching between /api/chat and /api/chat/stream does not double the allowance.
+# $binary_remote_addr is the address nginx sees. Behind Docker or a proxy that is the proxy's
+# address, so everyone behind it shares one bucket. X-Forwarded-For is deliberately not used:
+# a client can forge it. 10m holds far more addresses than a demo will ever see.
+# rate=10r/m: one request every 6 s on average. A person reads and types between messages, so
+# a few per minute is normal; 10 per minute is far above that and still caps a script at about
+# 14,400 model calls a day per address.
+limit_req_zone $binary_remote_addr zone=chat:10m rate=10r/m;
+
 server {
   listen 8080;
   server_name _;
@@ -10,6 +23,12 @@ server {
   add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
   add_header X-Content-Type-Options nosniff always;
   add_header Referrer-Policy no-referrer always;
+
+  # Rejected requests get 429 (the default would be 503) and our own JSON problem, see @rate_limited.
+  # Logged as a warning: a rejection is expected behaviour, not a server error.
+  limit_req_status 429;
+  limit_req_log_level warn;
+  error_page 429 @rate_limited;
 
   location / {
     try_files $uri /index.html;
@@ -36,7 +55,12 @@ server {
   # proxy_read_timeout 130s: nginx is the outermost timeout. The default (60 s) is shorter than one
   # model call with its retry (2 x 30 s), so the user would get a 504 while the assistant went on
   # and maybe finished a booking. Same value as the stream below; docs/architecture.md section 7.
+  # limit_req zone=chat burst=5 nodelay: the first 6 requests in a row pass at once (1 plus a
+  # burst of 5, so quick-reply buttons and a few fast messages never hit it), then one request
+  # is accepted every 6 s. nodelay: a request over the limit is rejected at once, not held.
+  # Health and the static files are not limited.
   location = /api/chat {
+    limit_req zone=chat burst=5 nodelay;
     proxy_pass ${ASSISTANT_URL};
     proxy_http_version 1.1;
     proxy_connect_timeout 5s;
@@ -56,6 +80,7 @@ server {
   }
 
   location = /api/chat/stream {
+    limit_req zone=chat burst=5 nodelay;
     proxy_pass ${ASSISTANT_URL};
     proxy_http_version 1.1;
     proxy_connect_timeout 5s;
@@ -69,5 +94,24 @@ server {
     # Time between two reads from the assistant. Longer than its 120 s async timeout, so the
     # assistant, not the proxy, ends a stream that is too slow. Same as /api/chat above.
     proxy_read_timeout 130s;
+  }
+
+  # The 429 in the assistant's problem format (docs/api/assistant-openapi.yaml), so the SPA shows
+  # it like any other problem. The request never reached the assistant, so nginx makes the
+  # correlation id ($request_id) and sends it as the header too, so the debug toggle works. It
+  # is in no log: the assistant never saw the request and the default access log does not print
+  # it. $uri is safe inside JSON: this is reached only from the two
+  # exact-match locations above, so it is /api/chat or /api/chat/stream.
+  # add_header inside a location drops the server-level ones, so the three security headers
+  # are repeated here. "always" is needed because 429 is not in nginx's default status list.
+  # Retry-After 6: the rate is one request every 6 s.
+  location @rate_limited {
+    default_type application/problem+json;
+    add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    add_header Retry-After 6 always;
+    add_header X-Correlation-Id $request_id always;
+    return 429 '{"title":"Too Many Requests","status":429,"detail":"Too many requests from your network address. Please wait a few seconds and try again.","instance":"$uri","code":"RATE_LIMITED","correlationId":"$request_id"}';
   }
 }
