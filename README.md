@@ -360,7 +360,7 @@ Real OpenAI behaviour is measured only by the opt-in evaluation, never by `make 
 make eval    # needs OPENAI_API_KEY in .env, costs money (about 430k chat tokens, about 5 minutes)
 ```
 
-It checks retrieval, 38 golden questions and 12 conversation scenarios (3 runs each) with a real model and a judge model, and writes `booking-assistant/target/eval/report.md`. It is a measurement, not a CI gate. See [docs/evaluation.md](docs/evaluation.md) and the results in [docs/eval-results.md](docs/eval-results.md).
+It checks retrieval, 38 golden questions and 14 conversation scenarios (3 runs each) with a real model and a judge model, and writes `booking-assistant/target/eval/report.md`. It is a measurement, not a CI gate. See [docs/evaluation.md](docs/evaluation.md) and the results in [docs/eval-results.md](docs/eval-results.md).
 
 ### Continuous integration
 
