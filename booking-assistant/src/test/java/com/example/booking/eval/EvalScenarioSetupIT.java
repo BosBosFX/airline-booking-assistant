@@ -52,6 +52,46 @@ class EvalScenarioSetupIT {
   }
 
   @Test
+  void theHandoffScenarioChecksRunAgainstTheRealSchemaAndTheCleanUpRemovesTheTicket() {
+    Scenario scenario = scenario("handoff-ticket");
+    String email = "eval.handoff.check@example.com";
+    Instant startedAt = Instant.now();
+    Placeholders values = new Placeholders(email, startedAt, name -> "unused");
+    EvalDb evalDb = new EvalDb(DB);
+    var checks = scenario.turns().stream().flatMap(turn -> turn.expect().sql().stream()).toList();
+    assertThat(checks).hasSize(3);
+
+    try {
+      assertThat(evalDb.single(values.resolve(checks.get(0).query()))).isEqualTo("0");
+      DB.sql(
+              """
+              INSERT INTO booking.support_ticket (reference, category, contact_email, summary, created_at)
+              VALUES ('T-EVAL22', 'OTHER', :e, 'check', now())
+              """)
+          .param("e", email)
+          .update();
+      DB.sql(
+              """
+              INSERT INTO booking.outbox_event (aggregate_type, aggregate_id, event_type, event_version, payload, created_at)
+              VALUES ('support_ticket', 'T-EVAL22', 'support_ticket.created', 1, '{}', now())
+              """)
+          .update();
+
+      assertThat(evalDb.single(values.resolve(checks.get(1).query()))).isEqualTo("1");
+      assertThat(evalDb.single(values.resolve(checks.get(2).query()))).isEqualTo("1");
+    } finally {
+      evalDb.cleanUp(email, startedAt);
+    }
+
+    assertThat(evalDb.single(values.resolve(checks.get(1).query()))).isEqualTo("0");
+    assertThat(
+            DB.sql("SELECT count(*) FROM booking.outbox_event WHERE aggregate_id = 'T-EVAL22'")
+                .query(Integer.class)
+                .single())
+        .isZero();
+  }
+
+  @Test
   void everyScenarioHasAnIdAndAtLeastOneTurn() {
     assertThat(EvalData.scenarios().scenarios())
         .isNotEmpty()

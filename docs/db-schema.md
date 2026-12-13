@@ -23,7 +23,7 @@ CREATE SCHEMA assistant AUTHORIZATION assistant_app;
 - Tests (Testcontainers) connect as the container's superuser, and Flyway creates the schema (`spring.flyway.schemas`). The server's tests need no init script. The assistant's tests need the `vector` extension; the real-server `*IT` tests set the database up with `infra/postgres/init/01-init.sql` (extension, two schemas, two users).
 - Timestamps are `timestamptz` (instants). Local times are computed with `airport.time_zone`. Postgres keeps microseconds, so the server's `Clock` ticks at 1 microsecond (`ClockConfig`): the instant a confirm or cancel returns equals the one it stored, and a repeat call gives identical timestamps.
 
-## 1. Schema `booking` (V1__booking_schema.sql)
+## 1. Schema `booking` (V1__booking_schema.sql; V3 adds `support_ticket` and `outbox_event`)
 
 ### airport
 | Column | Type | Constraints |
@@ -120,6 +120,72 @@ Tokens are stored as plain values: short-lived, single-use, never logged. Hashin
 
 **Replay trade-off.** A used token returns its booking (confirm) or its cancellation (cancel) again, also after it expired, because both calls are idempotent (ADR 0003). The purge ends that replay: 24 hours after expiry a repeat call gets `TOKEN_INVALID`. Until the purge runs, an unused expired token still gives `TOKEN_EXPIRED`; after it, `TOKEN_INVALID`.
 
+### Support tickets and the outbox (V3__support_ticket_and_outbox.sql, review item R7)
+
+Owned by booking-mcp-server, schema `booking`, written by `create_support_ticket` (docs/mcp-tools.md section 8). Table names unqualified, like V1.
+
+#### support_ticket
+| Column | Type | Constraints |
+|---|---|---|
+| id | `bigint GENERATED ALWAYS AS IDENTITY` | PK |
+| reference | `char(8)` | NOT NULL UNIQUE, `CHECK (reference ~ '^T-[A-HJ-NP-Z2-9]{6}$')` (same alphabet as `booking.reference`) |
+| category | `varchar(20)` | NOT NULL, `CHECK (category IN ('HUMAN_REQUEST','COMPLAINT','SPECIAL_ASSISTANCE','REFUND_DISPUTE','OTHER'))` |
+| contact_email | `varchar(254)` | NOT NULL, stored lower-case, `CHECK (contact_email = lower(contact_email))` |
+| name | `varchar(100)` | NULL (optional) |
+| booking_reference | `varchar(20)` | NULL; as the user wrote it. **No foreign key** to `booking`: it is not checked and may be wrong (a ticket is a request, not an authorisation) |
+| summary | `varchar(1000)` | NOT NULL, `CHECK (summary <> '')` |
+| status | `varchar(16)` | NOT NULL DEFAULT `'OPEN'`, `CHECK (status IN ('OPEN'))` |
+| created_at | `timestamptz` | NOT NULL |
+
+Indexes: only the unique index on `reference` (from the constraint): it is the ticket's public id, and a later status lookup (by reference plus email, like bookings) uses it. No index on `contact_email` or `created_at`: no query reads by them yet. Add one with the query that needs it.
+
+- The reference is drawn like a booking reference: `"T-" + TokenGenerator.newReference()`, `existsByReference` up to 3 times, the `UNIQUE` constraint as the safety net. `varchar(1000)` counts characters in Postgres; the Java check counts UTF-16 units, so Java is the stricter of the two and the DB limit is never the first to fail.
+- The `status` CHECK allows only `OPEN`. When a ticket lifecycle arrives (helpdesk-service, ADR 0011, Phase K) a new migration widens it; it is not built now.
+
+#### outbox_event (a generic transactional outbox)
+| Column | Type | Constraints |
+|---|---|---|
+| id | `uuid` | PK, DEFAULT `gen_random_uuid()`. **The event id** that consumers deduplicate on. The entity generates it in Java (`@GeneratedValue(strategy = GenerationType.UUID)`), so Hibernate inserts with `persist` and no extra `SELECT`; the DB default is only for rows inserted by hand |
+| aggregate_type | `varchar(50)` | NOT NULL, e.g. `support_ticket` |
+| aggregate_id | `varchar(64)` | NOT NULL, e.g. the ticket reference `T-4KX9QP` (later the Kafka message key) |
+| event_type | `varchar(100)` | NOT NULL, e.g. `support_ticket.created` |
+| event_version | `integer` | NOT NULL, `CHECK (event_version >= 1)` |
+| payload | `jsonb` | NOT NULL; the event's payload (below), not the whole envelope |
+| created_at | `timestamptz` | NOT NULL; the time the event happened (the envelope's `occurredAt`) |
+| published_at | `timestamptz` | NULL until a relay has sent it |
+| attempts | `integer` | NOT NULL DEFAULT 0, `CHECK (attempts >= 0)` |
+| last_error | `text` | NULL |
+
+Indexes: `outbox_event_unpublished_idx ON outbox_event (created_at) WHERE published_at IS NULL`, a partial index for the future relay's "oldest unpublished rows first" query. It stays small, because published rows leave it.
+
+- **Same transaction.** `SupportTicketService.createTicket` (`@Transactional`) saves the ticket and then calls `OutboxWriter.append(...)` (package `outbox`, `@Transactional(propagation = MANDATORY)`, so it fails if there is no surrounding transaction). Both rows commit together or not at all: there is never a ticket without its event, or an event without its ticket. This is the whole point of an outbox (ADR 0011).
+- **Generic on purpose.** `outbox` knows nothing about tickets: it stores a type, an id, a version and a JSON payload. Later events (`booking.events.v1` in ADR 0011) use the same table.
+- **Nothing reads it yet.** There is no relay and no Kafka before Phase K (ADR 0011, Proposed). Rows stay with `published_at IS NULL` and `attempts = 0`. `published_at`, `attempts` and `last_error` exist now so that Phase K needs no change to this table for the basic relay.
+
+**Envelope (built by the future relay from the columns):** `eventId` = `id`, `type` = `event_type`, `version` = `event_version`, `occurredAt` = `created_at`, `ticketReference` = `aggregate_id`, `payload` = `payload`.
+
+**Payload v1 of `support_ticket.created`** (a "fat" event: everything a consumer needs, so it never calls back):
+
+| Field | JSON type | Notes |
+|---|---|---|
+| `reference` | string | `T-4KX9QP` |
+| `category` | string | one of the five categories |
+| `email` | string | lower-case contact email (**PII**) |
+| `name` | string or null | (**PII**) |
+| `bookingReference` | string or null | as written, unchecked |
+| `summary` | string | free text written by the model from the user's words (**may hold PII**; untrusted text for any consumer that shows it or feeds it to a model) |
+| `createdAt` | string | ISO-8601 instant in UTC, the same value as `support_ticket.created_at` (written with `Instant.toString()`, so the format does not depend on the JSON mapper's date settings) |
+
+Every key is always present (`null` when there is no value). New fields may be added in v1 (consumers ignore unknown fields); removing or renaming one is a new version (ADR 0011).
+
+```json
+{"reference":"T-4KX9QP","category":"SPECIAL_ASSISTANCE","email":"jane.doe@example.com","name":"Jane Doe",
+ "bookingReference":"K7Q2ZP","summary":"Jane needs a wheelchair from check-in to the gate for her flight AU101 on 2026-12-17.",
+ "createdAt":"2026-12-14T10:15:30.123456Z"}
+```
+
+**Retention and PII.** Both tables hold an email, maybe a name, and free text. Neither is purged: `TokenPurgeJob` deletes tokens only. How long tickets and outbox rows are kept (and whether a published outbox row is deleted or its payload blanked) is decided together with the support process in Phase K; it is not built now. Like everything else, this data is fictional in the demo.
+
 ### JPA mapping (booking-mcp-server, ADR 0008)
 
 Flyway owns these tables (`spring.jpa.hibernate.ddl-auto=none`). Column names come from Boot's snake_case naming; `@Column` only where the name differs.
@@ -132,6 +198,8 @@ Flyway owns these tables (`spring.jpa.hibernate.ddl-auto=none`). Column names co
 | `booking` | `Booking` (booking) | `fare` is `@ManyToOne(LAZY) Fare`; `passengers` is `@OneToMany(mappedBy = "booking", cascade = ALL) @OrderBy("position")`; `status` is a `String` |
 | `passenger` | `Passenger` (booking) | `booking` is `@ManyToOne(LAZY)`; `position` is 1-based |
 | `confirmation_token` | `ConfirmationToken` (booking) | `token` is the assigned `@Id`; `action` `@Enumerated(STRING)`; `fareId` / `bookingId` are plain `Long` columns, not associations (the token is a snapshot we never navigate from); `passengers` is `@JdbcTypeCode(SqlTypes.JSON) List<PassengerName>` |
+| `support_ticket` | `SupportTicket` (ticket) | `id` IDENTITY; `category` `@Enumerated(STRING) TicketCategory`; `status` a `String` (only `OPEN`); `bookingReference` a plain `String`, not an association |
+| `outbox_event` | `OutboxEvent` (outbox) | `id` `UUID` with `@GeneratedValue(strategy = GenerationType.UUID)`; `payload` is a `String` holding JSON with `@JdbcTypeCode(SqlTypes.JSON)`: `OutboxWriter.append` serialises the payload record (`SupportTicketCreatedV1`, package ticket) with the app's `JsonMapper`, so the outbox stays generic and never knows the record type (`OutboxWriterIntegrationTest` checks the stored `jsonb`); `publishedAt`, `attempts`, `lastError` mapped but never written before Phase K |
 
 Entities never leave the services. The MCP tools get records.
 

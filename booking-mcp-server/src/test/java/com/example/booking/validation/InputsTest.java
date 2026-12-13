@@ -43,4 +43,33 @@ class InputsTest {
               assertThat(e.getMessage()).startsWith("date");
             });
   }
+
+  @Test
+  void textIsTrimmedAndKeptAtExactlyTheMaximumLength() {
+    assertThat(Inputs.text("summary", "  help  ", 10)).isEqualTo("help");
+    assertThat(Inputs.text("summary", "a".repeat(10), 10)).hasSize(10);
+  }
+
+  @Test
+  void textThatIsMissingBlankOrOneCharacterTooLongIsRejectedWithTheFieldName() {
+    for (String bad : new String[] {null, "", "   ", "a".repeat(11)}) {
+      assertThatThrownBy(() -> Inputs.text("summary", bad, 10))
+          .isInstanceOfSatisfying(
+              BookingException.class,
+              e -> {
+                assertThat(e.code()).isEqualTo(ErrorCode.VALIDATION_ERROR);
+                assertThat(e.getMessage()).startsWith("summary");
+              });
+    }
+  }
+
+  @Test
+  void optionalTextIsNullWhenMissingOrBlankAndOtherwiseTrimmedAndLimited() {
+    assertThat(Inputs.optionalText("name", null, 5)).isNull();
+    assertThat(Inputs.optionalText("name", "   ", 5)).isNull();
+    assertThat(Inputs.optionalText("name", " Ann ", 5)).isEqualTo("Ann");
+    assertThatThrownBy(() -> Inputs.optionalText("name", "abcdef", 5))
+        .isInstanceOfSatisfying(
+            BookingException.class, e -> assertThat(e.getMessage()).startsWith("name"));
+  }
 }

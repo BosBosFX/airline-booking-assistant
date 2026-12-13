@@ -13,7 +13,7 @@ Two Docker engines on one machine (the author's laptop): pick one for the stack 
 1. Make sure `.env` has a real `OPENAI_API_KEY` and an `ADMIN_API_KEY` (see the README, "Environment variables").
 2. Pre-build the images so a cold build does not happen in front of people: `docker compose build` (about 5 to 10 minutes on a first build; the frontend image is built too).
 3. Fresh data: `make reset`. The demo data is relative to the day the database was created: "tomorrow" has AU101 with free seats only on a fresh database (when the database is a day old, tomorrow's Economy Saver may be sold out), and the "delayed flight today" only exists on that day. `make reset` also removes bookings made in earlier runs.
-4. `make ingest`. Expect `HTTP 200` and JSON like `{"documents":7,"chunks":42,"vectorTable":"vector_store_openai"}` (the chunk count may differ). Start-up already fills an empty table, so this only proves that the key and the embedding call work.
+4. `make ingest`. Expect `HTTP 200` and JSON like `{"documents":8,"chunks":48,"vectorTable":"vector_store_openai"}` (the chunk count may differ). Start-up already fills an empty table, so this only proves that the key and the embedding call work.
 5. `curl -s http://localhost:8080/api/health` shows `"status":"UP"`. Then open http://localhost:3000: you see the Aurora Air page and the "Ask" bubble.
 6. Rehearse the starter questions once in the widget (flights, then the cabin bags question). The similarity threshold (0.42) was tuned with the evaluation, but you still want to see a source chip before you are on stage. Then run `make reset` again, because the rehearsal wrote data, and reload the page.
 7. Terminal 1 (commands): paste the helper below. Terminal 2: `docker compose logs -f --no-log-prefix | grep --line-buffered 'tool=' | jq -r '[.service.name, .correlationId, .message] | @tsv'`.
@@ -116,6 +116,22 @@ Optional, the email guard (ADR 0009 addendum, R6): start "New conversation" and 
 - If the model tried to invent an address, terminal 2 shows `tool=prepare_booking outcome=EMAIL_NOT_FROM_USER` and no token is created: the call is refused in the assistant, before it reaches the server, and the model should then ask for the email. The email itself is never logged. This depends on the model, so you may not see it.
 - The proof that does not depend on the model is the test `EmailGuardIT` (a scripted model invents an email: refused, 0 token rows; after the user types it, the same call succeeds). Say honestly that how a real model reacts to the refusal is not measured until the next `make eval`.
 
+Optional, handoff to a person (R7, about 1 minute, not in the plan): start "New conversation" and type `My flight AU101 today is delayed and I want to speak to a person. My email is jane.doe@example.com`.
+
+- The assistant shows a short summary of the request and asks yes or no ("Shall I send this to our support team?"). Nothing is stored yet.
+- Type `yes`. The reply gives a ticket reference that starts with `T-` and says that a person will contact you by email. It should not say that the chat is transferred or that someone joins it. The model writes the words, so check this on screen and say so if it slips.
+- Open pgAdmin (http://localhost:5050, database `airline`) and run:
+
+```sql
+select reference, category, status from booking.support_ticket order by created_at desc limit 3;
+select aggregate_id, event_type, published_at from booking.outbox_event order by created_at desc limit 3;
+```
+
+  The ticket is `OPEN`. The outbox row has the same reference as `aggregate_id`, the event type `support_ticket.created`, and `published_at` empty: nothing reads the outbox yet. Both rows were written in one transaction.
+- Point at [ADR 0011](adr/0011-outbox-and-kafka.md) for where a relay and Kafka would come in. It is a plan for after the demo, not code. Say that honestly.
+- The consent for the ticket is only in the prompt (no token like a booking), so on a bad day a model could skip the yes. The code guards only the email (`EmailGuard`).
+- `make reset` afterwards removes the ticket rows.
+
 ### 5. Debug toggle and the correlation id (3:40)
 
 In the widget header, tick "Show debug info". Each assistant message now shows `correlation id: <id>`. Copy the id of the booking reply, then in terminal 1:
@@ -155,7 +171,7 @@ In the Inspector (the UI labels may differ a little by version):
 
 1. Transport type: Streamable HTTP. URL: `http://localhost:8081/mcp`.
 2. Add the custom header `X-API-Key` with your `MCP_API_KEY`. Connect.
-3. Tools tab, List Tools. Seven tools: `search_flights`, `get_flight_status`, `get_booking`, `list_bookings_by_email`, `prepare_booking`, `confirm_booking`, `cancel_booking`.
+3. Tools tab, List Tools. Eight tools: `search_flights`, `get_flight_status`, `get_booking`, `list_bookings_by_email`, `prepare_booking`, `confirm_booking`, `cancel_booking`, `create_support_ticket`.
 4. Run `get_flight_status` with `flightNumber` = `AU101` and `date` = today (`date -u +%F`). Show the raw JSON the model sees.
 5. Run `confirm_booking` with a made-up token of 43 characters. The result is `isError: true` with `TOKEN_INVALID` and a plain message: errors are written for the model.
 

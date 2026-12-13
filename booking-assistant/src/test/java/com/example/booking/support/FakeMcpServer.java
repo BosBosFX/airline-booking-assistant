@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -45,6 +46,7 @@ public class FakeMcpServer implements AutoCloseable {
   private final List<String> toolNames;
   private final Map<String, Function<JsonNode, ToolOutput>> handlers = new LinkedHashMap<>();
   private final List<Received> received = new CopyOnWriteArrayList<>();
+  private final AtomicInteger toolCallsToDrop = new AtomicInteger();
 
   /**
    * The tool names are fixed for the life of the server, because the assistant lists the tools once
@@ -72,9 +74,19 @@ public class FakeMcpServer implements AutoCloseable {
     return this;
   }
 
+  /**
+   * The next {@code count} tool calls are recorded and then dropped: the server closes the
+   * connection without answering, like a restart or a network cut. The handler does not run, so a
+   * dropped call changes nothing, which is the case that is safe to retry.
+   */
+  public void dropNextToolCalls(int count) {
+    toolCallsToDrop.set(count);
+  }
+
   public void reset() {
     handlers.clear();
     received.clear();
+    toolCallsToDrop.set(0);
   }
 
   public List<Received> received() {
@@ -110,6 +122,11 @@ public class FakeMcpServer implements AutoCloseable {
               apiKey,
               exchange.getRequestHeaders().getFirst("X-Correlation-Id"),
               request.path("params").path("name").asString(null)));
+      if (method.equals("tools/call")
+          && toolCallsToDrop.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
+        // Closing the exchange before any response header makes the JDK server close the socket.
+        return;
+      }
       if (!request.has("id")) { // a notification: nothing to answer
         exchange.sendResponseHeaders(202, -1);
         return;

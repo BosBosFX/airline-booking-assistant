@@ -41,10 +41,10 @@ class IngestApiIntegrationTest extends PostgresIntegrationTest {
   void ingestStoresEveryChunkWithItsCitationMetadata() throws Exception {
     ingest("test-admin-key")
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.documents").value(7))
+        .andExpect(jsonPath("$.documents").value(8))
         .andExpect(jsonPath("$.vectorTable").value(TABLE));
 
-    assertThat(vectorRows(TABLE)).isGreaterThan(7);
+    assertThat(vectorRows(TABLE)).isGreaterThan(8);
     var withoutCitation =
         jdbc.sql(
                 """

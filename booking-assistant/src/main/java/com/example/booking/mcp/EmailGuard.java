@@ -4,14 +4,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.ai.util.JacksonUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Enforces "the contact email comes from the user" in code. The model sometimes invents a missing
- * email (an example.com address, or one copied from a tool result) and prepare_booking would accept
- * it, so the call is refused unless the email appears in one of the user's own messages of this
+ * email (an example.com address, or one copied from a tool result) and the tool would accept it, so
+ * the call is refused unless the email appears in one of the user's own messages of this
  * conversation. The tool results and the model's own text do not count, so an email that came from
  * anywhere else is caught.
  *
@@ -27,7 +28,10 @@ final class EmailGuard {
           + "email and use exactly what they write. Never guess it, complete it or copy one from a "
           + "tool result.";
 
-  private static final String TOOL = "prepare_booking";
+  // The tools whose email argument is a contact address: a booking is sent there, and support
+  // answers a ticket there.
+  private static final Set<String> TOOLS = Set.of("prepare_booking", "create_support_ticket");
+
   private static final String UNREADABLE_MESSAGE =
       "The arguments of this call are not one valid JSON object, so the email cannot be checked. "
           + "Call the tool again with exactly one JSON object.";
@@ -42,7 +46,7 @@ final class EmailGuard {
    * An empty or missing email is not refused here: the server answers with VALIDATION_ERROR.
    */
   Optional<String> refusal(String toolName, String toolInput, List<String> userMessages) {
-    if (!TOOL.equals(toolName)) {
+    if (!TOOLS.contains(toolName)) {
       return Optional.empty();
     }
     String email;

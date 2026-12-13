@@ -10,7 +10,7 @@ description: How to design and implement MCP tools in booking-mcp-server so an L
 3. **Inputs:** few, flat and typed. Use ISO dates (`2026-12-24`) and IATA-style 3-letter airport codes (not city codes). Describe each param with `@McpToolParam(description=..., required=...)`. Never accept free-form JSON.
 4. **Outputs:** small records with the fields the model needs to answer. Prices carry an amount and a currency. Never return other customers' data.
 5. **Errors:** return a clear, model-readable error (code + message) that the model can relay. Do not leak stack traces.
-6. **Safety:** state-changing actions are two-step. `prepare_*` returns a summary plus a single-use token with an expiry; `confirm_*` / `cancel_*` require the token. Confirm is idempotent: the same token returns the same booking.
+6. **Safety:** state-changing actions are two-step. `prepare_*` returns a summary plus a single-use token with an expiry; `confirm_*` / `cancel_*` require the token. Confirm is idempotent: the same token returns the same booking. One exception by owner decision (R7): `create_support_ticket` is one step (no money, no seats); the prompt asks the user before the call, and it is not idempotent, so the assistant never retries it.
 7. **Thin adapter:** the tool method validates, calls the service and maps the result. No rules in the tool.
 8. **Observability:** log tool name, duration and outcome (`ok` / error code). No arguments that carry PII.
 9. **Contract test:** list the tools through an MCP client and assert names, required params and descriptions. That test catches accidental breaking changes.

@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
@@ -19,7 +20,7 @@ import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.definition.ToolDefinition;
 
 /**
- * The MCP tools as the ChatClient sees them: the client starter's provider, wrapped for five jobs.
+ * The MCP tools as the ChatClient sees them: the client starter's provider, wrapped for six jobs.
  *
  * <ul>
  *   <li>Every tool call is logged as name, outcome and duration (never the arguments or result:
@@ -30,8 +31,10 @@ import org.springframework.ai.tool.definition.ToolDefinition;
  *       matters when a stream runs the tools on a Reactor thread.
  *   <li>A confirmation token issued during this request cannot be used in the same request (see
  *       {@link ConfirmationGuard}): the call is refused and the model is told to wait for the user.
- *   <li>prepare_booking is refused when its email is not in one of the user's own messages (see
- *       {@link EmailGuard}): the model is told to ask the user for it.
+ *   <li>prepare_booking and create_support_ticket are refused when their email is not in one of the
+ *       user's own messages (see {@link EmailGuard}): the model is told to ask the user for it.
+ *   <li>A call that failed on the network is tried once more for the tools that are safe to repeat
+ *       (see {@link #RETRIED_TOOLS}).
  * </ul>
  */
 public class McpToolCallbacks implements ToolCallbackProvider {
@@ -48,6 +51,31 @@ public class McpToolCallbacks implements ToolCallbackProvider {
   private static final Pattern ERROR_CODE = Pattern.compile("\"code\"\\s*:\\s*\"([A-Z_]+)\"");
 
   private static final EmailGuard EMAIL_GUARD = new EmailGuard();
+
+  /**
+   * The tools that are tried a second time after a network failure. An allow-list, so a tool that
+   * is added later is not repeated until someone decides it is safe. The read tools change nothing.
+   * A second prepare_booking (or first-call cancel_booking) only issues another token, which holds
+   * no seats and expires. confirm_booking and cancel_booking with a token are idempotent by token,
+   * and the server locks the token row, so a repeat that overlaps the first attempt waits and gets
+   * the same result. create_support_ticket is left out on purpose: if its first attempt reached the
+   * server and only the answer was lost, a repeat would create a second ticket.
+   */
+  static final Set<String> RETRIED_TOOLS =
+      Set.of(
+          "search_flights",
+          "get_flight_status",
+          "get_booking",
+          "list_bookings_by_email",
+          "prepare_booking",
+          "confirm_booking",
+          "cancel_booking");
+
+  /**
+   * Covers a dropped or stale connection, which a new request replaces at once. It does not cover a
+   * server restart: that refuses connections for seconds, longer than this pause.
+   */
+  private static final long RETRY_PAUSE_MILLIS = 300;
 
   private final ToolCallbackProvider delegate;
 
@@ -107,6 +135,7 @@ public class McpToolCallbacks implements ToolCallbackProvider {
     private String timed(String toolInput, List<String> userMessages, Supplier<String> call) {
       long start = System.nanoTime();
       String outcome = "ok";
+      boolean retried = false;
       // The MCP client reads the id from the MDC of the calling thread (see McpClientConfig).
       // Always set the request's id and put back whatever was there, so a pooled thread is left
       // as it was found even if it carried the id of some other request.
@@ -126,7 +155,34 @@ public class McpToolCallbacks implements ToolCallbackProvider {
           outcome = ConfirmationGuard.REFUSED_CODE;
           return refusal.get();
         }
-        String result = call.get();
+        String result;
+        try {
+          result = call.get();
+        } catch (RuntimeException first) {
+          // A plain loop of two attempts, not a retry library: there is exactly one retry. The
+          // guards above ran once and are not repeated. A tool error that the server returned on
+          // purpose has no I/O failure in its cause chain, so it is never repeated.
+          if (!RETRIED_TOOLS.contains(toolName) || !isConnectionFailure(first)) {
+            throw first;
+          }
+          try {
+            Thread.sleep(RETRY_PAUSE_MILLIS);
+          } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw first;
+          }
+          retried = true;
+          try {
+            result = call.get();
+          } catch (RuntimeException second) {
+            // Both failures show up in the log of the 503. A delegate may throw the same instance
+            // twice, and an exception cannot suppress itself.
+            if (second != first) {
+              second.addSuppressed(first);
+            }
+            throw second;
+          }
+        }
         guard.remember(result);
         return result;
       } catch (RuntimeException e) {
@@ -138,10 +194,11 @@ public class McpToolCallbacks implements ToolCallbackProvider {
         throw e;
       } finally {
         log.info(
-            "tool={} outcome={} durationMs={}",
+            "tool={} outcome={} durationMs={}{}",
             getToolDefinition().name(),
             outcome,
-            Duration.ofNanos(System.nanoTime() - start).toMillis());
+            Duration.ofNanos(System.nanoTime() - start).toMillis(),
+            retried ? " retry=1" : "");
         if (correlationId != null) {
           if (previousId == null) {
             MDC.remove(CorrelationIdFilter.MDC_KEY);

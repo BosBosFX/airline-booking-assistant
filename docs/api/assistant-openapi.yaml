@@ -12,7 +12,7 @@ info:
     An unknown path is 404 with code `NOT_FOUND`. Other client errors raised by Spring MVC (405 wrong method, 415 wrong media type) use `VALIDATION_ERROR`.
     Through the frontend's nginx, `POST /api/chat` and `POST /api/chat/stream` are limited per client IP (shared by both, 10 requests per minute, a burst of 5); a rejected request is 429 with code `RATE_LIMITED`. nginx answers it, so the assistant never sees the request and the code is not in its `ErrorCode` enum. The assistant's own port 8080 has no limit. See docs/architecture.md section 4.
     A request with an unknown JSON field is invalid (400). `conversationId` is case-insensitive (upper and lower case spellings are the same conversation).
-    If the MCP server dies after the tools were listed, a tool call that fails on the network also ends the request with 503 (the model never sees that failure).
+    If the MCP server dies after the tools were listed, a tool call that fails on the network also ends the request with 503 (the model never sees that failure). Since review item R7 the assistant first retries such a call once after about 300 ms, except `create_support_ticket` (not idempotent); the 503 comes when the second attempt fails too.
     Tool errors (for example an expired confirmation token) are not HTTP errors: the model explains
     them in `reply` with status 200.
 servers:
@@ -169,7 +169,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/IngestResponse' }
-              example: { documents: 7, chunks: 42, vectorTable: vector_store_openai }
+              example: { documents: 8, chunks: 48, vectorTable: vector_store_openai }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '502': { $ref: '#/components/responses/ModelUnavailable' }
         '500': { $ref: '#/components/responses/InternalError' }

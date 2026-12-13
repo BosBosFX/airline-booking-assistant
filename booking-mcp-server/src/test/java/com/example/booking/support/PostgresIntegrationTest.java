@@ -18,7 +18,7 @@ import org.testcontainers.utility.DockerImageName;
 /**
  * Base for tests that need the real database. One pgvector/Postgres 18 container is started once
  * per JVM and shared by every subclass (Ryuk removes it at the end), so the suite pays the start-up
- * cost once. The container's default superuser is used and Flyway runs V1 and V2 for real.
+ * cost once. The container's default superuser is used and Flyway runs every migration for real.
  *
  * <p>Subclasses add their own {@code @SpringBootTest}. Before each test the schema is dropped and
  * migrated again, so every test starts from the seed data and tests cannot affect each other. The

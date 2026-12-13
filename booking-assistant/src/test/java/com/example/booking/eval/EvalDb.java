@@ -40,6 +40,7 @@ final class EvalDb {
    * #restoreSeededBooking} puts those back.
    */
   void cleanUp(String email, Instant startedAt) {
+    removeTickets(email, startedAt);
     String bookings =
         "SELECT id FROM booking.booking WHERE contact_email = :e OR created_at >="
             + " :t::timestamptz";
@@ -73,6 +74,27 @@ final class EvalDb {
           .param("f", fare)
           .update();
     }
+  }
+
+  /**
+   * Removes the support tickets of a run and their outbox events (same rule as the bookings: its
+   * own email, or anything created since it started). The events go first, they point at the ticket
+   * by its reference.
+   */
+  private void removeTickets(String email, Instant startedAt) {
+    String tickets =
+        "SELECT reference FROM booking.support_ticket WHERE contact_email = :e OR created_at >="
+            + " :t::timestamptz";
+    db.sql("DELETE FROM booking.outbox_event WHERE aggregate_id IN (" + tickets + ")")
+        .param("e", email)
+        .param("t", startedAt.toString())
+        .update();
+    db.sql(
+            "DELETE FROM booking.support_ticket WHERE contact_email = :e OR created_at >="
+                + " :t::timestamptz")
+        .param("e", email)
+        .param("t", startedAt.toString())
+        .update();
   }
 
   /** The newest booking reference of an email (the one a run has just made), or empty. */

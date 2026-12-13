@@ -20,5 +20,8 @@ In a real-model evaluation the model once invented a contact email and prepared 
 
 Update (2026-12-13, review item R6): the owner reversed the "no code guard" choice above. `prepare_booking` is now also refused with `EMAIL_NOT_FROM_USER` when its email is not in one of the user's own messages (`EmailGuard`, ADR 0009 addendum). The summary still shows `contactEmail`, because the user still checks it before the yes.
 
+## Note (2026-12-14, review item R7): support tickets do not use this pattern
+`create_support_ticket` (the 8th tool; the tool list in the Context above was the Gate 0 list) creates a ticket in one call, with no token: a ticket moves no money and changes no booking, so the owner chose a prompt-enforced yes instead. The idempotency in this ADR is also why the assistant may retry `confirm_booking` and `cancel_booking` once on an I/O error, and why it never retries `create_support_ticket` (architecture.md section 7).
+
 ## Note (2026-12-13): old tokens are purged, so the replay window ends
 Idempotency by token means a used token returns its booking (or its cancellation) again, also after it expired. That replay used to last forever, because nothing deleted tokens. A purge job (`TokenPurgeJob`, hourly) now deletes tokens, used or not, 24 hours after they expired (`app.tokens.purge.after`). From then on a repeat `confirm_booking` or `cancel_booking` with that token gets `TOKEN_INVALID`. Bookings are not touched. We keep the idempotency for 24 hours because that is far longer than any client retry; the cost is that a very late retry cannot recover the result and the user has to look the booking up with `get_booking`.

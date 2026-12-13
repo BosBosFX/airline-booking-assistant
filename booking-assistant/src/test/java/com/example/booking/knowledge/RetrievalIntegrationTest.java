@@ -16,6 +16,8 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.chat.messages.UserMessage;
@@ -82,6 +84,33 @@ class RetrievalIntegrationTest extends McpBackedIntegrationTest {
         .isLessThan(seen.indexOf("[Source: baggage.md - Baggage - Cabin baggage]"));
     assertThat(seen.indexOf("[Source: baggage.md - Baggage - Cabin baggage]"))
         .isLessThan(seen.indexOf("</policy_context>"));
+  }
+
+  /**
+   * The handoff rule of the system prompt relies on this document being found. The fake embedding
+   * model matches keywords, so this proves ingestion, retrieval and the sources for the file, not
+   * that a real model ranks it well (that is measured by make eval, rag-golden.yaml).
+   */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "I want to speak to a human|How to reach support",
+        "Can I talk to a person?|How to reach support",
+        "How long does support take to answer?|Response times"
+      })
+  void aRequestForAPersonGetsTheContactAndSupportDocument(String question, String section)
+      throws Exception {
+    chat(UUID.randomUUID().toString(), question)
+        .andExpect(status().isOk())
+        .andExpect(
+            jsonPath(
+                    "$.sources[?(@.source == 'contact-and-support.md' && @.section == '%s')]"
+                        .formatted(section))
+                .isNotEmpty());
+
+    assertThat(lastUserText(model.lastPrompt().getInstructions()))
+        .contains("[Source: contact-and-support.md - Contact and support - " + section + "]");
   }
 
   @Test

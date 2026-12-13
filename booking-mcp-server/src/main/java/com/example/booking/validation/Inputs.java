@@ -78,6 +78,23 @@ public final class Inputs {
     return trimmed;
   }
 
+  /** Required free text of at most {@code max} characters, for example a support ticket summary. */
+  public static String text(String field, String value, int max) {
+    String trimmed = required(field, value);
+    if (trimmed.length() > max) {
+      throw invalid(field + " must be at most " + max + " characters");
+    }
+    return trimmed;
+  }
+
+  /** Optional free text: null or blank means none (returns null). */
+  public static String optionalText(String field, String value, int max) {
+    if (value == null || value.isBlank()) {
+      return null;
+    }
+    return text(field, value, max);
+  }
+
   private static String matching(String field, String value, Pattern pattern, String rule) {
     String trimmed = required(field, value);
     if (!pattern.matcher(trimmed).matches()) {
