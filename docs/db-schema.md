@@ -198,8 +198,8 @@ Flyway owns these tables (`spring.jpa.hibernate.ddl-auto=none`). Column names co
 | `booking` | `Booking` (booking) | `fare` is `@ManyToOne(LAZY) Fare`; `passengers` is `@OneToMany(mappedBy = "booking", cascade = ALL) @OrderBy("position")`; `status` is a `String` |
 | `passenger` | `Passenger` (booking) | `booking` is `@ManyToOne(LAZY)`; `position` is 1-based |
 | `confirmation_token` | `ConfirmationToken` (booking) | `token` is the assigned `@Id`; `action` `@Enumerated(STRING)`; `fareId` / `bookingId` are plain `Long` columns, not associations (the token is a snapshot we never navigate from); `passengers` is `@JdbcTypeCode(SqlTypes.JSON) List<PassengerName>` |
-| `support_ticket` | `SupportTicket` (support) | `id` IDENTITY; `category` `@Enumerated(STRING) TicketCategory`; `status` a `String` (only `OPEN`); `bookingReference` a plain `String`, not an association |
-| `outbox_event` | `OutboxEvent` (outbox) | `id` `UUID` with `@GeneratedValue(strategy = GenerationType.UUID)`; `payload` is a `String` holding JSON with `@JdbcTypeCode(SqlTypes.JSON)`: `OutboxWriter.append` serialises the payload record (`SupportTicketCreatedV1`, package support) with the app's `JsonMapper`, so the outbox stays generic and never knows the record type (the JPA mapping test checks the stored `jsonb`); `publishedAt`, `attempts`, `lastError` mapped but never written before Phase K |
+| `support_ticket` | `SupportTicket` (ticket) | `id` IDENTITY; `category` `@Enumerated(STRING) TicketCategory`; `status` a `String` (only `OPEN`); `bookingReference` a plain `String`, not an association |
+| `outbox_event` | `OutboxEvent` (outbox) | `id` `UUID` with `@GeneratedValue(strategy = GenerationType.UUID)`; `payload` is a `String` holding JSON with `@JdbcTypeCode(SqlTypes.JSON)`: `OutboxWriter.append` serialises the payload record (`SupportTicketCreatedV1`, package ticket) with the app's `JsonMapper`, so the outbox stays generic and never knows the record type (`OutboxWriterIntegrationTest` checks the stored `jsonb`); `publishedAt`, `attempts`, `lastError` mapped but never written before Phase K |
 
 Entities never leave the services. The MCP tools get records.
 

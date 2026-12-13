@@ -19,7 +19,7 @@ Aurora Air is fictional, and so are the documents. The assistant answers policy 
 
 ## Knowledge document `contact-and-support.md` (review item R7)
 
-The file is `booking-assistant/src/main/resources/knowledge/contact-and-support.md` (built, with the sections below). Seven existing documents send the user to "Aurora Air customer support" (baggage, check-in, changes and name corrections, refunds, special assistance) without saying how to reach it; this document answers that, and it is the policy context for the handoff rule (architecture.md section 5, rule 10). The model may quote it; the ticket itself is made by the `create_support_ticket` tool, never by the document.
+The file is `booking-assistant/src/main/resources/knowledge/contact-and-support.md` (built, with the sections below). Five of the seven earlier documents send the user to "Aurora Air customer support" (baggage, check-in, changes and name corrections, refunds, special assistance) without saying how to reach it; this document answers that, and it is the policy context for the handoff rule (architecture.md section 5, rule 10). The model may quote it; the ticket itself is made by the `create_support_ticket` tool, never by the document.
 
 Format: the same as the other files. `# Contact and support` as the first line, then the line "Aurora Air (AU) is a fictional airline used in a demo. These rules are invented for the demo.", then one `##` section per topic with **one paragraph or one list per section** (`MarkdownDocumentReader` glues the paragraphs of a section together, see architecture.md section 11, item 8). Plain, neutral English; no marketing tone.
 
