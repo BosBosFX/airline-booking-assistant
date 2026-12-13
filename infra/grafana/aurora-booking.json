@@ -695,7 +695,7 @@
     {
       "id": 16,
       "type": "text",
-      "title": "How to find a trace",
+      "title": "How to find a trace and its logs",
       "gridPos": {
         "h": 9,
         "w": 8,
@@ -704,11 +704,49 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "Click a trace in the table, or open [Explore](/explore) and choose Tempo (TraceQL).\n\nFrom the widget's correlation id: `make logs | grep <id>`, copy the `traceId` of one line, and search for it in Tempo.\n\nLogs are not in Loki (they stay on stdout), so the trace's \"logs\" button finds nothing.\n\nTo see the assistant call the server, search `{ resource.service.name = \"booking-mcp-server\" }`."
+        "content": "Click a trace in the table, or open [Explore](/explore) and choose Tempo (TraceQL).\n\n**Trace to logs:** in a trace, click a span, then \"Related logs\" (Loki, matched by `trace_id`).\n\n**Logs to trace:** in a log line (Explore > Loki, or the panel below), open the details and click the `trace_id` link.\n\n**From the widget's correlation id:** in Explore > Loki run `{service_name=~\"booking-.*\"} | correlationId=\"<id>\"`, then open the trace from a line. The same lines are on stdout (`make logs`).\n\nTo see the assistant call the server, search Tempo for `{ resource.service.name = \"booking-mcp-server\" }`."
       }
     },
     {
       "id": 17,
+      "type": "logs",
+      "title": "Recent warnings and errors (both services)",
+      "description": "Loki, WARN and above. Log lines carry trace_id and the correlationId only (no other MDC keys).",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 44
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "refId": "A",
+          "queryType": "range",
+          "maxLines": 100,
+          "expr": "{service_name=~\"booking-.*\"} | severity_text=~\"WARN|ERROR|FATAL\""
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "sortOrder": "Descending",
+        "dedupStrategy": "none",
+        "prettifyLogMessage": false,
+        "showLabels": false,
+        "showCommonLabels": false
+      }
+    },
+    {
+      "id": 18,
       "type": "row",
       "title": "Basics",
       "collapsed": false,
@@ -716,12 +754,12 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 44
+        "y": 52
       },
       "panels": []
     },
     {
-      "id": 18,
+      "id": 19,
       "type": "timeseries",
       "title": "Heap used",
       "description": "jvm.memory.used, heap area, per service.",
@@ -733,7 +771,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 45
+        "y": 53
       },
       "targets": [
         {
@@ -777,7 +815,7 @@
       }
     },
     {
-      "id": 19,
+      "id": 20,
       "type": "timeseries",
       "title": "CPU",
       "description": "process.cpu.usage per service (1 = all of the container's CPU time).",
@@ -789,7 +827,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 45
+        "y": 53
       },
       "targets": [
         {
@@ -833,7 +871,7 @@
       }
     },
     {
-      "id": 20,
+      "id": 21,
       "type": "timeseries",
       "title": "SQL queries per second",
       "description": "jdbc.query (datasource-micrometer). Start-up SQL is traced but its spans are dropped; the metric counts every query.",
@@ -845,7 +883,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 45
+        "y": 53
       },
       "targets": [
         {
@@ -889,7 +927,7 @@
       }
     },
     {
-      "id": 21,
+      "id": 22,
       "type": "timeseries",
       "title": "SQL query latency",
       "description": "jdbc.query duration per service: average over the interval, and the slowest query. The metric has no histogram buckets, so there is no p95.",
@@ -901,7 +939,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 53
+        "y": 61
       },
       "targets": [
         {

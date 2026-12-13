@@ -127,8 +127,10 @@ services:
 
   # Traces, metrics and a ready-made dashboard (ADR 0012, docs/architecture.md section 9). One image
   # with the OpenTelemetry Collector, Prometheus, Tempo, Loki, Pyroscope and Grafana. Large: about
-  # 960 MB to pull and about 2 GB of memory. The apps do not depend on it. Telemetry lives in the
-  # container only: `make down` deletes it.
+  # 960 MB to pull (3.8 GB on disk) and, measured with a small data set, about 830 MiB of memory in
+  # use after warm-up (1.1 GiB peak at start-up); more data means more memory. The apps do not
+  # depend on it. Telemetry (metrics, traces and logs) lives in the container only: `make down`
+  # deletes it.
   otel-lgtm:
     image: grafana/otel-lgtm:0.43.0
     environment:
