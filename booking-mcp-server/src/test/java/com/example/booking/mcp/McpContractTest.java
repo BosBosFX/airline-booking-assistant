@@ -161,6 +161,7 @@ class McpContractTest extends PostgresIntegrationTest {
             "never guess it",
             "show the summary to the user and ask whether to send it",
             "only after the user explicitly said yes in a later message",
+            "say you can do it here; offer the ticket only if they still want a person",
             "Calling it twice creates two tickets",
             "do not promise an outcome");
   }

@@ -1,4 +1,4 @@
-package com.example.booking.support;
+package com.example.booking.ticket;
 
 /**
  * What the tool returns. The email and summary are not echoed back: the user just agreed to them.

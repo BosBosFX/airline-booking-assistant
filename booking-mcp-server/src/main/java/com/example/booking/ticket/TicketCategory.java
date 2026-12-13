@@ -1,4 +1,4 @@
-package com.example.booking.support;
+package com.example.booking.ticket;
 
 /** Kind of request. Mirrors the CHECK on support_ticket.category (docs/db-schema.md). */
 public enum TicketCategory {

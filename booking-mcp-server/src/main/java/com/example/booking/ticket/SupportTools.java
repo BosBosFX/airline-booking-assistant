@@ -1,4 +1,4 @@
-package com.example.booking.support;
+package com.example.booking.ticket;
 
 import com.example.booking.mcp.ToolExecutor;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
@@ -29,7 +29,9 @@ public class SupportTools {
               + " assistance or medical need, a refund dispute, or anything the other tools and"
               + " the policies cannot settle, or after two failed attempts at the same task."
               + " Never use it for something the other tools can do (search, flight status,"
-              + " booking lookups, booking, cancelling). Before calling it: get the contact email"
+              + " booking lookups, booking, cancelling). If the user asks for a person for"
+              + " something the tools can do, say you can do it here; offer the ticket only if"
+              + " they still want a person. Before calling it: get the contact email"
               + " from the user (never guess it), write a short summary of the request from the"
               + " user's words, show the summary to the user and ask whether to send it. Call it"
               + " only after the user explicitly said yes in a later message. Never put card"

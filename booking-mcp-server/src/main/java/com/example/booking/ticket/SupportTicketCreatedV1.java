@@ -1,4 +1,4 @@
-package com.example.booking.support;
+package com.example.booking.ticket;
 
 /**
  * Payload v1 of the outbox event support_ticket.created (docs/db-schema.md). A "fat" event, so a

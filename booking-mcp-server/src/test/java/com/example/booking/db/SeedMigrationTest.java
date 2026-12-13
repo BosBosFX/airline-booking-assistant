@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 
 /**
- * Flyway V1 and V2 really ran against Postgres and produced the data that docs/db-schema.md
+ * The Flyway migrations really ran against Postgres and produced the data that docs/db-schema.md
  * promises.
  */
 @SpringBootTest

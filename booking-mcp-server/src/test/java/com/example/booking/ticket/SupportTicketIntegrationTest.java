@@ -1,4 +1,4 @@
-package com.example.booking.support;
+package com.example.booking.ticket;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -10,6 +10,7 @@ import static org.mockito.Mockito.doAnswer;
 import com.example.booking.error.BookingException;
 import com.example.booking.error.ErrorCode;
 import com.example.booking.outbox.OutboxWriter;
+import com.example.booking.support.PostgresIntegrationTest;
 import jakarta.persistence.EntityManager;
 import java.sql.Timestamp;
 import java.time.Instant;

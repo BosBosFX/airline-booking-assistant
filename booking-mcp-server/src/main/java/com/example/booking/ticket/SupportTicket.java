@@ -1,4 +1,4 @@
-package com.example.booking.support;
+package com.example.booking.ticket;
 
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;

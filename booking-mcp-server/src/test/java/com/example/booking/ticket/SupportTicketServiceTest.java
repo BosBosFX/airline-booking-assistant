@@ -1,4 +1,4 @@
-package com.example.booking.support;
+package com.example.booking.ticket;
 
 import static com.example.booking.TestData.CLOCK;
 import static com.example.booking.TestData.NOW;

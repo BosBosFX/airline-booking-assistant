@@ -1,4 +1,4 @@
-package com.example.booking.support;
+package com.example.booking.ticket;
 
 import com.example.booking.booking.TokenGenerator;
 import com.example.booking.error.BookingException;

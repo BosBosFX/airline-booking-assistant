@@ -1,4 +1,4 @@
-package com.example.booking.support;
+package com.example.booking.ticket;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 
