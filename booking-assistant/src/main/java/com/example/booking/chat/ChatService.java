@@ -3,12 +3,15 @@ package com.example.booking.chat;
 import com.example.booking.error.ErrorCode;
 import com.example.booking.error.Problems;
 import com.example.booking.logging.CorrelationIdFilter;
+import com.example.booking.mcp.McpToolCallbacks;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,7 +19,11 @@ import org.slf4j.MDC;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
+import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.document.Document;
+import org.springframework.ai.session.EventFilter;
+import org.springframework.ai.session.SessionEvent;
+import org.springframework.ai.session.SessionService;
 import org.springframework.ai.session.advisor.SessionAdvisors;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.stereotype.Service;
@@ -25,8 +32,8 @@ import reactor.core.publisher.Mono;
 
 /**
  * Runs one user message through the ChatClient. Memory (the conversation history) and the tools are
- * wired into the client in {@link ChatClientConfig}; this class only starts a request on the right
- * conversation.
+ * wired into the client in {@link ChatClientConfig}; this class starts a request on the right
+ * conversation and hands the tools the user's own messages, which the email guard checks.
  */
 @Service
 public class ChatService {
@@ -34,10 +41,12 @@ public class ChatService {
   private static final Logger log = LoggerFactory.getLogger(ChatService.class);
 
   private final ChatClient chatClient;
+  private final SessionService sessionService;
   private final Clock clock;
 
-  ChatService(ChatClient chatClient, Clock clock) {
+  ChatService(ChatClient chatClient, SessionService sessionService, Clock clock) {
     this.chatClient = chatClient;
+    this.sessionService = sessionService;
     this.clock = clock;
   }
 
@@ -158,7 +167,27 @@ public class ChatService {
         // The model has no clock, so "tomorrow" or "20 Dec" needs today's date from us.
         .system(system -> system.param("today", LocalDate.now(clock).toString()))
         .user(request.message())
-        .advisors(SessionAdvisors.session(request.sessionId()));
+        .advisors(SessionAdvisors.session(request.sessionId()))
+        // The tool wrapper checks the contact email against these (EmailGuard).
+        .toolContext(Map.of(McpToolCallbacks.USER_MESSAGES_KEY, userMessages(request)));
+  }
+
+  /**
+   * Everything the user wrote in this conversation, including the message being answered. It reads
+   * the whole log, not the shortened history the model gets. The synthetic filter is defensive: the
+   * window compaction used here writes no summaries, but a summary would be the model's text and
+   * must not count as the user's. The advisor stores the user's own words, not the policy text
+   * added by the RAG advisor. A new conversation has no events yet.
+   */
+  private List<String> userMessages(ChatRequest request) {
+    EventFilter usersOwn =
+        EventFilter.builder().messageTypes(Set.of(MessageType.USER)).excludeSynthetic(true).build();
+    List<String> messages = new ArrayList<>();
+    for (SessionEvent event : sessionService.getEvents(request.sessionId(), usersOwn)) {
+      messages.add(event.getMessage().getText());
+    }
+    messages.add(request.message());
+    return messages;
   }
 
   private static long millisSince(long startNanos) {

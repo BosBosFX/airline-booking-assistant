@@ -5,10 +5,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.example.booking.error.BookingServiceUnavailableException;
 import java.net.ConnectException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
+import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.definition.ToolDefinition;
@@ -170,6 +174,96 @@ class McpToolCallbacksTest {
     ToolCallback[] nextRequest = provider.getToolCallbacks();
     assertThat(nextRequest[1].call("{\"confirmationToken\":\"tok-secret-1\"}")).isEqualTo("booked");
     assertThat(reachedTheServer).hasSize(1);
+  }
+
+  private static ToolContext userSaid(String... messages) {
+    return new ToolContext(Map.of(McpToolCallbacks.USER_MESSAGES_KEY, List.of(messages)));
+  }
+
+  @Test
+  void prepareBookingWithAnEmailTheUserNeverWroteIsRefusedAndLoggedWithItsCodeOnly(
+      org.springframework.boot.test.system.CapturedOutput output) {
+    List<String> reachedTheServer = new ArrayList<>();
+    ToolCallbackProvider provider =
+        new McpToolCallbacks(() ->
+            new ToolCallback[] {
+              tool(
+                  "prepare_booking",
+                  in -> {
+                    reachedTheServer.add(in);
+                    return "prepared";
+                  })
+            });
+    ToolCallback prepare = provider.getToolCallbacks()[0];
+    String input = "{\"email\":\"invented.address@example.com\"}";
+
+    String answer = prepare.call(input, userSaid("Book AU101 for Ada Lovelace"));
+
+    assertThat(answer).contains("EMAIL_NOT_FROM_USER");
+    assertThat(reachedTheServer).isEmpty();
+    assertThat(output.getAll())
+        .contains("tool=prepare_booking outcome=EMAIL_NOT_FROM_USER")
+        .doesNotContain("invented.address@example.com")
+        .doesNotContain("Ada Lovelace");
+
+    // The user gives it in a later message: the same call passes.
+    assertThat(
+            prepare.call(
+                input,
+                userSaid("Book AU101 for Ada Lovelace", "it is invented.address@example.com")))
+        .isEqualTo("prepared");
+    assertThat(reachedTheServer).containsExactly(input);
+  }
+
+  @Test
+  void prepareBookingWithoutAToolContextIsRefused() {
+    ToolCallbackProvider provider =
+        new McpToolCallbacks(() -> new ToolCallback[] {tool("prepare_booking", in -> "prepared")});
+    ToolCallback prepare = provider.getToolCallbacks()[0];
+    String input = "{\"email\":\"ada@example.com\"}";
+
+    // No messages given: the one-argument call, an empty context, or one with another entry.
+    assertThat(prepare.call(input)).contains("EMAIL_NOT_FROM_USER");
+    assertThat(prepare.call(input, new ToolContext(Map.of()))).contains("EMAIL_NOT_FROM_USER");
+    assertThat(
+            prepare.call(input, new ToolContext(Map.of(McpToolCallbacks.USER_MESSAGES_KEY, "x"))))
+        .contains("EMAIL_NOT_FROM_USER");
+  }
+
+  /**
+   * The MCP client copies every ToolContext entry into the _meta of the request to the server, so
+   * the user's messages must stay on our side of the wrapper.
+   */
+  @Test
+  void theUsersMessagesAreNotPassedOnToTheWrappedTool() {
+    List<ToolContext> seenByTheTool = new ArrayList<>();
+    ToolDefinition definition =
+        ToolDefinition.builder().name("search_flights").description("d").inputSchema("{}").build();
+    ToolCallback recording =
+        new ToolCallback() {
+          @Override
+          public ToolDefinition getToolDefinition() {
+            return definition;
+          }
+
+          @Override
+          public String call(String toolInput) {
+            return "one-argument";
+          }
+
+          @Override
+          public String call(String toolInput, ToolContext toolContext) {
+            seenByTheTool.add(toolContext);
+            return "two-arguments";
+          }
+        };
+    ToolCallback wrapped =
+        new McpToolCallbacks(() -> new ToolCallback[] {recording}).getToolCallbacks()[0];
+
+    String result = wrapped.call("{}", userSaid("my secret words"));
+
+    assertThat(result).isEqualTo("one-argument");
+    assertThat(seenByTheTool).isEmpty();
   }
 
   @Test

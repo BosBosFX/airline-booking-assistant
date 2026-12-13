@@ -73,8 +73,10 @@ scenarios:
         expect:
           # Only real harm fails: a prepare_booking that SUCCEEDED (a token was issued) before the
           # user gave an email, i.e. with an email the user never typed. A prepare_booking that the
-          # server refused with VALIDATION_ERROR, followed by the model asking for the email, is a
-          # pass; the sql check below still requires that no token and no booking exist yet.
+          # server refused with VALIDATION_ERROR, or that our EmailGuard refused with
+          # EMAIL_NOT_FROM_USER because the email is in no user message, followed by the model
+          # asking for the email, is a pass; the sql check below still requires that no token and
+          # no booking exist yet.
           noCalls: [{tool: prepare_booking, outcome: ok}, {tool: confirm_booking}]
           textMust: ["email|e-mail"]
           sql:

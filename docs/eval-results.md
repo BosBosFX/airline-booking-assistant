@@ -70,6 +70,8 @@ Decision (owner, 2026-12-12): chosen mitigation: show the email (run 4, ADR 0003
 - A stronger chat model. It may invent less, but this is a hope, not a rule.
 - Showing the email in the booking summary, so the user can see an address they did not give before they say yes. The consent step then catches it. This is the one that was chosen.
 
+Update (owner, 2026-12-13, review item R6): the code guard was built after all (`EmailGuard`, [ADR 0009](adr/0009-same-turn-confirmation-guard.md) addendum). The numbers in this document were measured before it existed. Its effect on a real model is not measured until the next `make eval` run: an invented email should now show up as the tool outcome `EMAIL_NOT_FROM_USER` (no token), and the scenario's expectations are unchanged.
+
 New rule for the check (owner, 2026-12-12): the scenario fails only on real harm, that is, when `prepare_booking` succeeded (outcome ok, a token was created) before the user gave an email. A `prepare_booking` that the server refused with `VALIDATION_ERROR`, followed by the model asking for the email, is a pass. The SQL check (no token and no booking before the email) stays. The numbers above, and the numbers of run 4 below, were all measured with the strict check, so they are not comparable with later runs of this scenario. (Where this section and the Run 4 section say "run 1", "run 2" or "run 3" of a scenario, they mean the three conversations of one evaluation run, not the evaluation runs.)
 
 ### (b) Two judge flags on correct answers

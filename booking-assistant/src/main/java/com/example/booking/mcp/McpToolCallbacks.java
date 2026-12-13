@@ -5,6 +5,7 @@ import com.example.booking.logging.CorrelationIdFilter;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
@@ -18,7 +19,7 @@ import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.definition.ToolDefinition;
 
 /**
- * The MCP tools as the ChatClient sees them: the client starter's provider, wrapped for four jobs.
+ * The MCP tools as the ChatClient sees them: the client starter's provider, wrapped for five jobs.
  *
  * <ul>
  *   <li>Every tool call is logged as name, outcome and duration (never the arguments or result:
@@ -29,14 +30,24 @@ import org.springframework.ai.tool.definition.ToolDefinition;
  *       matters when a stream runs the tools on a Reactor thread.
  *   <li>A confirmation token issued during this request cannot be used in the same request (see
  *       {@link ConfirmationGuard}): the call is refused and the model is told to wait for the user.
+ *   <li>prepare_booking is refused when its email is not in one of the user's own messages (see
+ *       {@link EmailGuard}): the model is told to ask the user for it.
  * </ul>
  */
 public class McpToolCallbacks implements ToolCallbackProvider {
 
   private static final Logger log = LoggerFactory.getLogger(McpToolCallbacks.class);
 
+  /**
+   * Key of the tool context entry that holds the user's messages of this conversation (a list of
+   * strings). ChatService puts it there; the wrapper reads it for the {@link EmailGuard}.
+   */
+  public static final String USER_MESSAGES_KEY = "userMessages";
+
   /** The server's tool errors look like {"error":{"code":"TOKEN_EXPIRED",...}}. */
   private static final Pattern ERROR_CODE = Pattern.compile("\"code\"\\s*:\\s*\"([A-Z_]+)\"");
+
+  private static final EmailGuard EMAIL_GUARD = new EmailGuard();
 
   private final ToolCallbackProvider delegate;
 
@@ -72,17 +83,28 @@ public class McpToolCallbacks implements ToolCallbackProvider {
       return delegate.getToolDefinition();
     }
 
+    /** No tool context: no user messages, so prepare_booking is refused (fail closed). */
     @Override
     public String call(String toolInput) {
-      return timed(toolInput, () -> delegate.call(toolInput));
+      return timed(toolInput, List.of(), () -> delegate.call(toolInput));
     }
 
     @Override
     public String call(String toolInput, ToolContext toolContext) {
-      return timed(toolInput, () -> delegate.call(toolInput, toolContext));
+      // The delegate gets the one-argument call on purpose: the MCP client copies every entry of
+      // a ToolContext into the request's _meta, which would send the user's messages to the
+      // booking server.
+      return timed(toolInput, userMessagesIn(toolContext), () -> delegate.call(toolInput));
     }
 
-    private String timed(String toolInput, Supplier<String> call) {
+    private static List<String> userMessagesIn(ToolContext toolContext) {
+      if (toolContext.getContext().get(USER_MESSAGES_KEY) instanceof List<?> messages) {
+        return messages.stream().filter(String.class::isInstance).map(String.class::cast).toList();
+      }
+      return List.of();
+    }
+
+    private String timed(String toolInput, List<String> userMessages, Supplier<String> call) {
       long start = System.nanoTime();
       String outcome = "ok";
       // The MCP client reads the id from the MDC of the calling thread (see McpClientConfig).
@@ -93,7 +115,13 @@ public class McpToolCallbacks implements ToolCallbackProvider {
         MDC.put(CorrelationIdFilter.MDC_KEY, correlationId);
       }
       try {
-        var refusal = guard.refusal(getToolDefinition().name(), toolInput);
+        String toolName = getToolDefinition().name();
+        var emailRefusal = EMAIL_GUARD.refusal(toolName, toolInput, userMessages);
+        if (emailRefusal.isPresent()) {
+          outcome = EmailGuard.REFUSED_CODE;
+          return emailRefusal.get();
+        }
+        var refusal = guard.refusal(toolName, toolInput);
         if (refusal.isPresent()) {
           outcome = ConfirmationGuard.REFUSED_CODE;
           return refusal.get();

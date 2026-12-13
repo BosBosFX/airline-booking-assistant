@@ -48,7 +48,7 @@ class TokenRulesIT extends RealMcpServerTestBase {
     model
         .thenCallTool("call-1", "prepare_booking", prepareArguments(10, email))
         .thenReply("Shall I book it?");
-    chat(conversation, "Book AU101 Flex for Tess Token", "token-prepare");
+    chat(conversation, "Book AU101 Flex for Tess Token, " + email, "token-prepare");
 
     model.reset();
     model
@@ -81,7 +81,7 @@ class TokenRulesIT extends RealMcpServerTestBase {
     model
         .thenCallTool("call-1", "prepare_booking", prepareArguments(14, email))
         .thenReply("Shall I book it?");
-    chat(conversation, "Book AU101 Flex for Tess Token", "expired-prepare");
+    chat(conversation, "Book AU101 Flex for Tess Token, " + email, "expired-prepare");
     String token =
         newestResultOf(model.lastPrompt(), "prepare_booking").path("confirmationToken").asString();
     // The user took too long to say yes: the 10 minute offer ran out a minute ago.
