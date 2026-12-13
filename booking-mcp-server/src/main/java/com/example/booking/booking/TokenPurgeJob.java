@@ -18,7 +18,10 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @EnableScheduling
-@ConditionalOnProperty(name = "app.tokens.purge.enabled", havingValue = "true")
+@ConditionalOnProperty(
+    name = "app.tokens.purge.enabled",
+    havingValue = "true",
+    matchIfMissing = true)
 class TokenPurgeJob {
 
   private final TokenPurgeService purgeService;
