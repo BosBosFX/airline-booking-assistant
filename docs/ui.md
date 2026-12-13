@@ -158,7 +158,7 @@ A checkbox "Show debug info" in the widget header, off by default, kept in React
 Exactly one key: `aurora.conversationId`, a UUID.
 - On start: read it; if missing or not a UUID (same pattern as the server), create one with `crypto.randomUUID()` and store it.
 - "New conversation": abort a running stream, create and store a new UUID, clear the messages.
-- Messages are never stored. After a reload the list is empty, but the server still has the conversation for this id (7 days), so when the id came from storage the empty widget shows: "Continuing your previous conversation (earlier messages are not shown). Start a new conversation" (a button). The starter suggestions (section 5) show below this note.
+- Messages are never stored. After a reload the list is empty, but the server still has the conversation for this id (until it expires, 7 days after its first message; an hourly purge job deletes it, so after that the same id starts an empty conversation), so when the id came from storage the empty widget shows: "Continuing your previous conversation (earlier messages are not shown). Start a new conversation" (a button). The starter suggestions (section 5) show below this note.
 - `crypto.randomUUID()` needs a secure context: `http://localhost`, `http://127.0.0.1` and HTTPS qualify.
 
 ## 9. Accessibility

@@ -130,7 +130,7 @@ Compose reads `.env`. `.env.example` lists every name with placeholders. Never c
 | `SPRING_PROFILES_ACTIVE` | no | Default `openai`. An `ollama` profile does not exist yet (Phase 5) |
 | `EVAL_JUDGE_MODEL` | no | Only for `make eval`: the model that judges the answers. Default `gpt-5.4`. Not used by compose; `.env.example` has it commented out |
 
-These are only for running an app outside compose, for example `./mvnw -pl booking-mcp-server spring-boot:run` against a Postgres on your machine: `BOOKING_DB_URL`, `BOOKING_DB_USER`, `ASSISTANT_DB_URL`, `ASSISTANT_DB_USER`, `MCP_SERVER_URL`, `PORT`. Compose sets its own values for them. The frontend container gets `ASSISTANT_URL` (the assistant's address, for nginx) from `docker-compose.yml`; there is nothing to set in `.env` for it.
+These are only for running an app outside compose, for example `./mvnw -pl booking-mcp-server spring-boot:run` against a Postgres on your machine: `BOOKING_DB_URL`, `BOOKING_DB_USER`, `ASSISTANT_DB_URL`, `ASSISTANT_DB_USER`, `MCP_SERVER_URL`, `PORT`. Compose sets its own values for them. The purge jobs (see "Known limits") have defaults and need nothing in `.env`; `app.session.purge.enabled` and `app.tokens.purge.enabled` switch them off, and as environment variables that is `APP_SESSION_PURGE_ENABLED=false` and `APP_TOKENS_PURGE_ENABLED=false`. The frontend container gets `ASSISTANT_URL` (the assistant's address, for nginx) from `docker-compose.yml`; there is nothing to set in `.env` for it.
 
 ## The web UI
 
@@ -143,7 +143,7 @@ Open http://localhost:3000. It is a landing page for the fictional Aurora Air wi
 - **Starter suggestions.** The empty widget offers three example questions. A click fills the text box; it does not send, so you can edit first.
 - **Debug toggle.** "Show debug info" shows the correlation id under each reply. Search for that id in `make logs` to follow the request through both apps.
 - **New conversation.** Starts again with a new conversation id.
-- **What the browser stores.** Only the conversation id, in `localStorage` (`aurora.conversationId`). The messages are not stored: after a reload the list is empty, but the server still has the conversation for 7 days and the widget says so.
+- **What the browser stores.** Only the conversation id, in `localStorage` (`aurora.conversationId`). The messages are not stored: after a reload the list is empty, but the server still has the conversation until it expires (7 days after its first message) and the widget says so.
 
 The browser talks only to nginx on port 3000. nginx forwards `/api/chat`, `/api/chat/stream` and `/api/health` to the assistant, so the page and the API share one origin and the assistant has no CORS setup. The contract is [docs/ui.md](docs/ui.md); the decision is [ADR 0010](docs/adr/0010-spa-frontend.md).
 
@@ -412,6 +412,8 @@ Short list. The full list is in [docs/interview-notes.md](docs/interview-notes.m
 - Through nginx only `/api/chat`, `/api/chat/stream` and `/api/health` are reachable. `/api/admin/ingest` gives 404 on port 3000; `make ingest` calls the assistant on port 8080 directly.
 - Links in assistant replies are not clickable, by design (see [The web UI](#the-web-ui)).
 - The RAG similarity threshold (0.42) was tuned with `make eval` and the OpenAI embedding model only. Another embedding model needs its own run (see [docs/rag.md](docs/rag.md)).
+- Booking ownership is proven only by facts, and there is no login. `list_bookings_by_email` needs a contact email and one passenger's last name and returns the references; with a reference and the email, `get_booking` shows all passengers and `cancel_booking` can cancel (after the user's yes). The MCP server limits no attempts; the nginx limit only slows guessing through the chat. A real system would use a login (for example OIDC) with bookings tied to an account.
+- Data retention depends on two purge jobs that run every hour. Conversations (messages, emails, tool results) are deleted 7 days after the first message; the 7 days are fixed and a later message does not extend them. Spring AI does not check the expiry when it loads a session, so an expired conversation can still be replayed for up to one hour until the job runs. Confirmation tokens are deleted 24 hours after they expire, and after that a repeat `confirm_booking` or `cancel_booking` with the old token gets `TOKEN_INVALID`. Bookings and passengers are kept. Details: [docs/architecture.md](docs/architecture.md), section "Retention (purge jobs)".
 - Confirmation tokens do not hold seats, so a confirm can fail with `NOT_ENOUGH_SEATS`.
 - The demo data ages: it is relative to the day the database was created.
 

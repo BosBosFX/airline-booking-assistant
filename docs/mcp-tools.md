@@ -78,8 +78,8 @@ These codes are shared with the assistant's `ProblemDetail.code` where they over
 | `FLIGHT_NOT_BOOKABLE` | Flight cancelled, departed, or within the booking cutoff (2 h). | prepare_booking, confirm_booking |
 | `NOT_ENOUGH_SEATS` | The fare class has fewer seats than passengers. | prepare_booking, confirm_booking |
 | `BOOKING_NOT_FOUND` | No booking with that reference **and** email. The same answer for a wrong reference or a wrong email. | get_booking, cancel_booking |
-| `TOKEN_INVALID` | Unknown token, a token for another action, or a token for another booking. | confirm_booking, cancel_booking |
-| `TOKEN_EXPIRED` | Token past its expiry and never used. | confirm_booking, cancel_booking |
+| `TOKEN_INVALID` | Unknown token, a token for another action, or a token for another booking. Also a token that the purge job already deleted (24 hours after it expired), used or not. | confirm_booking, cancel_booking |
+| `TOKEN_EXPIRED` | Token past its expiry and never used, and not yet purged (the purge deletes it 24 hours after expiry; then the code is `TOKEN_INVALID`). | confirm_booking, cancel_booking |
 | `BOOKING_ALREADY_CANCELLED` | Cancel requested (without a token) on a cancelled booking. | cancel_booking |
 | `CANCELLATION_NOT_ALLOWED` | Departure within the cutoff or already departed. | cancel_booking |
 | `USER_CONFIRMATION_REQUIRED` | **Not a server code: the assistant returns it** (ADR 0009) when `confirm_booking`, or `cancel_booking` with a `confirmationToken`, uses a token that was issued earlier in the same chat request. The call is not sent to the server. The message tells the model to show the summary and wait for the user's next message. | confirm_booking, cancel_booking |
@@ -201,7 +201,7 @@ Example error (right reference, wrong email: the answer is the same for a wrong 
 
 ## 4. list_bookings_by_email
 
-Owner decision (2026-12-12): email **and** the last name of a passenger on the booking are both required (two-fact proof).
+Owner decision (2026-12-12): email **and** the last name of a passenger on the booking are both required (two-fact proof). This is a demo-level rule, not authentication: whoever knows a customer's email and a passenger's last name gets the references, and with a reference and the email can call `get_booking` and `cancel_booking`. The server limits no attempts. See "Known limits" in architecture.md.
 
 Annotations: `readOnlyHint=true, idempotentHint=true, openWorldHint=false`.
 
@@ -313,7 +313,7 @@ Example arguments (the token from the `prepare_booking` example above; leading a
 ```
 Calling it again with the same token returns the same booking and the same reference, also after the token's expiry time.
 
-Output: the **Booking** shape (see get_booking) with `status: "CONFIRMED"` and a new `reference`. Errors: `VALIDATION_ERROR`, `TOKEN_INVALID`, `TOKEN_EXPIRED`, `NOT_ENOUGH_SEATS` (sold out since prepare; the token stays unused), `FLIGHT_NOT_BOOKABLE`.
+Output: the **Booking** shape (see get_booking) with `status: "CONFIRMED"` and a new `reference`. Idempotent: a repeat with the same, used token returns the same booking, also after the token expired. The purge job deletes tokens 24 hours after they expire (used or not), so a repeat after that gets `TOKEN_INVALID`; the booking itself is kept (use `get_booking`). Errors: `VALIDATION_ERROR`, `TOKEN_INVALID`, `TOKEN_EXPIRED`, `NOT_ENOUGH_SEATS` (sold out since prepare; the token stays unused), `FLIGHT_NOT_BOOKABLE`.
 
 Example error, an unknown token (any 20 to 64 character string):
 ```json
@@ -359,7 +359,7 @@ Second call, the same arguments plus `"confirmationToken":"Zp8Yt..."`:
  "fareClass": "ECONOMY_SAVER", "refundable": false, "refundAmount": {"amount": 0.00, "currency": "EUR"},
  "cancelledAt": "2026-12-12T10:21:30Z", "confirmationToken": null, "expiresAt": null, "nextStep": null}
 ```
-Rules: refund = total if the fare is refundable, else 0. The token is bound to this booking and the CANCEL action. A token call on an already cancelled booking with the same, used token returns the `CANCELLED` result again (idempotent). Errors: `VALIDATION_ERROR`, `BOOKING_NOT_FOUND`, `BOOKING_ALREADY_CANCELLED` (first call only), `CANCELLATION_NOT_ALLOWED`, `TOKEN_INVALID`, `TOKEN_EXPIRED`.
+Rules: refund = total if the fare is refundable, else 0. The token is bound to this booking and the CANCEL action. A token call on an already cancelled booking with the same, used token returns the `CANCELLED` result again (idempotent), also after the token expired. After the purge job has deleted the token (24 hours after it expired) the same repeat gets `TOKEN_INVALID`. Errors: `VALIDATION_ERROR`, `BOOKING_NOT_FOUND`, `BOOKING_ALREADY_CANCELLED` (first call only), `CANCELLATION_NOT_ALLOWED`, `TOKEN_INVALID`, `TOKEN_EXPIRED`.
 
 Example error, the first call (no token) on a booking that is already cancelled (for example K7Q2ZP after you cancelled it), `{"reference":"K7Q2ZP","email":"jane.doe@example.com"}`:
 ```json
