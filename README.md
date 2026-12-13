@@ -216,7 +216,7 @@ curl -sS -X POST http://localhost:8080/api/chat -H 'Content-Type: application/js
 
 If the model tries to confirm in the same request that issued the confirmation token, the assistant refuses the call (error code `USER_CONFIRMATION_REQUIRED`, [ADR 0009](docs/adr/0009-same-turn-confirmation-guard.md)) and the model has to ask the user first.
 
-In the same way, `prepare_booking` is refused with `EMAIL_NOT_FROM_USER` when its email is not in one of the user's own messages (case-insensitive substring), so a made-up address cannot start a booking ([ADR 0009](docs/adr/0009-same-turn-confirmation-guard.md) addendum).
+In the same way, `prepare_booking` is refused with `EMAIL_NOT_FROM_USER` when its email is not in one of the user's own messages (case-insensitive substring), so an address the user never typed cannot start a booking ([ADR 0009](docs/adr/0009-same-turn-confirmation-guard.md) addendum).
 
 Avoid double quotes and backslashes inside the message when you build the JSON by hand like this.
 
