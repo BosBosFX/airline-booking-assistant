@@ -11,6 +11,13 @@ spring:
         # Same table and size as the openai profile; a test overrides them to prove a switch.
         table-name: vector_store_openai
         dimensions: 1536
+management:
+  tracing:
+    export:
+      otlp:
+        # Even a shell with OTEL_EXPORTER_OTLP_ENDPOINT set (Boot maps it) exports nothing from a
+        # test that turns tracing on with @AutoConfigureTracing.
+        enabled: false
 app:
   session:
     purge:

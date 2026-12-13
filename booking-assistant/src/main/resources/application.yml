@@ -19,6 +19,9 @@ spring:
         logServerErrorDetail: false
   flyway:
     schemas: assistant
+  reactor:
+    # The stream runs advisors and tools on Reactor threads; this carries the current span there.
+    context-propagation: auto
   mvc:
     async:
       # An SSE answer with tool calls can take longer than Tomcat's 30 s default for async requests.
@@ -28,6 +31,21 @@ spring:
       # The API contract says a request with unknown fields is invalid.
       fail-on-unknown-properties: true
   ai:
+    chat:
+      # Spring AI's observation content properties, all off: no prompt or completion text, no error
+      # text and no tool arguments or results in spans or logs. These are the defaults, written out
+      # so a reader sees the choice and a changed default cannot switch them on.
+      client:
+        observations:
+          log-prompt: false
+          log-completion: false
+      observations:
+        log-prompt: false
+        log-completion: false
+        include-error-logging: false
+    tools:
+      observations:
+        include-content: false
     model:
       # Only chat and embeddings are used. The other OpenAI models would each need credentials
       # at start-up, so they are switched off here for every profile.
@@ -50,6 +68,8 @@ spring:
               url: ${MCP_SERVER_URL:http://localhost:8081}
               # The endpoint stays at the default /mcp.
     vectorstore:
+      observations:
+        log-query-response: false
       pgvector:
         # Flyway owns the tables (V2__vector_store.sql). table-name and dimensions are set per
         # provider profile, because every embedding model has its own size.
@@ -73,6 +93,30 @@ management:
       base-path: /api
       exposure:
         include: health
+  tracing:
+    sampling:
+      probability: 1.0 # demo: every request; a real deployment would sample a few percent
+  otlp:
+    metrics:
+      export:
+        enabled: false # compose sets MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED=true
+        step: 10s
+        base-time-unit: seconds
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        gen_ai.client.operation: true
+  # No OTLP endpoint here: without management.opentelemetry.otlp.endpoint Boot creates no span
+  # exporter, so tests and local runs export nothing. Compose sets
+  # MANAGEMENT_OPENTELEMETRY_OTLP_ENDPOINT. Never use management.tracing.export.enabled=false as
+  # the switch: it also turns trace propagation off.
+
+# SQL spans (datasource-micrometer): connections and queries only, never parameter values.
+jdbc:
+  includes: [CONNECTION, QUERY]
+  datasource-proxy:
+    include-parameter-values: false
 
 logging:
   structured:

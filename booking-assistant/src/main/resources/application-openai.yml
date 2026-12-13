@@ -15,6 +15,10 @@ spring:
       timeout: 30s
       max-retries: 1
       chat:
+        # Token counts of a stream (gen_ai.client.token.usage) need no setting: with no stream
+        # options Spring AI 2.1.0 asks OpenAI for usage (OpenAiChatModel.streamOptions). The
+        # documented key spring.ai.openai.chat.stream-usage does not exist in 2.1.0. The extra last
+        # chunk has no choices; ChatService.pieceText skips it.
         # GPT-5 models reject a temperature, so none is set (nothing in the code depends on the model name).
         model: ${OPENAI_CHAT_MODEL:gpt-5.4-mini}
       embedding:
