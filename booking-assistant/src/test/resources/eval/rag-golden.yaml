@@ -173,6 +173,18 @@ answerable:
     section: Assistance animals
     facts: ["48 hours", "no cost|free|at no charge|no charge"]
 
+  # --- contact-and-support.md (review item R7) ---
+  - id: talk-to-a-person
+    question: "Can I talk to a person?"
+    sources: [contact-and-support.md]
+    section: How to reach support
+    facts: ["ticket", "email"]
+  - id: support-response-time
+    question: "How long does support take to answer?"
+    sources: [contact-and-support.md]
+    section: Response times
+    facts: ["2 working days|two working days|2 business days"]
+
 unanswerable:
   - id: lounge
     question: "Does Aurora Air have lounges at the airport?"
