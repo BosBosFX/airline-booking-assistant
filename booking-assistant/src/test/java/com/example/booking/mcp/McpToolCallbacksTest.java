@@ -325,15 +325,16 @@ class McpToolCallbacksTest {
   @Test
   void aCallThatNeededNoRetryHasNoRetryInItsLogLine(
       org.springframework.boot.test.system.CapturedOutput output) {
-    ToolCallback search =
-        new McpToolCallbacks(() -> new ToolCallback[] {tool("search_flights", in -> "flights")})
+    // A tool name no other test uses: the captured output holds the log lines of the whole class.
+    ToolCallback list =
+        new McpToolCallbacks(() -> new ToolCallback[] {tool("list_bookings_by_email", in -> "x")})
             .getToolCallbacks()[0];
 
-    search.call("{}");
+    list.call("{}");
 
     assertThat(output.getAll())
-        .containsPattern("tool=search_flights outcome=ok durationMs=\\d+\\R");
-    assertThat(output.getAll()).doesNotContain("retry=1");
+        .containsPattern("tool=list_bookings_by_email outcome=ok durationMs=\\d+\"")
+        .doesNotContainPattern("tool=list_bookings_by_email .*retry=1");
   }
 
   @Test
@@ -381,7 +382,10 @@ class McpToolCallbacksTest {
         .isInstanceOf(BookingServiceUnavailableException.class);
 
     assertThat(calls).hasValue(1);
-    assertThat(output.getAll()).contains("outcome=UNAVAILABLE").doesNotContain("retry=1");
+    // Only this test calls the ticket tool with a failure; the output holds the whole class.
+    assertThat(output.getAll())
+        .containsPattern("tool=create_support_ticket outcome=UNAVAILABLE durationMs=\\d+\"")
+        .doesNotContainPattern("tool=create_support_ticket .*retry=1");
   }
 
   @Test
