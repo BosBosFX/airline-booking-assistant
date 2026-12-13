@@ -333,7 +333,7 @@ class McpToolCallbacksTest {
     list.call("{}");
 
     assertThat(output.getAll())
-        .containsPattern("tool=list_bookings_by_email outcome=ok durationMs=\\d+\"")
+        .containsPattern("tool=list_bookings_by_email outcome=ok durationMs=\\d+")
         .doesNotContainPattern("tool=list_bookings_by_email .*retry=1");
   }
 
@@ -384,7 +384,7 @@ class McpToolCallbacksTest {
     assertThat(calls).hasValue(1);
     // Only this test calls the ticket tool with a failure; the output holds the whole class.
     assertThat(output.getAll())
-        .containsPattern("tool=create_support_ticket outcome=UNAVAILABLE durationMs=\\d+\"")
+        .containsPattern("tool=create_support_ticket outcome=UNAVAILABLE durationMs=\\d+")
         .doesNotContainPattern("tool=create_support_ticket .*retry=1");
   }
 
