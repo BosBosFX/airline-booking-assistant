@@ -14,7 +14,7 @@ spring:
 app:
   session:
     purge:
-      # Tests control their own sessions; the purge test switches it on again with a short interval.
+      # Tests control their own sessions; the purge test switches it on again and calls the job itself.
       enabled: false
   mcp:
     api-key: test-key

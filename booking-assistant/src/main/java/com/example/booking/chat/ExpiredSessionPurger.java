@@ -16,8 +16,9 @@ import org.springframework.stereotype.Component;
  *
  * <p>The library also does not check the expiry when it loads a session, so an expired session that
  * has not been purged yet is still replayed. That gap is at most one interval long, which is why
- * the default is one hour. The expiry is fixed at the first message (a later message does not
- * extend it): a conversation older than the time-to-live starts again from nothing.
+ * the default is one hour (plus a first run one minute after start-up). The expiry is fixed at the
+ * first message (a later message does not extend it): a conversation older than the time-to-live
+ * starts again from nothing.
  *
  * <p>Switched off with {@code app.session.purge.enabled=false}; {@code @EnableScheduling} sits on
  * this class, so no scheduler exists then either. Several instances may run the job at once: each
@@ -42,8 +43,11 @@ class ExpiredSessionPurger {
     this.clock = clock;
   }
 
-  /** The first run is at start-up, which also clears what built up while the job was off. */
-  @Scheduled(fixedDelayString = "${app.session.purge.interval}")
+  /**
+   * The first run is one minute after start-up: it clears what built up while the job was off, and
+   * the application is fully started and serving by then.
+   */
+  @Scheduled(initialDelayString = "PT1M", fixedDelayString = "${app.session.purge.interval}")
   void purge() {
     int deleted = sessions.deleteExpiredSessions(clock.instant());
     log.info("session purge outcome=ok deleted={}", deleted);

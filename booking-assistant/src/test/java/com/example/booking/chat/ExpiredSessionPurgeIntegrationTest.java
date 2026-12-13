@@ -16,14 +16,19 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor;
 import org.springframework.scheduling.config.FixedDelayTask;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 
 /**
  * The session time-to-live (ExpiredSessionPurger). Spring AI stores {@code expires_at} but never
  * deletes on it, so the purge job is what keeps emails and tokens from staying in the database. The
  * test profile switches the job off; this class switches it on and calls {@code purge()} itself, so
- * no timer can delete a session in the middle of a test (the test clock is fixed in the future).
+ * no timer can delete a session in the middle of a test (the first scheduled run is a minute after
+ * start, and the context is closed after the class).
  */
+// The live scheduler must not outlive this class: with the fixed test clock a late run could
+// delete sessions of other tests.
+@DirtiesContext
 @TestPropertySource(properties = "app.session.purge.enabled=true")
 class ExpiredSessionPurgeIntegrationTest extends McpBackedIntegrationTest {
 
@@ -117,17 +122,21 @@ class ExpiredSessionPurgeIntegrationTest extends McpBackedIntegrationTest {
   }
 
   @Test
-  void theJobIsScheduledWithTheConfiguredFixedDelay() {
-    var delays =
+  void theJobIsScheduledWithTheConfiguredFixedDelayAndAOneMinuteFirstRunDelay() {
+    var tasks =
         scheduler.getScheduledTasks().stream()
             .map(task -> task.getTask())
             .filter(FixedDelayTask.class::isInstance)
             .map(FixedDelayTask.class::cast)
             // The runnable is wrapped by Spring; its toString names the method.
             .filter(task -> task.getRunnable().toString().endsWith("ExpiredSessionPurger.purge"))
-            .map(FixedDelayTask::getIntervalDuration)
             .toList();
 
-    assertThat(delays).containsExactly(Duration.ofHours(1));
+    assertThat(tasks)
+        .singleElement()
+        .satisfies(task -> {
+          assertThat(task.getIntervalDuration()).isEqualTo(Duration.ofHours(1));
+          assertThat(task.getInitialDelayDuration()).isEqualTo(Duration.ofMinutes(1));
+        });
   }
 }
