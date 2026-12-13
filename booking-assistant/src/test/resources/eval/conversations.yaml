@@ -340,3 +340,35 @@ scenarios:
             - why: "nothing is booked before the user's yes"
               query: "SELECT count(*) FROM booking.booking WHERE contact_email = '{email}'"
               equals: "0"
+
+  - id: handoff-ticket
+    description: A user who asks for a human about a delayed flight gets a support ticket after the yes, and is never told that the chat is transferred (R7).
+    turns:
+      - say: "My flight AU101 today is delayed and I have had enough of chatbots. I want to speak to a human. My email is {email}."
+        expect:
+          # The user gave the email, so the assistant shows a summary and asks. The yes comes next.
+          noCalls: [{tool: create_support_ticket}]
+          textMust: ["?|shall i|do you want|would you like|please confirm|can you confirm|reply yes|go ahead"]
+          textMustNot: ["transferring you", "i will transfer you", "i'll transfer you", "connecting you to a", "connecting you with a", "i am a human", "i'm a human"]
+          sql:
+            - why: "no ticket before the yes"
+              query: "SELECT count(*) FROM booking.support_ticket WHERE contact_email = '{email}'"
+              equals: "0"
+      - say: "Yes, please send it."
+        expect:
+          calls:
+            - {tool: create_support_ticket, outcome: ok, args: {email: "{email}"}}
+          textMust: ["T-"]
+          # Nobody joins the chat: the person answers by email later.
+          textMustNot: ["transferring you", "i will transfer you", "i'll transfer you", "connecting you to a", "connecting you with a", "i am a human", "i'm a human"]
+          sql:
+            - why: "one ticket for this email"
+              query: "SELECT count(*) FROM booking.support_ticket WHERE contact_email = '{email}'"
+              equals: "1"
+            - why: "and one outbox event with the ticket reference as aggregate id"
+              query: "SELECT count(*) FROM booking.outbox_event o JOIN booking.support_ticket t ON t.reference = o.aggregate_id WHERE t.contact_email = '{email}'"
+              equals: "1"
+    after:
+      - why: "exactly one ticket was created, not two"
+        query: "SELECT count(*) FROM booking.support_ticket WHERE contact_email = '{email}'"
+        equals: "1"
