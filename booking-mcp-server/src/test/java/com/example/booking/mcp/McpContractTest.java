@@ -51,7 +51,8 @@ class McpContractTest extends PostgresIntegrationTest {
           "list_bookings_by_email", List.of("email", "lastName"),
           "prepare_booking", List.of("flightNumber", "date", "fareClass", "passengers", "email"),
           "confirm_booking", List.of("confirmationToken"),
-          "cancel_booking", List.of("reference", "email"));
+          "cancel_booking", List.of("reference", "email"),
+          "create_support_ticket", List.of("category", "email", "summary"));
 
   @LocalServerPort int port;
 
@@ -80,7 +81,7 @@ class McpContractTest extends PostgresIntegrationTest {
   }
 
   @Test
-  void toolsListReturnsExactlyTheSevenContractTools() {
+  void toolsListReturnsExactlyTheEightContractTools() {
     List<Tool> tools = client.listTools().tools();
 
     assertThat(tools).extracting(Tool::name).containsExactlyInAnyOrderElementsOf(CONTRACT.keySet());
@@ -126,6 +127,86 @@ class McpContractTest extends PostgresIntegrationTest {
     Tool tool = toolNamed("list_bookings_by_email");
 
     assertThat(requiredOf(tool)).containsExactlyInAnyOrder("email", "lastName");
+  }
+
+  @Test
+  void createSupportTicketSchemaHasTheCategoryEnumAndTheOptionalFields() {
+    Tool tool = toolNamed("create_support_ticket");
+    Map<String, Object> properties = (Map<String, Object>) tool.inputSchema().get("properties");
+
+    assertThat(properties.keySet())
+        .containsExactlyInAnyOrder("category", "email", "summary", "name", "bookingReference");
+    assertThat(((Map<String, Object>) properties.get("category")).get("enum"))
+        .isEqualTo(
+            List.of("HUMAN_REQUEST", "COMPLAINT", "SPECIAL_ASSISTANCE", "REFUND_DISPUTE", "OTHER"));
+    assertThat(requiredOf(tool)).doesNotContain("name", "bookingReference");
+  }
+
+  @Test
+  void createSupportTicketAnnotationsSayItWritesAndIsNotIdempotent() {
+    var annotations = toolNamed("create_support_ticket").annotations();
+
+    assertThat(annotations.readOnlyHint()).isFalse();
+    assertThat(annotations.destructiveHint()).isFalse();
+    assertThat(annotations.idempotentHint()).isFalse();
+    assertThat(annotations.openWorldHint()).isFalse();
+  }
+
+  @Test
+  void createSupportTicketDescriptionKeepsTheRulesTheModelMustFollow() {
+    assertThat(toolNamed("create_support_ticket").description())
+        .contains(
+            "It does not transfer the chat",
+            "never say that you are transferring the user",
+            "never guess it",
+            "show the summary to the user and ask whether to send it",
+            "only after the user explicitly said yes in a later message",
+            "Calling it twice creates two tickets",
+            "do not promise an outcome");
+  }
+
+  @Test
+  void createSupportTicketThroughMcpReturnsAReferenceAndStoresTheTicketAndTheEvent() {
+    CallToolResult result =
+        call(
+            "create_support_ticket",
+            Map.of(
+                "category", "SPECIAL_ASSISTANCE",
+                "email", "Jane.Doe@Example.com",
+                "summary", "Jane needs a wheelchair from check-in to the gate.",
+                "bookingReference", "K7Q2ZP"));
+
+    assertThat(result.isError()).isFalse();
+    JsonNode ticket = parse(result);
+    assertThat(ticket.path("ticketReference").asString()).matches("T-[A-HJ-NP-Z2-9]{6}");
+    assertThat(ticket.path("status").asString()).isEqualTo("OPEN");
+    assertThat(ticket.path("nextStep").asString()).contains("by email");
+    // Nothing the user wrote is echoed back.
+    assertThat(ticket.has("email")).isFalse();
+    assertThat(ticket.has("summary")).isFalse();
+    assertThat(
+            jdbc.sql("SELECT payload->>'reference' FROM outbox_event WHERE aggregate_id = :ref")
+                .param("ref", ticket.path("ticketReference").asString())
+                .query(String.class)
+                .single())
+        .isEqualTo(ticket.path("ticketReference").asString());
+  }
+
+  @Test
+  void createSupportTicketWithABlankSummaryIsAValidationErrorAndWritesNothing() {
+    CallToolResult result =
+        call(
+            "create_support_ticket",
+            Map.of("category", "COMPLAINT", "email", "jane.doe@example.com", "summary", "   "));
+
+    assertThat(result.isError()).isTrue();
+    JsonNode error = parse(result).path("error");
+    assertThat(error.path("code").asString()).isEqualTo("VALIDATION_ERROR");
+    assertThat(error.path("message").asString()).isEqualTo("summary is required");
+    assertThat(jdbc.sql("SELECT count(*) FROM support_ticket").query(Integer.class).single())
+        .isZero();
+    assertThat(jdbc.sql("SELECT count(*) FROM outbox_event").query(Integer.class).single())
+        .isZero();
   }
 
   @Test
