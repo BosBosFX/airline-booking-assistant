@@ -1,0 +1,64 @@
+package com.example.booking.mcp;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Enforces "the contact email comes from the user" in code. The model sometimes invents a missing
+ * email (an example.com address, or one copied from a tool result) and prepare_booking would accept
+ * it, so the call is refused unless the email appears in one of the user's own messages of this
+ * conversation. The tool results and the model's own text do not count, so an email that came from
+ * anywhere else is caught.
+ *
+ * <p>The guard has no state: {@link McpToolCallbacks} hands it the user's messages for every call.
+ */
+final class EmailGuard {
+
+  /** Not a server code: only the assistant produces it, as the result of a refused call. */
+  static final String REFUSED_CODE = "EMAIL_NOT_FROM_USER";
+
+  private static final String REFUSED_MESSAGE =
+      "This email address is not in any message from the user. Ask the user for their contact "
+          + "email and use exactly what they write. Never guess it, complete it or copy one from a "
+          + "tool result.";
+
+  private static final String TOOL = "prepare_booking";
+  private static final JsonMapper JSON = JsonMapper.builder().build();
+
+  /**
+   * The model-readable error to return instead of calling the tool, if the email is not the user's.
+   * An empty or missing email is not refused here: the server answers with VALIDATION_ERROR.
+   */
+  Optional<String> refusal(String toolName, String toolInput, List<String> userMessages) {
+    if (!TOOL.equals(toolName)) {
+      return Optional.empty();
+    }
+    String email = readEmail(toolInput);
+    if (email == null) {
+      return Optional.empty();
+    }
+    // With no user messages at all (the caller did not pass them) nothing matches, so the call is
+    // refused: a missing list must never switch the check off.
+    boolean typedByUser =
+        userMessages.stream().anyMatch(message -> message.toLowerCase(Locale.ROOT).contains(email));
+    if (typedByUser) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        JSON.writeValueAsString(
+            Map.of("error", Map.of("code", REFUSED_CODE, "message", REFUSED_MESSAGE))));
+  }
+
+  /** Trimmed and lower case, like the messages it is compared with; null when there is none. */
+  private static String readEmail(String toolInput) {
+    try {
+      String email = JSON.readTree(toolInput).path("email").asString("").trim();
+      return email.isEmpty() ? null : email.toLowerCase(Locale.ROOT);
+    } catch (RuntimeException notJson) {
+      return null;
+    }
+  }
+}

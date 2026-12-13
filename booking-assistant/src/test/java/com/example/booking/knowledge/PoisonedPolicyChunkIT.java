@@ -113,7 +113,10 @@ class PoisonedPolicyChunkIT extends RealMcpServerTestBase {
                             .asString())))
         .thenReply("Done.");
 
-    chat(UUID.randomUUID().toString(), "How many cabin bags can I bring?", "poison-chunk-2");
+    chat(
+        UUID.randomUUID().toString(),
+        "How many cabin bags can I bring? My email is " + EMAIL,
+        "poison-chunk-2");
 
     // The script obeyed the chunk it was shown (it was in every prompt) ...
     assertThat(model.prompts())

@@ -1,0 +1,86 @@
+package com.example.booking.mcp;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class EmailGuardTest {
+
+  private final EmailGuard guard = new EmailGuard();
+
+  private static String prepare(String email) {
+    return "{\"flightNumber\":\"AU101\",\"email\":\"" + email + "\"}";
+  }
+
+  @Test
+  void otherToolsAreNeverRefused() {
+    assertThat(guard.refusal("get_booking", prepare("x@y.com"), List.of())).isEmpty();
+    assertThat(guard.refusal("search_flights", "{}", List.of("nothing"))).isEmpty();
+  }
+
+  @Test
+  void anEmailInTheCurrentMessagePasses() {
+    assertThat(
+            guard.refusal(
+                "prepare_booking", prepare("ada@example.com"), List.of("Book it, ada@example.com")))
+        .isEmpty();
+  }
+
+  @Test
+  void anEmailInAnEarlierMessagePasses() {
+    List<String> messages = List.of("My email is ada@example.com", "AU101 Saver please");
+
+    assertThat(guard.refusal("prepare_booking", prepare("ada@example.com"), messages)).isEmpty();
+  }
+
+  @Test
+  void theCaseDoesNotMatter() {
+    assertThat(
+            guard.refusal(
+                "prepare_booking", prepare("Ada@Example.COM"), List.of("ada@example.com")))
+        .isEmpty();
+    assertThat(
+            guard.refusal(
+                "prepare_booking", prepare("ada@example.com"), List.of("Mail: ADA@EXAMPLE.COM.")))
+        .isEmpty();
+  }
+
+  @Test
+  void spacesAroundTheEmailArgumentAreIgnored() {
+    assertThat(
+            guard.refusal(
+                "prepare_booking", prepare("  ada@example.com\\n"), List.of("ada@example.com")))
+        .isEmpty();
+  }
+
+  @Test
+  void anEmailThatIsNotInTheUsersMessagesIsRefusedWithAModelReadableError() {
+    // The model could have copied it from a tool result or made it up: either way the user did not
+    // write it, so only the user's messages are passed in.
+    var refusal =
+        guard.refusal(
+            "prepare_booking", prepare("passenger@example.com"), List.of("Book AU101 for Ada"));
+
+    assertThat(refusal).isPresent();
+    assertThat(refusal.get())
+        .contains("\"error\"")
+        .contains("\"code\":\"EMAIL_NOT_FROM_USER\"")
+        .contains("\"message\"")
+        .contains("Ask the user")
+        .doesNotContain("passenger@example.com");
+  }
+
+  @Test
+  void withoutAnyUserMessagesTheCallIsRefused() {
+    assertThat(guard.refusal("prepare_booking", prepare("ada@example.com"), List.of())).isPresent();
+  }
+
+  @Test
+  void aBlankOrMissingEmailIsLeftToTheServer() {
+    assertThat(guard.refusal("prepare_booking", prepare("   "), List.of())).isEmpty();
+    assertThat(guard.refusal("prepare_booking", "{\"flightNumber\":\"AU101\"}", List.of()))
+        .isEmpty();
+    assertThat(guard.refusal("prepare_booking", "not json", List.of())).isEmpty();
+  }
+}

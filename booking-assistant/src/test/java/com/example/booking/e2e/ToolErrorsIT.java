@@ -64,7 +64,11 @@ class ToolErrorsIT extends RealMcpServerTestBase {
     // The filter accepts only letters, digits and dashes in a correlation id.
     String correlationId = "err-" + expectedCode.toLowerCase().replace('_', '-');
 
-    String reply = chat(UUID.randomUUID().toString(), "please", correlationId);
+    // A user who asks for a booking has given their email: prepare_booking is refused without it.
+    String message =
+        arguments.containsKey("email") ? "please, my email is " + arguments.get("email") : "please";
+
+    String reply = chat(UUID.randomUUID().toString(), message, correlationId);
 
     assertThat(reply).isEqualTo("I could not do that.");
     assertThat(rawToolResults(model.lastPrompt()))

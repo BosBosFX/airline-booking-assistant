@@ -112,7 +112,9 @@ class SameTurnConfirmationIT extends RealMcpServerTestBase {
         .thenReply("Shall I book it?");
 
     chat(
-        UUID.randomUUID().toString(), "Book AU101 Saver, add a space before the token", "padded-1");
+        UUID.randomUUID().toString(),
+        "Book AU101 Saver for Sam Turn, " + email + ", add a space before the token",
+        "padded-1");
 
     assertThat(rawToolResults(model.lastPrompt()))
         .anyMatch(r -> r.contains("USER_CONFIRMATION_REQUIRED"))
