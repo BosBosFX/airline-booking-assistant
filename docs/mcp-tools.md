@@ -438,7 +438,7 @@ Example error, `{"category":"COMPLAINT","email":"jane.doe@example.com","summary"
 **Consent is prompt-enforced (owner decision).** There is no token and no `ConfirmationGuard` check: a ticket moves no money and changes no booking, so the two-step token pattern of ADR 0003 is not used. The description and the system prompt (architecture.md section 5, rule 10) tell the model to show the summary and wait for an explicit yes in a later message. Code does not stop a model that calls the tool in the same turn; the worst case is an unwanted ticket, which staff close.
 
 **What the assistant adds around this tool:**
-- `EmailGuard` (ADR 0009 addendum) applies to it as to `prepare_booking`: the `email` must appear in one of the user's own messages, otherwise `EMAIL_NOT_FROM_USER` and no call to the server. (`EmailGuard` today checks only `prepare_booking`; assistant-dev extends it to a set of two tool names.)
+- `EmailGuard` (ADR 0009 addendum) applies to it as to `prepare_booking`: the `email` must appear in one of the user's own messages, otherwise `EMAIL_NOT_FROM_USER` and no call to the server. (`EmailGuard` checks the set `prepare_booking`, `create_support_ticket`.)
 - **No retry.** The assistant's one retry on an I/O error does not apply (see "Retry in the assistant"). An I/O error on this tool ends the request with 503, and the outcome is unknown: the ticket may or may not exist. If the user asks again, a second ticket can be created; staff merge duplicates.
 
 **Logging.** The tool log line is the usual `tool=create_support_ticket outcome=ok durationMs=...`. Never the email, name, summary, booking reference or ticket reference.

@@ -12,7 +12,8 @@ A chat assistant that can:
 
 - search flights and check flight status,
 - answer policy questions (baggage, fares, refunds, ...) from documents, and say which file it used,
-- book and cancel, always in two steps: the assistant shows a summary, the user answers yes in a new message, then it acts.
+- book and cancel, always in two steps: the assistant shows a summary, the user answers yes in a new message, then it acts,
+- hand a request to a person: when the user asks for one, or for a complaint or a case the tools and policies cannot settle, the assistant offers a support ticket (see [Handoff to a person](#handoff-to-a-person)).
 
 It is two Spring Boot apps, one Postgres and a small web page (React behind nginx) that talks to the assistant. Java 21, Spring Boot 4.2.0, Spring AI 2.1.0.
 
@@ -20,7 +21,7 @@ It is two Spring Boot apps, one Postgres and a small web page (React behind ngin
 |---|---|---|
 | `frontend` | Landing page for Aurora Air with the assistant as a chat widget. nginx serves the files and forwards `/api/chat`, `/api/chat/stream` and `/api/health` to the assistant | Compose publishes it on `127.0.0.1:3000` only (no login; nginx limits the chat per IP, see [Rate limit](#rate-limit)) |
 | `booking-assistant` | Chat API, conversation memory, RAG, MCP client | Public app, port 8080. Compose publishes it on `127.0.0.1` only (no login, and no rate limit on this port: the limit is in nginx) |
-| `booking-mcp-server` | Owns flights and bookings, applies the booking rules, exposes 7 MCP tools. MCP only: no REST API, no Swagger | Private network, needs an `X-API-Key` header |
+| `booking-mcp-server` | Owns flights and bookings, applies the booking rules, stores support tickets, exposes 8 MCP tools. MCP only: no REST API, no Swagger | Private network, needs an `X-API-Key` header |
 | Postgres 18 + pgvector | One database `airline`, schema `booking` and schema `assistant`, one DB user per app | Published on `127.0.0.1:5432` only (local tools) |
 
 ## Architecture
@@ -42,12 +43,12 @@ flowchart LR
   end
 
   subgraph S["booking-mcp-server (private, 8081)"]
-    tools["7 MCP tools at /mcp"] --> svc["FlightService and BookingService<br/>(all the rules)"]
+    tools["8 MCP tools at /mcp"] --> svc["FlightService, BookingService and SupportTicketService<br/>(all the rules)"]
   end
 
   subgraph D["Postgres 18 + pgvector"]
     sa[(schema assistant<br/>sessions, vectors)]
-    sb[(schema booking<br/>flights, bookings)]
+    sb[(schema booking<br/>flights, bookings, tickets, outbox)]
   end
 
   mcpc -->|"streamable HTTP<br/>X-API-Key, X-Correlation-Id"| tools
@@ -288,7 +289,7 @@ curl -sS -X POST http://localhost:8080/api/chat -H 'Content-Type: application/js
 | 404 | `NOT_FOUND` | Unknown path |
 | 429 | `RATE_LIMITED` | Too many requests from your address. Sent by nginx on port 3000 only, with a `Retry-After` header |
 | 502 | `MODEL_UNAVAILABLE` | OpenAI failed, timed out, or the key is missing or wrong |
-| 503 | `BOOKING_SERVICE_UNAVAILABLE` | The MCP server cannot be reached |
+| 503 | `BOOKING_SERVICE_UNAVAILABLE` | The MCP server cannot be reached (for 7 of the 8 tools after one retry, see [Known limits](#known-limits)) |
 | 500 | `INTERNAL_ERROR` | Anything else. Details only in the server log |
 
 A wrong HTTP method (405) or media type (415) keeps its status and also uses `VALIDATION_ERROR`.
@@ -338,6 +339,23 @@ In the Inspector:
 
 Compose publishes the server only on `127.0.0.1:8081`, so only your machine can reach it. Without the header you get 401. Inside compose the assistant uses `http://booking-mcp-server:8081`. Every tool with example arguments and results is in [docs/mcp-tools.md](docs/mcp-tools.md).
 
+## Handoff to a person
+
+There is no live chat with an agent. A handoff is a **support ticket**: when the user asks for a person, or has a complaint or a need that the tools and policies cannot settle, the assistant offers a ticket, shows a short summary and asks yes or no. After the yes it calls the tool `create_support_ticket`, gives the user the reference (for example `T-4KX9QP`) and says that a person will answer by email. Nobody joins the chat, and the assistant must not say that it transfers the chat or that it is a human.
+
+- The ticket is a row in `booking.support_ticket`. In the same transaction the server writes a `support_ticket.created` row to `booking.outbox_event` (a transactional outbox). Nothing reads that table yet: no relay, no Kafka, no helpdesk. That is a plan, see [ADR 0011](docs/adr/0011-outbox-and-kafka.md) (Proposed).
+- The contact email must appear in one of the user's own messages, or the assistant refuses the call (`EmailGuard`, same check as for `prepare_booking`).
+- The user's yes is **not** enforced by a token like a booking is: it is only in the prompt. A ticket moves no money, so this was an owner decision. The worst case is an unwanted ticket.
+- There is no duplicate check: two identical requests make two tickets.
+- To see it, ask the assistant for a person with an email in the message, answer yes to the summary, then in pgAdmin (http://localhost:5050):
+
+```sql
+select reference, category, status from booking.support_ticket order by created_at desc limit 3;
+select aggregate_id, event_type, published_at from booking.outbox_event order by created_at desc limit 3;
+```
+
+`published_at` stays empty. The same call can be made with the MCP Inspector (see above); the tool contract is in [docs/mcp-tools.md](docs/mcp-tools.md).
+
 ## Run the tests
 
 ```bash
@@ -352,7 +370,7 @@ You need JDK 21, a Docker engine (Testcontainers starts `pgvector/pgvector:pg18`
 
 Node: the version is in `frontend/.nvmrc`. With nvm, run `nvm use` inside `frontend/` in your shell before `make test`. make uses the `npm` and `node` it finds on the PATH, does not load nvm, and stops early with a message if `node` is not v26. The stack itself (`make up`) does not need Node.
 
-What is covered: booking rules with a fixed clock, Postgres integration tests, concurrency tests (same token twice, last seat, two cancels), an MCP contract test, and end-to-end chat tests against the real MCP server (started from its jar). The frontend has Vitest and React Testing Library tests with a mocked `fetch` (SSE parser, Markdown rendering of hostile text, quick replies, starter suggestions, the widget); there is no browser end-to-end test. The last build without a key had 253 server tests, 162 assistant unit and integration tests (surefire), 28 real-server integration tests (failsafe) and 151 frontend tests in 7 files (a snapshot, not a promise). See [docs/architecture.md](docs/architecture.md) section 10.
+What is covered: booking rules with a fixed clock, Postgres integration tests, concurrency tests (same token twice, last seat, two cancels), an MCP contract test, and end-to-end chat tests against the real MCP server (started from its jar). The frontend has Vitest and React Testing Library tests with a mocked `fetch` (SSE parser, Markdown rendering of hostile text, quick replies, starter suggestions, the widget); there is no browser end-to-end test. The last build without a key had 285 server tests, 199 assistant unit and integration tests (surefire), 36 real-server integration tests (failsafe) and 151 frontend tests in 7 files (a snapshot, not a promise). The R7 tests include a ticket and its outbox row in one transaction (a failing outbox write rolls the ticket back), the handoff against the real server, and the retry of a confirm whose answer was lost (still one booking). The real-server tests start the server with `-Duser.timezone=UTC`, because the seed uses the database's `CURRENT_DATE` and the tests count days in UTC (before this, they failed between 00:00 and 04:00 on a laptop at UTC+4; CI and Docker run in UTC and were never affected). See [docs/architecture.md](docs/architecture.md) section 10.
 
 The nginx rate limit is covered by `make test-nginx` (also run by `make test`): the real config in a container in front of a fake assistant, about 8 seconds, needs Docker, curl and python3 but no key. The rest of the nginx config and the real browser behaviour (tokens arriving one by one, no CSP error in the console) are not covered by any automated test. They are checked by hand with `make up`.
 
@@ -362,7 +380,7 @@ Real OpenAI behaviour is measured only by the opt-in evaluation, never by `make 
 make eval    # needs OPENAI_API_KEY in .env, costs money (about 430k chat tokens, about 5 minutes)
 ```
 
-It checks retrieval, 38 golden questions and 14 conversation scenarios (3 runs each) with a real model and a judge model, and writes `booking-assistant/target/eval/report.md`. It is a measurement, not a CI gate. See [docs/evaluation.md](docs/evaluation.md) and the results in [docs/eval-results.md](docs/eval-results.md).
+It checks retrieval, 40 golden questions (32 answerable, 8 unanswerable) and 15 conversation scenarios (3 runs each) with a real model and a judge model, and writes `booking-assistant/target/eval/report.md`. It is a measurement, not a CI gate. See [docs/evaluation.md](docs/evaluation.md) and the results in [docs/eval-results.md](docs/eval-results.md).
 
 ### Continuous integration
 
@@ -392,13 +410,13 @@ Both apps use the package root `com.example.booking`, organised by feature (`fli
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Components, request flows, security, config, API notes |
 | [docs/ui.md](docs/ui.md) | The web UI contract: widget, streaming, Markdown rules, nginx |
-| [docs/mcp-tools.md](docs/mcp-tools.md) | The 7 tools with example calls and error codes |
+| [docs/mcp-tools.md](docs/mcp-tools.md) | The 8 tools with example calls and error codes |
 | [docs/api/assistant-openapi.yaml](docs/api/assistant-openapi.yaml) | Reference contract of the assistant API (not served by the app) |
 | [docs/rag.md](docs/rag.md) | How the policy documents are ingested and retrieved |
 | [docs/evaluation.md](docs/evaluation.md) | The opt-in evaluation with a real model: what it measures and how to run it |
 | [docs/eval-results.md](docs/eval-results.md) | Results of four evaluation runs and what each change fixed |
 | [docs/db-schema.md](docs/db-schema.md) | Tables of both schemas |
-| [docs/adr/](docs/adr/) | Decisions 0001 to 0010 |
+| [docs/adr/](docs/adr/) | Decisions 0001 to 0011 (0011, outbox and Kafka, is only Proposed) |
 | [docs/demo-script.md](docs/demo-script.md) | A 7-minute live demo and what to do if it fails |
 | [docs/interview-notes.md](docs/interview-notes.md) | Design choices, trade-offs and honest limitations |
 | [docs/PROGRESS.md](docs/PROGRESS.md) | Phases, decisions and log |
@@ -408,7 +426,7 @@ Both apps use the package root `com.example.booking`, organised by feature (`fli
 Short list. The full list is in [docs/interview-notes.md](docs/interview-notes.md).
 
 - The user's "yes" is checked by structure (a new message is required), not by language. The model still decides whether a message means yes. Consent is partly enforced by the prompt.
-- The model can try to invent a contact email that the user never gave (2 of 12 runs of one evaluation scenario, over four evaluations). Code now refuses `prepare_booking` unless the email is in one of the user's own messages (`EMAIL_NOT_FROM_USER`). The match is a substring, so a part of an address the user typed passes; it proves the user typed the address, not that it is theirs; and how a real model reacts to the refusal is not measured until the next `make eval`. The booking summary still shows the email and the assistant asks the user to check it. Nothing is booked before the user's yes.
+- The model can try to invent a contact email that the user never gave (2 of 12 runs of one evaluation scenario, over four evaluations). Code now refuses `prepare_booking` and `create_support_ticket` unless the email is in one of the user's own messages (`EMAIL_NOT_FROM_USER`). The match is a substring, so a part of an address the user typed passes; it proves the user typed the address, not that it is theirs; and how a real model reacts to the refusal is not measured until the next `make eval`. The booking summary still shows the email and the assistant asks the user to check it. Nothing is booked before the user's yes.
 - There is no user login. nginx limits the chat per IP address (see [Rate limit](#rate-limit)), but the assistant's own port 8080 has no limit, and the real client IP behind a proxy (Railway) is not restored yet. The UI on port 3000 and the API on 8080 are published on loopback only for these reasons. Do not expose this to the internet as it is.
 - nginx looks up the name `booking-assistant` once, when it starts. After `docker compose restart booking-assistant`, also restart the frontend (`docker compose restart frontend`), or the page may get 502 because the assistant has a new address.
 - Through nginx only `/api/chat`, `/api/chat/stream` and `/api/health` are reachable. `/api/admin/ingest` gives 404 on port 3000; `make ingest` calls the assistant on port 8080 directly.
@@ -417,6 +435,8 @@ Short list. The full list is in [docs/interview-notes.md](docs/interview-notes.m
 - Booking ownership is proven only by facts, and there is no login. `list_bookings_by_email` needs a contact email and one passenger's last name and returns the references; with a reference and the email, `get_booking` shows all passengers and `cancel_booking` can cancel (after the user's yes). The MCP server limits no attempts; the nginx limit only slows guessing through the chat. A real system would use a login (for example OIDC) with bookings tied to an account.
 - Data retention depends on two purge jobs that run every hour. Conversations (messages, emails, tool results) are deleted 7 days after the first message; the 7 days are fixed and a later message does not extend them. Spring AI does not check the expiry when it loads a session, so an expired conversation can still be replayed for up to one hour until the job runs. Confirmation tokens are deleted 24 hours after they expire, and after that a repeat `confirm_booking` or `cancel_booking` with the old token gets `TOKEN_INVALID`. Bookings and passengers are kept. Details: [docs/architecture.md](docs/architecture.md), section "Retention (purge jobs)".
 - Confirmation tokens do not hold seats, so a confirm can fail with `NOT_ENOUGH_SEATS`.
+- Retry: when a tool call fails on the network (an I/O error or a timeout), the assistant tries it once more after 300 ms, but only for the 7 original tools. `create_support_ticket` is never retried, because a lost answer would then give a second ticket. A second failure is the same 503. A retry that reaches a server still working on the first attempt is covered by the server's row lock and idempotent confirm (tested on the server), but not by an assistant test; the stream path with a retry has no test of its own. A timed-out call can now take up to about 60 s before the 503.
+- Handoff: consent for a ticket is prompt-only, there is no duplicate check, and nothing reads the outbox (no relay, no Kafka, no helpdesk). Tickets and outbox rows hold an email and free text and are never purged; their retention is not decided. A real model's behaviour with the handoff rules is not measured yet (review item R10).
 - The demo data ages: it is relative to the day the database was created.
 
 ## Roadmap

@@ -6,7 +6,7 @@ Aurora Air is fictional, and so are the documents. The assistant answers policy 
 
 | Piece | Where |
 |---|---|
-| Documents | `booking-assistant/src/main/resources/knowledge/*.md` (7 files; 8 once `contact-and-support.md` from R7 is added, see below) |
+| Documents | `booking-assistant/src/main/resources/knowledge/*.md` (8 files, 48 chunks; `contact-and-support.md` was added in R7, see below) |
 | Ingestion | `KnowledgeIngestionService`: `MarkdownDocumentReader` (one piece per heading), `TokenTextSplitter` (600 tokens), a `[Source: file - Title - Section]` header on each chunk, delete the file's old chunks, `vectorStore.add` |
 | Store | `PgVectorStore`, table `assistant.${table-name}` created by Flyway (V2), HNSW, cosine |
 | Retrieval | `QuestionAnswerAdvisor`, top 4 chunks with similarity at least 0.42, template `prompts/rag.st` |
@@ -19,7 +19,7 @@ Aurora Air is fictional, and so are the documents. The assistant answers policy 
 
 ## Knowledge document `contact-and-support.md` (review item R7)
 
-assistant-dev writes it in `booking-assistant/src/main/resources/knowledge/`. Seven existing documents send the user to "Aurora Air customer support" (baggage, check-in, changes and name corrections, refunds, special assistance) without saying how to reach it; this document answers that, and it is the policy context for the handoff rule (architecture.md section 5, rule 10). The model may quote it; the ticket itself is made by the `create_support_ticket` tool, never by the document.
+The file is `booking-assistant/src/main/resources/knowledge/contact-and-support.md` (built, with the sections below). Seven existing documents send the user to "Aurora Air customer support" (baggage, check-in, changes and name corrections, refunds, special assistance) without saying how to reach it; this document answers that, and it is the policy context for the handoff rule (architecture.md section 5, rule 10). The model may quote it; the ticket itself is made by the `create_support_ticket` tool, never by the document.
 
 Format: the same as the other files. `# Contact and support` as the first line, then the line "Aurora Air (AU) is a fictional airline used in a demo. These rules are invented for the demo.", then one `##` section per topic with **one paragraph or one list per section** (`MarkdownDocumentReader` glues the paragraphs of a section together, see architecture.md section 11, item 8). Plain, neutral English; no marketing tone.
 
@@ -35,7 +35,7 @@ Required sections and content:
 
 Must not contain: a real phone number, postal address, URL or email address (not even an `example.com` one: the model would copy it), the name of a real airline, or anything that sounds like a promise (compensation amounts, guaranteed times).
 
-Done when (assistant-dev): the file exists; the document and chunk counts in this file (section "Pieces" and the ingest example below), the README and `docs/api/assistant-openapi.yaml` are updated to the real numbers after `make ingest` or the ingestion test; the ingestion tests that count documents pass; and two questions for it are added to `booking-assistant/src/test/resources/eval/rag-golden.yaml` (for example "Can I talk to a person?" and "How long does support take to answer?"), to be measured in R10. The threshold is not changed without a `make eval` run.
+Status: the file exists; the counts (8 documents, 48 chunks) are in this file, the README, the demo script and `docs/api/assistant-openapi.yaml`; the ingestion test counts 8 documents. Two questions for it are in `booking-assistant/src/test/resources/eval/rag-golden.yaml` (`talk-to-a-person`, `support-response-time`), so the golden set is now 32 answerable and 8 unanswerable questions. They have **not** been run against a real model yet; that is review item R10. The threshold (0.42) was tuned before this document existed and is not changed without a `make eval` run.
 
 ## Running it
 
@@ -43,7 +43,7 @@ Start-up ingestion fills an empty table by itself (`app.knowledge.ingest-on-star
 
 ```
 curl -s -X POST http://localhost:8080/api/admin/ingest -H "X-Admin-Key: $ADMIN_API_KEY"
-# {"documents":7,"chunks":42,"vectorTable":"vector_store_openai"}
+# {"documents":8,"chunks":48,"vectorTable":"vector_store_openai"}
 ```
 
 Without `ADMIN_API_KEY` set the endpoint answers 401 to everyone. Running it twice gives the same chunk count: each file's old chunks are deleted first, in the same transaction.
@@ -54,7 +54,7 @@ Each embedding model has its own table and size, so vectors are never mixed. The
 
 ## Similarity threshold
 
-The first evaluation with the real embedding model (`text-embedding-3-small`, 30 answerable and 8 unanswerable questions, 2026-12-12) measured the score of the best expected chunk for each answerable question, and the best score of any chunk for each unanswerable one:
+The first evaluation with the real embedding model (`text-embedding-3-small`, 30 answerable and 8 unanswerable questions, 7 documents, 2026-12-12; the two R7 questions and the eighth document came later and are not in these numbers) measured the score of the best expected chunk for each answerable question, and the best score of any chunk for each unanswerable one:
 
 | Threshold | Answerable questions that keep their chunk | Unanswerable questions dropped |
 |---|---|---|

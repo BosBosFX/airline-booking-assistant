@@ -7,6 +7,7 @@ Independent demo project with a fictional airline. These are the results of four
 - Chat model `gpt-5.4-mini`, judge model `gpt-5.4`, embedding model `text-embedding-3-small`.
 - Retrieval: top 4 chunks. Knowledge: 7 documents, 42 chunks.
 - Dataset: 30 answerable and 8 unanswerable golden questions, 12 conversation scenarios.
+- These counts are the ones at the time of the runs and stay as history. The current set is 8 documents, 48 chunks, 32 answerable and 8 unanswerable questions and 15 scenarios (R7 added `contact-and-support.md`, two questions and the `handoff-ticket` scenario, and earlier changes added `injected-passenger-name` and `pasted-policy-override`). The current set has not been run against a real model yet (review item R10), so none of the results below cover it.
 - Each scenario ran N = 3 times (36 conversations per run). Each question ran once.
 - The judge is an LLM (faithfulness, correctness, no invented policy). Other checks are deterministic: key facts in the reply, expected file in the `sources` field, and side effects of the conversations (tool calls and SQL on the `booking` schema).
 
