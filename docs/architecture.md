@@ -327,10 +327,31 @@ The SPA has no runtime configuration: it calls relative `/api/...` URLs. Build-t
 | Upstream of the proxy | `ASSISTANT_URL` env, `frontend/nginx/templates/default.conf.template` | see the table above |
 | Listen port | nginx template | 8080 (non-root user, so no port below 1024) |
 | Published port (compose) | `docker-compose.yml` | `127.0.0.1:3000:8080`. Not 5173, which is the Vite dev server's port, so the stack and `npm run dev` can run together |
-| Stream timeout | nginx `proxy_read_timeout` | 130 s, longer than the assistant's `spring.mvc.async.request-timeout: 120s` |
+| Read timeout | nginx `proxy_read_timeout` on `/api/chat` and `/api/chat/stream` | 130 s, longer than the assistant's `spring.mvc.async.request-timeout: 120s` (see "Timeouts and retries" below) |
 | Dev proxy | `frontend/vite.config.ts` | `server.proxy: { '/api': 'http://localhost:8080' }`, `port: 5173`, `strictPort: true` |
 
 Details: docs/ui.md sections 10 and 11. Profiles (`openai`, `ollama`, `test`) do not affect the frontend.
+
+### Timeouts and retries
+
+The limits are nested on purpose, outermost first:
+
+| Layer | Setting | Value |
+|---|---|---|
+| nginx, connect | `proxy_connect_timeout` | 5 s |
+| nginx, read | `proxy_read_timeout` on `/api/chat` and `/api/chat/stream` | 130 s |
+| Assistant, SSE only | `spring.mvc.async.request-timeout` | 120 s |
+| Model call (chat and embedding) | `spring.ai.openai.timeout` / `spring.ai.openai.max-retries` in `application-openai.yml` | 30 s per attempt, 1 retry, so at most 2 attempts (about 61 s with the SDK's 0.5 s back-off) |
+| MCP tool call | `spring.ai.mcp.client.request-timeout` | 30 s |
+
+Verified in the 2.1.0 jars (not from memory): the two `spring.ai.openai.*` keys are read by `OpenAiAutoConfigurationUtil` into the `openai-java` client (`OpenAiSetup`: `ClientOptions.timeout` and `.maxRetries`, plus the OkHttp call timeout), for the chat and the embedding model alike. Without them the SDK defaults are 60 s and 3 retries (`AbstractOpenAiOptions.DEFAULT_TIMEOUT`). `spring.ai.retry.*` (default 10 attempts) is not used by the OpenAI models in 2.1: no class of `spring-ai-openai` or `openai-java` touches a `RetryTemplate`, and without `spring-ai-retry` on the classpath its auto-configuration does not even create one (a test asserts there is no `RetryTemplate` bean). So the SDK is the only retry layer, and it retries I/O errors (a timeout is one), 408, 409, 429 and 5xx. A timeout is an `OpenAIException`, so `Problems.classify` turns it into the existing `MODEL_UNAVAILABLE` (502), or an `error` event on the stream. `OpenAiTimeoutIntegrationTest` runs the real client against a fake OpenAI that never answers and counts the requests: 1 + `max-retries`, for chat, embedding and stream.
+
+Honest limits:
+
+- **The timeout is for the whole call, also a stream.** A healthy stream that runs longer than 30 s is cut (tokens, then an `error` event), and the SDK cannot retry once words were sent. Replies here take a few seconds; the SDK has no separate idle timeout through properties. A test pins this.
+- **A turn is not bounded.** One turn is one embedding call, then model rounds and tool calls. Worst case for R tool rounds: 61 s (embedding) + (R + 1) x 61 s (model) + R x 30 s (MCP), for example about 212 s for R = 1. nginx's 130 s is longer than a dead model (the first failure comes after about 61 s) and than a normal turn (seconds), but not than every theoretical turn in which each call is slow and still succeeds. No overall deadline is built: it would be one more thing to explain, and the demo does not need it.
+- **After nginx gives up, the assistant keeps going.** The browser gets a 504 on `POST /api/chat` while the turn finishes. That is safe here: `confirm_booking` and `cancel_booking` are idempotent by token (a repeat returns the same result), and the reply is stored in Session Memory, so the user's next message ("did it go through?") sees what happened.
+- **Possible later cap:** `spring.ai.tools.limits.max-total-tool-calls` (default 150) and `max-calls-per-tool-default` (default 40). Past the limit Spring AI throws `ToolCallLimitExceededException` (`THROW` is the default), which `Problems.classify` would call `INTERNAL_ERROR`, so a limit needs a mapping decision first. Not set.
 
 ## 8. Module and package layout
 
