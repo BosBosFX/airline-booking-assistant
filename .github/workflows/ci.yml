@@ -8,10 +8,10 @@ on:
 permissions:
   contents: read
 
-# A new push to the same branch or PR makes the older run pointless.
+# A new push to the same PR makes the older run pointless. Runs on main are never cancelled.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -46,5 +46,6 @@ jobs:
           path: |
             **/target/surefire-reports
             **/target/failsafe-reports
+            **/target/real-mcp-server.log
           if-no-files-found: ignore
           retention-days: 7
