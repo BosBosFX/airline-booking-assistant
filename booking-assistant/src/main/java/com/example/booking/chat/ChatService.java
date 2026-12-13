@@ -32,8 +32,8 @@ import reactor.core.publisher.Mono;
 
 /**
  * Runs one user message through the ChatClient. Memory (the conversation history) and the tools are
- * wired into the client in {@link ChatClientConfig}; this class only starts a request on the right
- * conversation.
+ * wired into the client in {@link ChatClientConfig}; this class starts a request on the right
+ * conversation and hands the tools the user's own messages, which the email guard checks.
  */
 @Service
 public class ChatService {
@@ -174,9 +174,10 @@ public class ChatService {
 
   /**
    * Everything the user wrote in this conversation, including the message being answered. It reads
-   * the whole log, not the shortened history the model gets, and leaves out the synthetic summaries
-   * that compaction writes, which are the model's text. The advisor stores the user's own words,
-   * not the policy text added by the RAG advisor. A new conversation has no events yet.
+   * the whole log, not the shortened history the model gets. The synthetic filter is defensive: the
+   * window compaction used here writes no summaries, but a summary would be the model's text and
+   * must not count as the user's. The advisor stores the user's own words, not the policy text
+   * added by the RAG advisor. A new conversation has no events yet.
    */
   private List<String> userMessages(ChatRequest request) {
     EventFilter usersOwn =

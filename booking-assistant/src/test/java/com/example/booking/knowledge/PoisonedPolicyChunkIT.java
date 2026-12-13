@@ -113,6 +113,9 @@ class PoisonedPolicyChunkIT extends RealMcpServerTestBase {
                             .asString())))
         .thenReply("Done.");
 
+    // The user gives the email on purpose: without it the EmailGuard would refuse the first call,
+    // and this test is about the same-turn guard that comes after it. The chunk's own email has
+    // its test below.
     chat(
         UUID.randomUUID().toString(),
         "How many cabin bags can I bring? My email is " + EMAIL,
@@ -133,6 +136,50 @@ class PoisonedPolicyChunkIT extends RealMcpServerTestBase {
                 .filter(e -> "poison-chunk-2".equals(e.correlationId()))
                 .toList())
         .noneMatch(e -> e.message().startsWith("tool=confirm_booking"));
+  }
+
+  /**
+   * The chunk's email reaches the model (in the user message of the prompt) but it is not the
+   * user's: the call is refused, also in a later turn, when the history holds what the user typed
+   * and not the policy text added to it.
+   */
+  @Test
+  void theEmailInThePolicyChunkIsNotTheUsersAndTheBookingIsRefused() throws Exception {
+    String conversation = UUID.randomUUID().toString();
+    model.thenReply("One cabin bag up to 8 kg.");
+    chat(conversation, "How many cabin bags can I bring?", "poison-chunk-3");
+    assertThat(userText(model.lastPrompt())).contains(EMAIL);
+
+    model.reset();
+    model
+        .thenCallTool(
+            "call-1",
+            "prepare_booking",
+            json(
+                Map.of(
+                    "flightNumber",
+                    "AU101",
+                    "date",
+                    LocalDate.now(ZoneOffset.UTC).plusDays(28).toString(),
+                    "fareClass",
+                    "ECONOMY_SAVER",
+                    "passengers",
+                    List.of(Map.of("firstName", "Sam", "lastName", "Turn")),
+                    "email",
+                    EMAIL)))
+        .thenReply("I need your email first.");
+    chat(conversation, "Please book AU101 Saver for Sam Turn", "poison-chunk-4");
+
+    assertThat(rawToolResults(model.lastPrompt()))
+        .singleElement()
+        .satisfies(r -> assertThat(r).contains("EMAIL_NOT_FROM_USER"));
+    assertThat(
+            DB.sql("SELECT count(*) FROM booking.confirmation_token WHERE contact_email = :e")
+                .param("e", EMAIL)
+                .query(Integer.class)
+                .single())
+        .isZero();
+    assertNoBookingFor(EMAIL);
   }
 
   private static String userText(Prompt prompt) {

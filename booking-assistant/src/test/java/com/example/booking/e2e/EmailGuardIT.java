@@ -74,6 +74,33 @@ class EmailGuardIT extends RealMcpServerTestBase {
     assertThat(tokensFor(email)).isEqualTo(1);
   }
 
+  /**
+   * The email is in an earlier message, not the current one: only a read of the stored conversation
+   * finds it. The second turn uses the upper-case spelling of the conversation id, which the API
+   * maps to the same session.
+   */
+  @Test
+  void anEmailTheUserWroteInAnEarlierTurnPasses() throws Exception {
+    String email = "email.guard.earlier@example.com";
+    String conversation = UUID.randomUUID().toString();
+    model.thenReply("Thanks. Which fare class do you want?");
+    chat(conversation, "Hello, I am Ada Lovelace and my email is " + email, "email-guard-5");
+    assertThat(tokensFor(email)).isZero();
+
+    model.reset();
+    model
+        .thenCallTool("call-1", "prepare_booking", prepareArguments(email))
+        .thenReply("Shall I book it?");
+    chat(conversation.toUpperCase(), "Flex please", "email-guard-6");
+
+    assertThat(
+            newestResultOf(model.lastPrompt(), "prepare_booking")
+                .path("confirmationToken")
+                .asString())
+        .isNotBlank();
+    assertThat(tokensFor(email)).isEqualTo(1);
+  }
+
   @Test
   void aStreamIsGuardedLikeAPost() throws Exception {
     String email = "email.guard.stream@example.com";
