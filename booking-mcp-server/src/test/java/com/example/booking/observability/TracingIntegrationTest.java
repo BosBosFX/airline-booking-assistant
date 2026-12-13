@@ -72,8 +72,8 @@ class TracingIntegrationTest extends PostgresIntegrationTest {
 
   @BeforeEach
   void connect() {
-    // No reset here: PostgresIntegrationTest has just cleaned and migrated the schema (the seed
-    // holds literal emails), and startUpAndSeedSqlIsNotTraced looks at the spans of that work.
+    // No reset here: PostgresIntegrationTest's @BeforeEach has just run its own JdbcClient query
+    // with no parent, and the tests below must see that it left no span.
     HttpClientStreamableHttpTransport transport =
         HttpClientStreamableHttpTransport.builder("http://localhost:" + port)
             .endpoint("/mcp")
@@ -119,15 +119,17 @@ class TracingIntegrationTest extends PostgresIntegrationTest {
     call("search_flights", Map.of("origin", "AMS", "destination", "LHR", "date", day(1)));
 
     SpanData tool = onlySpanNamed("tool search_flights");
-    // Only the caller's trace: the base class's own JdbcClient query in @BeforeEach is a root of
-    // its own trace (see the report: the predicate does not drop it).
-    List<SpanData> queries =
-        spansNamed("query").stream().filter(span -> span.getTraceId().equals(TRACE_ID)).toList();
+    // Every query and connection span is below the tool span: the base class's query in
+    // @BeforeEach (no parent) must not appear as a span of its own.
+    List<SpanData> queries = spansNamed("query");
     assertThat(queries).isNotEmpty();
     for (SpanData query : queries) {
       assertThat(isDescendantOf(query, tool)).as("query span %s below the tool", query).isTrue();
     }
     assertThat(spansNamed("connection")).isNotEmpty();
+    for (SpanData connection : spansNamed("connection")) {
+      assertThat(isDescendantOf(connection, tool)).as("connection span below the tool").isTrue();
+    }
     // The SQL text is kept in an attribute such as jdbc.query[0]; parameters would be jdbc.params.
     assertThat(queries)
         .anySatisfy(query ->
@@ -173,16 +175,6 @@ class TracingIntegrationTest extends PostgresIntegrationTest {
   }
 
   @Test
-  void startUpAndSeedSqlIsNotTraced() {
-    // The migration in PostgresIntegrationTest's @BeforeEach runs the seed's literal SQL with no
-    // parent observation, so the predicate must drop it.
-    List<SpanData> exported = exportedSpans();
-
-    assertThat(describeAll(exported))
-        .doesNotContain("jane.doe@example.com", "john.roe@example.com");
-  }
-
-  @Test
   void aHealthCheckCreatesNoSpanButAToolCallDoes() throws Exception {
     HttpResponse<String> health =
         HttpClient.newHttpClient()
@@ -197,6 +189,13 @@ class TracingIntegrationTest extends PostgresIntegrationTest {
     List<SpanData> exported = exportedSpans();
     assertThat(exported).extracting(SpanData::getName).contains("tool search_flights");
     assertThat(describeAll(exported)).doesNotContain("actuator");
+    // The health check's own database connections have the dropped request as parent: no spans.
+    SpanData tool = onlySpanNamed("tool search_flights");
+    for (SpanData span : exported) {
+      if (span.getName().equals("query") || span.getName().equals("connection")) {
+        assertThat(isDescendantOf(span, tool)).as("SQL span %s below the tool", span).isTrue();
+      }
+    }
   }
 
   @Test

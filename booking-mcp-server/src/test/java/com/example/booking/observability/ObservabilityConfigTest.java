@@ -48,6 +48,15 @@ class ObservabilityConfigTest {
   }
 
   @Test
+  void sqlWhoseParentWasItselfDroppedIsNotObserved() {
+    // A query's parent is its connection observation; a dropped one is a no-op observation.
+    Observation.Context context = new Observation.Context();
+    context.setParentObservation(Observation.NOOP);
+
+    assertThat(predicate.test("jdbc.query", context)).isFalse();
+  }
+
+  @Test
   void aToolObservationWithoutAParentIsObserved() {
     assertThat(predicate.test("mcp.tool.calls", new Observation.Context())).isTrue();
   }
