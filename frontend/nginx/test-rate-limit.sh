@@ -106,6 +106,9 @@ EOF
 ) || fields="not the expected JSON"
 check "JSON body" "Too Many Requests 429 RATE_LIMITED /api/chat True True" "$fields"
 
+# limit_req_log_level warn: the error_log (level notice) shows the rejections.
+check "rejections are logged" 1 "$(docker logs "$fe" 2>&1 | grep -q '\[warn\].*limiting requests' && echo 1 || echo 0)"
+
 echo "Health still works while chat is limited"
 check "GET /api/health" 200 "$(status "$base/api/health")"
 
