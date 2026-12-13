@@ -6,6 +6,7 @@ import com.example.booking.support.PostgresIntegrationTest;
 import io.micrometer.registry.otlp.OtlpMeterRegistry;
 import io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporter;
 import io.opentelemetry.exporter.otlp.trace.OtlpGrpcSpanExporter;
+import io.opentelemetry.sdk.logs.export.LogRecordExporter;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -26,6 +27,13 @@ class NoTelemetryExportTest extends PostgresIntegrationTest {
   }
 
   @Test
+  void noLogRecordExporterIsCreated() {
+    // The Logback appender feeds the SDK in every run, but without an exporter the lines go
+    // nowhere.
+    assertThat(context.getBeansOfType(LogRecordExporter.class)).isEmpty();
+  }
+
+  @Test
   void noOtlpMeterRegistryIsCreated() {
     assertThat(context.getBeansOfType(OtlpMeterRegistry.class)).isEmpty();
   }
@@ -35,5 +43,7 @@ class NoTelemetryExportTest extends PostgresIntegrationTest {
     assertThat(environment.getProperty("management.otlp.metrics.export.enabled"))
         .isEqualTo("false");
     assertThat(environment.getProperty("management.opentelemetry.otlp.endpoint")).isNull();
+    assertThat(environment.getProperty("management.opentelemetry.logging.export.otlp.endpoint"))
+        .isNull();
   }
 }

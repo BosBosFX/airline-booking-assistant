@@ -30,6 +30,11 @@
     <!-- Not managed by Spring Boot. 2.3.1 was built against Boot 4.1.2; ./mvnw verify is the check. -->
     <datasource-micrometer.version>2.3.1</datasource-micrometer.version>
     <!--
+      Not managed by Spring Boot, and always alpha (the instrumentation project's naming). 2.34.0
+      is built against opentelemetry-api 1.68.0, the SDK version Boot 4.2.0 manages.
+    -->
+    <otel-logback-appender.version>2.34.0-alpha</otel-logback-appender.version>
+    <!--
       The opt-in evaluation with a real OpenAI model (tests tagged "eval") never runs by default:
       it needs a key, costs money and is not deterministic. The eval profile flips these three.
     -->
@@ -51,6 +56,11 @@
         <groupId>net.ttddyy.observation</groupId>
         <artifactId>datasource-micrometer-spring-boot</artifactId>
         <version>${datasource-micrometer.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.opentelemetry.instrumentation</groupId>
+        <artifactId>opentelemetry-logback-appender-1.0</artifactId>
+        <version>${otel-logback-appender.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>
