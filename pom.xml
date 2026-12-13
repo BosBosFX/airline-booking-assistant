@@ -27,6 +27,8 @@
     <java.version>21</java.version>
     <spring-ai.version>2.1.0</spring-ai.version>
     <spotless.version>3.12.0</spotless.version>
+    <!-- Not managed by Spring Boot. 2.3.1 was built against Boot 4.1.2; ./mvnw verify is the check. -->
+    <datasource-micrometer.version>2.3.1</datasource-micrometer.version>
     <!--
       The opt-in evaluation with a real OpenAI model (tests tagged "eval") never runs by default:
       it needs a key, costs money and is not deterministic. The eval profile flips these three.
@@ -44,6 +46,11 @@
         <version>${spring-ai.version}</version>
         <type>pom</type>
         <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>net.ttddyy.observation</groupId>
+        <artifactId>datasource-micrometer-spring-boot</artifactId>
+        <version>${datasource-micrometer.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>
