@@ -17,6 +17,7 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import reactor.core.publisher.Flux;
+import reactor.core.scheduler.Schedulers;
 
 /**
  * A ChatModel that plays a script, so tests never call OpenAI. Each model call takes the next step:
@@ -31,6 +32,7 @@ public class ScriptedChatModel implements ChatModel {
   private final AtomicInteger streamChunksSent = new AtomicInteger();
   private final AtomicInteger streamsCancelled = new AtomicInteger();
   private volatile Duration streamChunkGap = Duration.ZERO;
+  private volatile boolean streamOnAnotherThread;
 
   public synchronized void reset() {
     script.clear();
@@ -38,6 +40,7 @@ public class ScriptedChatModel implements ChatModel {
     streamChunksSent.set(0);
     streamsCancelled.set(0);
     streamChunkGap = Duration.ZERO;
+    streamOnAnotherThread = false;
   }
 
   public synchronized ScriptedChatModel thenReply(String text) {
@@ -78,6 +81,15 @@ public class ScriptedChatModel implements ChatModel {
     this.streamChunkGap = gap;
   }
 
+  /**
+   * Streams emit on another thread, like the OpenAI client, whose responses arrive on its own
+   * threads. Without this the whole stream runs on the request thread and a test cannot see whether
+   * the current span (a thread-local) follows the stream to other threads.
+   */
+  public void streamOnAnotherThread() {
+    this.streamOnAnotherThread = true;
+  }
+
   /** Chunks of text that streams have emitted since the last {@link #reset()}. */
   public int streamChunksSent() {
     return streamChunksSent.get();
@@ -112,6 +124,11 @@ public class ScriptedChatModel implements ChatModel {
   /** Text arrives in word-sized chunks, like a real stream; a tool call arrives in one piece. */
   @Override
   public Flux<ChatResponse> stream(Prompt prompt) {
+    Flux<ChatResponse> chunks = streamOnThisThread(prompt);
+    return streamOnAnotherThread ? chunks.publishOn(Schedulers.boundedElastic()) : chunks;
+  }
+
+  private Flux<ChatResponse> streamOnThisThread(Prompt prompt) {
     return Flux.defer(() -> {
       ChatResponse full = call(prompt);
       AssistantMessage message = full.getResult().getOutput();
