@@ -8,7 +8,7 @@ COPY . .
 RUN npm run build
 
 # Stage 2: nginx serves them and proxies the public /api endpoints (docs/ui.md section 10).
-FROM nginx:1.30.9-alpine
+FROM nginx:1.31.0-alpine
 # The image's default.conf listens on 80, which a non-root user cannot bind. The entrypoint writes
 # the generated default.conf into conf.d, so the nginx user needs to own it.
 RUN rm /etc/nginx/conf.d/default.conf \
