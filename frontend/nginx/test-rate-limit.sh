@@ -89,7 +89,7 @@ tr -d '\r' < "$work/429.txt" > "$work/429-lf.txt"
 header() { { grep -i "^$1:" "$work/429-lf.txt" || true; } | head -n1 | cut -d: -f2- | sed 's/^ *//'; }
 check "status line" 429 "$(head -n1 "$work/429-lf.txt" | cut -d' ' -f2)"
 check "Content-Type" "application/problem+json" "$(header Content-Type)"
-check "Retry-After" 6 "$(header Retry-After)"
+check "Retry-After" 7 "$(header Retry-After)"
 check "X-Content-Type-Options" nosniff "$(header X-Content-Type-Options)"
 check "Referrer-Policy" no-referrer "$(header Referrer-Policy)"
 check "Content-Security-Policy present" 1 "$(header Content-Security-Policy | grep -c "default-src 'self'")"
@@ -112,7 +112,7 @@ check "rejections are logged" 1 "$(docker logs "$fe" 2>&1 | grep -q '\[warn\].*l
 echo "Health still works while chat is limited"
 check "GET /api/health" 200 "$(status "$base/api/health")"
 
-echo "Retry-After is honest: after 7 s one request passes again"
+echo "Retry-After is honest: after 7 s (its value) one request passes again"
 sleep 7
 check "POST /api/chat" 200 "$(chat /api/chat)"
 

@@ -10,7 +10,7 @@
 # a client can forge it. 10m holds far more addresses than a demo will ever see.
 # rate=10r/m: one request every 6 s on average. A person reads and types between messages, so
 # a few per minute is normal; 10 per minute is far above that and still caps a script at about
-# 14,400 model calls a day per address.
+# 14,400 chat requests a day per address (one turn can make several model calls).
 limit_req_zone $binary_remote_addr zone=chat:10m rate=10r/m;
 
 server {
@@ -57,7 +57,7 @@ server {
   # and maybe finished a booking. Same value as the stream below; docs/architecture.md section 7.
   # limit_req zone=chat burst=5 nodelay: the first 6 requests in a row pass at once (1 plus a
   # burst of 5, so quick-reply buttons and a few fast messages never hit it), then one request
-  # is accepted every 6 s. nodelay: a request over the limit is rejected at once, not held.
+  # is accepted about every 6 s. nodelay: a request over the limit is rejected at once, not held.
   # Health and the static files are not limited.
   location = /api/chat {
     limit_req zone=chat burst=5 nodelay;
@@ -104,13 +104,14 @@ server {
   # exact-match locations above, so it is /api/chat or /api/chat/stream.
   # add_header inside a location drops the server-level ones, so the three security headers
   # are repeated here. "always" is needed because 429 is not in nginx's default status list.
-  # Retry-After 6: the rate is one request every 6 s.
+  # Retry-After 7, not 6: nginx stores 10r/m as 166 milli-requests per second, so a slot frees
+  # after about 6.02 s and a client that waits exactly 6 s is still rejected.
   location @rate_limited {
     default_type application/problem+json;
     add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy no-referrer always;
-    add_header Retry-After 6 always;
+    add_header Retry-After 7 always;
     add_header X-Correlation-Id $request_id always;
     return 429 '{"title":"Too Many Requests","status":429,"detail":"Too many requests from your network address. Please wait a few seconds and try again.","instance":"$uri","code":"RATE_LIMITED","correlationId":"$request_id"}';
   }

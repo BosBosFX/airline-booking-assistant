@@ -293,7 +293,7 @@ A wrong HTTP method (405) or media type (415) keeps its status and also uses `VA
 
 ## Rate limit
 
-`/api/chat` and `/api/chat/stream` spend the OpenAI key, so nginx (port 3000) limits them per client IP: 10 requests per minute for both together, with a burst of 5. In practice, six requests in a row pass, then one every 6 s. The 7th gets `429` with the code `RATE_LIMITED` and a `Retry-After: 6` header, in the same problem format as the other errors. `/api/health` and the web page are not limited. The numbers and the reasons are in `frontend/nginx/templates/default.conf.template`.
+`/api/chat` and `/api/chat/stream` spend the OpenAI key, so nginx (port 3000) limits them per client IP: 10 requests per minute for both together, with a burst of 5. In practice, six requests in a row pass, then one about every 6 s. The 7th gets `429` with the code `RATE_LIMITED` and a `Retry-After: 7` header, in the same problem format as the other errors. `/api/health` and the web page are not limited. The numbers and the reasons are in `frontend/nginx/templates/default.conf.template`.
 
 You can see it without spending a cent: a body that the assistant rejects with 400 never reaches the model.
 
