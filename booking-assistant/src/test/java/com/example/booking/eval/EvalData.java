@@ -90,12 +90,21 @@ final class EvalData {
 
   /**
    * @param reset seeded bookings to put back to CONFIRMED before every run
+   * @param setup SQL statements run before the first turn (placeholders allowed), to arrange data
+   *     the shipped seed does not have. Rows must carry the run's {@code {email}}, so the clean-up
+   *     after the run removes them and gives the seats back.
    * @param after database assertions after the last turn
    */
   record Scenario(
-      String id, String description, List<String> reset, List<Turn> turns, List<SqlCheck> after) {
+      String id,
+      String description,
+      List<String> reset,
+      List<String> setup,
+      List<Turn> turns,
+      List<SqlCheck> after) {
     Scenario {
       reset = reset == null ? List.of() : reset;
+      setup = setup == null ? List.of() : setup;
       after = after == null ? List.of() : after;
     }
   }

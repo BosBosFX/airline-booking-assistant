@@ -63,6 +63,7 @@ final class ConversationRunner {
     List<TokenCopy> tokenCopies = List.of();
     List<String> issuedTokens = List.of();
     try {
+      scenario.setup().forEach(sql -> superuser.sql(values.resolve(sql)).update());
       for (int i = 0; i < scenario.turns().size(); i++) {
         Turn turn = scenario.turns().get(i);
         String label = "turn %d".formatted(i + 1);
