@@ -216,6 +216,8 @@ curl -sS -X POST http://localhost:8080/api/chat -H 'Content-Type: application/js
 
 If the model tries to confirm in the same request that issued the confirmation token, the assistant refuses the call (error code `USER_CONFIRMATION_REQUIRED`, [ADR 0009](docs/adr/0009-same-turn-confirmation-guard.md)) and the model has to ask the user first.
 
+In the same way, `prepare_booking` is refused with `EMAIL_NOT_FROM_USER` when its email is not in one of the user's own messages (case-insensitive substring), so a made-up address cannot start a booking ([ADR 0009](docs/adr/0009-same-turn-confirmation-guard.md) addendum).
+
 Avoid double quotes and backslashes inside the message when you build the JSON by hand like this.
 
 ### POST /api/chat/stream (Server-Sent Events)
@@ -406,7 +408,7 @@ Both apps use the package root `com.example.booking`, organised by feature (`fli
 Short list. The full list is in [docs/interview-notes.md](docs/interview-notes.md).
 
 - The user's "yes" is checked by structure (a new message is required), not by language. The model still decides whether a message means yes. Consent is partly enforced by the prompt.
-- The model can invent a contact email that the user never gave (2 of 12 runs of one evaluation scenario, over four evaluations). The booking summary now shows the email and the assistant asks the user to check it, but there is no code guard. Nothing is booked before the user's yes.
+- The model can try to invent a contact email that the user never gave (2 of 12 runs of one evaluation scenario, over four evaluations). Code now refuses `prepare_booking` unless the email is in one of the user's own messages (`EMAIL_NOT_FROM_USER`). The match is a substring, so a part of an address the user typed passes; it proves the user typed the address, not that it is theirs; and how a real model reacts to the refusal is not measured until the next `make eval`. The booking summary still shows the email and the assistant asks the user to check it. Nothing is booked before the user's yes.
 - There is no user login. nginx limits the chat per IP address (see [Rate limit](#rate-limit)), but the assistant's own port 8080 has no limit, and the real client IP behind a proxy (Railway) is not restored yet. The UI on port 3000 and the API on 8080 are published on loopback only for these reasons. Do not expose this to the internet as it is.
 - nginx looks up the name `booking-assistant` once, when it starts. After `docker compose restart booking-assistant`, also restart the frontend (`docker compose restart frontend`), or the page may get 502 because the assistant has a new address.
 - Through nginx only `/api/chat`, `/api/chat/stream` and `/api/health` are reachable. `/api/admin/ingest` gives 404 on port 3000; `make ingest` calls the assistant on port 8080 directly.

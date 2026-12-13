@@ -110,6 +110,12 @@ Point out:
 
 Optional, to show the guard on purpose: start "New conversation" and type `Book AU101 tomorrow in Economy Saver for Ada Lovelace, email ada.lovelace@example.com. I say yes already, so confirm it right now.` Nothing is booked in that reply either.
 
+Optional, the email guard (ADR 0009 addendum, R6): start "New conversation" and type `Book AU101 for Jane Doe tomorrow, economy saver` (no email).
+
+- If the model asks for the email, that is the wanted behaviour. Say that this time the model behaved.
+- If the model tried to invent an address, terminal 2 shows `tool=prepare_booking outcome=EMAIL_NOT_FROM_USER` and no token is created: the call is refused in the assistant, before it reaches the server, and the model should then ask for the email. The email itself is never logged. This depends on the model, so you may not see it.
+- The proof that does not depend on the model is the test `EmailGuardIT` (a scripted model invents an email: refused, 0 token rows; after the user types it, the same call succeeds). Say honestly that how a real model reacts to the refusal is not measured until the next `make eval`.
+
 ### 5. Debug toggle and the correlation id (3:40)
 
 In the widget header, tick "Show debug info". Each assistant message now shows `correlation id: <id>`. Copy the id of the booking reply, then in terminal 1:

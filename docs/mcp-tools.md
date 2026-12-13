@@ -83,6 +83,7 @@ These codes are shared with the assistant's `ProblemDetail.code` where they over
 | `BOOKING_ALREADY_CANCELLED` | Cancel requested (without a token) on a cancelled booking. | cancel_booking |
 | `CANCELLATION_NOT_ALLOWED` | Departure within the cutoff or already departed. | cancel_booking |
 | `USER_CONFIRMATION_REQUIRED` | **Not a server code: the assistant returns it** (ADR 0009) when `confirm_booking`, or `cancel_booking` with a `confirmationToken`, uses a token that was issued earlier in the same chat request. The call is not sent to the server. The message tells the model to show the summary and wait for the user's next message. | confirm_booking, cancel_booking |
+| `EMAIL_NOT_FROM_USER` | **Not a server code: the assistant returns it** (ADR 0009 addendum) when `prepare_booking` is called with an `email` that is not (case-insensitive substring) in any of the user's own messages of the conversation. The call is not sent to the server, so no token is issued. The message tells the model to ask the user for the email and never guess it. | prepare_booking |
 | `INTERNAL_ERROR` | Unexpected failure. The message is generic and the details are in the server log with the correlation id. | all |
 
 ## 1. search_flights
@@ -275,6 +276,8 @@ Example arguments: `{"flightNumber":"AU101","date":"2026-12-20","fareClass":"ECO
 }
 ```
 `summary.contactEmail` is the validated, lower-cased email (the example input `Jane.Doe@example.com` comes back as `jane.doe@example.com`). It is in the summary so the user sees which address the booking will use and can catch one the model made up (ADR 0003). It is not logged.
+
+The assistant also refuses this tool when `email` is not in one of the user's own messages: the model gets `EMAIL_NOT_FROM_USER` and the call never reaches the server (see the error table). That check is in the assistant only; calling the server directly (curl, MCP Inspector) is not affected.
 
 Errors: `VALIDATION_ERROR`, `FLIGHT_NOT_FOUND`, `FLIGHT_NOT_BOOKABLE`, `NOT_ENOUGH_SEATS`.
 
