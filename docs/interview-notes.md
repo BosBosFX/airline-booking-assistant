@@ -182,6 +182,12 @@ Look at: `docs/ui.md` section 4, `frontend/src/api/sse.ts`, `frontend/src/api/ch
 
 No performance numbers are given, because none were measured.
 
+### 26. CI runs the same `make test` as my laptop
+
+One GitHub Actions job on `ubuntu-latest` sets up JDK 21 and Node 26 and runs `make test` on every push to `main` and every pull request. Docker is already installed on that runner, so the Testcontainers tests run as they do locally, and there are no secrets: the tests use a stub model. I call the Makefile and not a copy of its steps in YAML, so CI and the README cannot drift apart. The real-model eval is never run in CI, because it costs money and varies from run to run. Dependabot opens one grouped monthly pull request per ecosystem and skips major versions, because the stack is pinned on purpose. The trade-off is one slow job (about as long as `make test` locally, no parallel jobs), and a Dependabot update still needs a human to read it.
+
+Look at: `.github/workflows/ci.yml`, `.github/dependabot.yml`, README section "Continuous integration".
+
 ## Honest limitations
 
 - **Consent is only partly enforced in code.** Code guarantees a user message between the summary and the confirm (ADR 0009). The prompt and the model still decide that the message is a yes. A user who is tricked into typing yes, or a model that reads "maybe" as yes, can confirm. The guard also fails open if the tool result format changes so that the token is not found (the real-server tests would fail first).
@@ -201,7 +207,7 @@ No performance numbers are given, because none were measured.
 - **nginx resolves the assistant once.** The `frontend` container looks up `booking-assistant` at start. After `docker compose restart booking-assistant` the page can answer 502 until `frontend` is restarted too. Through nginx only `/api/chat`, `/api/chat/stream` and `/api/health` are reachable.
 - **Replies are text with a few formats.** Links in replies are not clickable by design, and the quick Yes/No buttons are a guess from the wording of the last line (a wrong guess only shows a button).
 - **No payments or user accounts.** Out of scope for the MVP.
-- **No CI, no deployment and no Ollama yet.** CI and the Railway deploy are Phase 4, postponed until the owner says go; Ollama is Phase 5. Nothing here has been run under load or by real users.
+- **CI is a test run only, with no deployment and no Ollama yet.** CI does not deploy, and it does not block a merge until the owner turns on branch protection (required status checks) in the repository settings. The eval stays manual (`make eval`), so a prompt change is not checked by CI. The Railway deploy is Phase 4, postponed until the owner says go; Ollama is Phase 5. Nothing here has been run under load or by real users.
 
 ## Questions I should expect
 

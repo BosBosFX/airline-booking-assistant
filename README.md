@@ -1,5 +1,7 @@
 # Airline booking assistant (demo)
 
+[![CI](https://github.com/BosBosFX/airline-booking-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/BosBosFX/airline-booking-assistant/actions/workflows/ci.yml)
+
 Independent demo project, not affiliated with any airline.
 
 **Aurora Air (AU)** is a made-up airline. Every flight, price, policy and person in this repo is fictional. This is an MVP demo, not production software. It has no real users.
@@ -328,6 +330,12 @@ make eval    # needs OPENAI_API_KEY in .env, costs money (about 430k chat tokens
 ```
 
 It checks retrieval, 38 golden questions and 12 conversation scenarios (3 runs each) with a real model and a judge model, and writes `booking-assistant/target/eval/report.md`. It is a measurement, not a CI gate. See [docs/evaluation.md](docs/evaluation.md) and the results in [docs/eval-results.md](docs/eval-results.md).
+
+### Continuous integration
+
+GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `make test` on every push to `main` and on every pull request: Node 26 (from `frontend/.nvmrc`), JDK 21, then the same command as above. The Maven and npm downloads are cached, and a newer push to the same branch cancels the older run. CI uses no secrets and no `.env` file, and it never runs `make eval`: that suite needs a real OpenAI key, costs money and is not deterministic, so it stays a manual measurement. To see a result, open the Actions tab (or the checks on a pull request); if the run fails, the Surefire and Failsafe reports are attached to it as the `test-reports` artifact for 7 days.
+
+CI only builds and tests: there is no deploy step. It does not block merging until branch protection (required status checks) is switched on in the repository settings. [.github/dependabot.yml](.github/dependabot.yml) opens at most one grouped pull request per month for each of Maven, npm, Docker and the actions, and skips major versions because the stack is pinned on purpose.
 
 ## Project layout
 
