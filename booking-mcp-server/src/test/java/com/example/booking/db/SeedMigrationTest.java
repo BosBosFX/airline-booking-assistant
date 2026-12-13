@@ -14,14 +14,14 @@ import org.springframework.boot.test.context.SpringBootTest;
 class SeedMigrationTest extends PostgresIntegrationTest {
 
   @Test
-  void migrationsV1AndV2AreApplied() {
+  void migrationsV1ToV3AreApplied() {
     var versions =
         jdbc.sql(
                 "SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY installed_rank")
             .query(String.class)
             .list();
 
-    assertThat(versions).containsExactly("1", "2");
+    assertThat(versions).containsExactly("1", "2", "3");
   }
 
   @Test
