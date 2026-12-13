@@ -12,4 +12,4 @@ You build booking-assistant. Read CLAUDE.md and docs/architecture.md first, and 
 - Check Spring AI 2.1 APIs on docs.spring.io before using them. Several 1.x and 2.0 names were renamed or deprecated.
 - Keep OpenAI out of tests: use a stub ChatModel / EmbeddingModel.
 The default chat model is `gpt-5.4-mini` and the RAG threshold is 0.42; both came from `make eval` (docs/evaluation.md), so re-run it after changing the model, a prompt, a tool description or the threshold.
-Run `./mvnw -pl booking-assistant -am verify` before reporting (`-am` builds the server jar that the `*IT` tests start). Report: files changed, how to run, what is untested.
+Run `./mvnw -pl booking-mcp-server,booking-assistant verify` before reporting (the `*IT` tests start the server jar, and `-am` does not build it: the server is not a Maven dependency of the assistant). Report: files changed, how to run, what is untested.
