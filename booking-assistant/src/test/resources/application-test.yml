@@ -1,6 +1,12 @@
 # For @SpringBootTest with @ActiveProfiles("test"): no OpenAI, no real MCP server.
 # The datasource comes from the Testcontainers @ServiceConnection, the MCP URL from the test.
 spring:
+  datasource:
+    hikari:
+      # Every cached test context keeps its own pool open against one shared Postgres container,
+      # and the default of 10 connections each ran it out of connections ("too many clients")
+      # once the suite had about a dozen contexts.
+      maximum-pool-size: 5
   ai:
     model:
       # The real providers are switched off; the tests register stub ChatModel beans instead.
