@@ -4,6 +4,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import org.springframework.ai.util.JacksonUtils;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -26,7 +28,14 @@ final class EmailGuard {
           + "tool result.";
 
   private static final String TOOL = "prepare_booking";
-  private static final JsonMapper JSON = JsonMapper.builder().build();
+  private static final String UNREADABLE_MESSAGE =
+      "The arguments of this call are not one valid JSON object, so the email cannot be checked. "
+          + "Call the tool again with exactly one JSON object.";
+
+  // The mapper the MCP client uses to read the arguments (ignores anything after the first JSON
+  // value). A stricter mapper here would fail on input that the client still reads, and the call
+  // would pass this guard with an email it never checked.
+  private static final JsonMapper JSON = JacksonUtils.getDefaultJsonMapper();
 
   /**
    * The model-readable error to return instead of calling the tool, if the email is not the user's.
@@ -36,7 +45,14 @@ final class EmailGuard {
     if (!TOOL.equals(toolName)) {
       return Optional.empty();
     }
-    String email = readEmail(toolInput);
+    String email;
+    try {
+      email = readEmail(JSON.readTree(toolInput));
+    } catch (RuntimeException notJson) {
+      // The client would fail on this input too; refusing here keeps the guard from depending on
+      // that.
+      return Optional.of(refusal(UNREADABLE_MESSAGE));
+    }
     if (email == null) {
       return Optional.empty();
     }
@@ -44,21 +60,17 @@ final class EmailGuard {
     // refused: a missing list must never switch the check off.
     boolean typedByUser =
         userMessages.stream().anyMatch(message -> message.toLowerCase(Locale.ROOT).contains(email));
-    if (typedByUser) {
-      return Optional.empty();
-    }
-    return Optional.of(
-        JSON.writeValueAsString(
-            Map.of("error", Map.of("code", REFUSED_CODE, "message", REFUSED_MESSAGE))));
+    return typedByUser ? Optional.empty() : Optional.of(refusal(REFUSED_MESSAGE));
+  }
+
+  private static String refusal(String message) {
+    return JSON.writeValueAsString(
+        Map.of("error", Map.of("code", REFUSED_CODE, "message", message)));
   }
 
   /** Trimmed and lower case, like the messages it is compared with; null when there is none. */
-  private static String readEmail(String toolInput) {
-    try {
-      String email = JSON.readTree(toolInput).path("email").asString("").trim();
-      return email.isEmpty() ? null : email.toLowerCase(Locale.ROOT);
-    } catch (RuntimeException notJson) {
-      return null;
-    }
+  private static String readEmail(JsonNode arguments) {
+    String email = arguments.path("email").asString("").trim();
+    return email.isEmpty() ? null : email.toLowerCase(Locale.ROOT);
   }
 }

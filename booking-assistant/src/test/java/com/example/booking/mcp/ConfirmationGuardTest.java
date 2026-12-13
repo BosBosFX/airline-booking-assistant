@@ -110,7 +110,6 @@ class ConfirmationGuardTest {
     guard.remember(result("{\"flights\":[]}"));
     guard.remember("[]");
 
-    assertThat(guard.refusal("confirm_booking", "also not json")).isEmpty();
     assertThat(guard.refusal("confirm_booking", "{}")).isEmpty();
     assertThat(guard.refusal("confirm_booking", "{\"confirmationToken\":\"\"}")).isEmpty();
   }
@@ -122,5 +121,41 @@ class ConfirmationGuardTest {
 
     assertThat(guard.refusal("confirm_booking", "{\"confirmationToken\":\"tok-plain\"}"))
         .isPresent();
+  }
+
+  /** The MCP client reads the first JSON value and ignores the rest, so the guard must too. */
+  @Test
+  void anythingAfterTheFirstJsonObjectIsIgnoredLikeTheClientDoes() {
+    var guard = new ConfirmationGuard();
+    guard.remember(PREPARED);
+
+    assertThat(guard.refusal("confirm_booking", "{\"confirmationToken\":\"tok-1\"} {}"))
+        .isPresent();
+    assertThat(guard.refusal("cancel_booking", "{\"confirmationToken\":\"tok-1\"}{\"a\":1}"))
+        .isPresent();
+  }
+
+  @Test
+  void aTokenInAResultWithTrailingTextIsStillRemembered() {
+    var guard = new ConfirmationGuard();
+    guard.remember(result("{\"confirmationToken\":\"tok-9\"} trailing"));
+    guard.remember("{\"confirmationToken\":\"tok-8\"} {}");
+
+    assertThat(guard.refusal("confirm_booking", "{\"confirmationToken\":\"tok-9\"}")).isPresent();
+    assertThat(guard.refusal("confirm_booking", "{\"confirmationToken\":\"tok-8\"}")).isPresent();
+  }
+
+  @Test
+  void argumentsThatAreNotJsonAreRefusedBecauseTheTokenCannotBeChecked() {
+    var guard = new ConfirmationGuard();
+
+    var refusal = guard.refusal("confirm_booking", "also not json");
+
+    assertThat(refusal).isPresent();
+    assertThat(refusal.get())
+        .contains("\"code\":\"USER_CONFIRMATION_REQUIRED\"")
+        .contains("valid JSON");
+    assertThat(guard.refusal("cancel_booking", "{\"confirmationToken\":")).isPresent();
+    assertThat(guard.refusal("get_booking", "also not json")).isEmpty();
   }
 }

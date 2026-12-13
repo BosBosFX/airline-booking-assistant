@@ -81,6 +81,25 @@ class EmailGuardTest {
     assertThat(guard.refusal("prepare_booking", prepare("   "), List.of())).isEmpty();
     assertThat(guard.refusal("prepare_booking", "{\"flightNumber\":\"AU101\"}", List.of()))
         .isEmpty();
-    assertThat(guard.refusal("prepare_booking", "not json", List.of())).isEmpty();
+  }
+
+  /**
+   * The MCP client reads the first JSON value and ignores the rest (for example two merged argument
+   * objects), so the guard must read the same email the server would get.
+   */
+  @Test
+  void anythingAfterTheFirstJsonObjectIsIgnoredLikeTheClientDoes() {
+    assertThat(guard.refusal("prepare_booking", prepare("x@y.com") + " {}", List.of())).isPresent();
+    assertThat(guard.refusal("prepare_booking", prepare("x@y.com") + " {}", List.of("x@y.com")))
+        .isEmpty();
+  }
+
+  @Test
+  void argumentsThatAreNotJsonAreRefusedBecauseTheEmailCannotBeChecked() {
+    var refusal = guard.refusal("prepare_booking", "not json", List.of("ada@example.com"));
+
+    assertThat(refusal).isPresent();
+    assertThat(refusal.get()).contains("\"code\":\"EMAIL_NOT_FROM_USER\"").contains("valid JSON");
+    assertThat(guard.refusal("get_booking", "not json", List.of())).isEmpty();
   }
 }

@@ -4,6 +4,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.ai.util.JacksonUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -31,7 +32,14 @@ final class ConfirmationGuard {
 
   private static final Set<String> TOOLS_THAT_USE_A_TOKEN =
       Set.of("confirm_booking", "cancel_booking");
-  private static final JsonMapper JSON = JsonMapper.builder().build();
+  private static final String UNREADABLE_MESSAGE =
+      "The arguments of this call are not one valid JSON object, so the confirmation token cannot "
+          + "be checked. Call the tool again with exactly one JSON object.";
+
+  // The mapper the MCP client uses to read the arguments (ignores anything after the first JSON
+  // value). A stricter mapper here would fail on input that the client still reads, and the call
+  // would pass this guard with a token it never saw.
+  private static final JsonMapper JSON = JacksonUtils.getDefaultJsonMapper();
 
   private final Set<String> issuedInThisRequest = ConcurrentHashMap.newKeySet();
 
@@ -40,13 +48,23 @@ final class ConfirmationGuard {
     if (!TOOLS_THAT_USE_A_TOKEN.contains(toolName)) {
       return Optional.empty();
     }
-    String token = readField(toolInput, "confirmationToken");
+    String token;
+    try {
+      token = tokenIn(JSON.readTree(toolInput));
+    } catch (RuntimeException notJson) {
+      // The client would fail on this input too; refusing here keeps the guard from depending on
+      // that.
+      return Optional.of(refusal(UNREADABLE_MESSAGE));
+    }
     if (token == null || !issuedInThisRequest.contains(token)) {
       return Optional.empty();
     }
-    return Optional.of(
-        JSON.writeValueAsString(
-            Map.of("error", Map.of("code", REFUSED_CODE, "message", REFUSED_MESSAGE))));
+    return Optional.of(refusal(REFUSED_MESSAGE));
+  }
+
+  private static String refusal(String message) {
+    return JSON.writeValueAsString(
+        Map.of("error", Map.of("code", REFUSED_CODE, "message", message)));
   }
 
   /** Notes the token in a tool result, if there is one. Called after every successful tool call. */
@@ -65,20 +83,20 @@ final class ConfirmationGuard {
   }
 
   private void rememberFromText(String text) {
-    String token = readField(text, "confirmationToken");
-    if (token != null) {
-      issuedInThisRequest.add(token);
+    try {
+      String token = tokenIn(JSON.readTree(text));
+      if (token != null) {
+        issuedInThisRequest.add(token);
+      }
+    } catch (RuntimeException notJson) {
+      // A text that is not JSON has no token.
     }
   }
 
-  private static String readField(String json, String field) {
-    try {
-      // trim(), exactly like the server's Inputs.token: it ignores spaces and newlines around the
-      // token, so " T1" books the same offer as "T1" and must count as the same token here.
-      String value = JSON.readTree(json).path(field).asString("").trim();
-      return value.isEmpty() ? null : value;
-    } catch (RuntimeException notJson) {
-      return null;
-    }
+  private static String tokenIn(JsonNode json) {
+    // trim(), exactly like the server's Inputs.token: it ignores spaces and newlines around the
+    // token, so " T1" books the same offer as "T1" and must count as the same token here.
+    String value = json.path("confirmationToken").asString("").trim();
+    return value.isEmpty() ? null : value;
   }
 }
