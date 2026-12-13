@@ -389,6 +389,26 @@ describe('errors', () => {
     expect(inList().getByText('BOOKING_SERVICE_UNAVAILABLE corr-503')).toBeInTheDocument();
   });
 
+  it('shows a 429 problem from nginx like any other problem', async () => {
+    // The rate limit answers before the request reaches the assistant (docs/ui.md section 6).
+    mockFetch(
+      problemResponse(429, {
+        title: 'Too Many Requests',
+        status: 429,
+        detail: 'Too many requests from your network address. Please wait a few seconds and try again.',
+        instance: '/api/chat/stream',
+        code: 'RATE_LIMITED',
+        correlationId: 'corr-429',
+      }),
+    );
+    const user = await openWidget();
+    await typeAndSend(user, 'Hi');
+    await findInList(
+      'Too many requests from your network address. Please wait a few seconds and try again.',
+    );
+    expect(inList().getByText('RATE_LIMITED corr-429')).toBeInTheDocument();
+  });
+
   it('shows each field of a validation error', async () => {
     mockFetch(
       problemResponse(400, {
