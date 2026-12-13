@@ -6,6 +6,14 @@ spring:
       embedding: openai
     openai:
       api-key: ${OPENAI_API_KEY}
+      # Set on purpose: the SDK's defaults are 60 s and 3 retries, so one model call could take
+      # 4 minutes and nginx would give up long before. 30 s covers a slow tool-calling answer;
+      # one retry rides out a single dropped connection or a 429/5xx.
+      # These two keys apply to the chat and the embedding client alike, and to every attempt.
+      # The SDK is the only retry layer: spring.ai.retry.* is not used by the OpenAI models in
+      # Spring AI 2.1 (and its auto-configuration is not even active here), so leave it alone.
+      timeout: 30s
+      max-retries: 1
       chat:
         # GPT-5 models reject a temperature, so none is set (nothing in the code depends on the model name).
         model: ${OPENAI_CHAT_MODEL:gpt-5.4-mini}

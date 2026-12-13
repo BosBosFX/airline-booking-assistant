@@ -177,16 +177,23 @@ Look at: `docs/ui.md` section 4, `frontend/src/api/sse.ts`, `frontend/src/api/ch
 | RAG: top 4 chunks, similarity at least 0.42, chunk size 600 tokens, overlap 40 | `application.yml` of the assistant, `KnowledgeIngestionService` |
 | Session time-to-live 7 days; after 20 turns the model gets the last 10 | `application.yml`, `ChatClientConfig` |
 | MCP client timeout 30 s; streaming request timeout 120 s | `application.yml` of the assistant |
-| nginx read timeout for the stream 130 s (longer than the assistant's 120 s) | `frontend/nginx/templates/default.conf.template` |
+| OpenAI call timeout 30 s, 1 retry (chat and embedding) | `application-openai.yml` |
+| nginx read timeout 130 s for `/api/chat` and the stream (longer than the assistant's 120 s) | `frontend/nginx/templates/default.conf.template` |
 | Frontend ports: 3000 (compose, nginx), 5173 (Vite dev server) | `docker-compose.yml`, `frontend/vite.config.ts` |
 
 No performance numbers are given, because none were measured.
 
 ### 26. CI runs the same `make test` as my laptop
 
-One GitHub Actions job on `ubuntu-latest` sets up JDK 21 and Node 26 and runs `make test` on every push to `main` and every pull request. Docker is already installed on that runner, so the Testcontainers tests run as they do locally, and there are no secrets: the tests use a stub model. I call the Makefile and not a copy of its steps in YAML, so CI and the README cannot drift apart. The real-model eval is never run in CI, because it costs money and varies from run to run. Dependabot opens one grouped monthly pull request per ecosystem and skips major versions for Maven, npm and Docker, because the stack is pinned on purpose; the actions get major bumps, since a `@v7` tag can only move that way (the temurin images are floating tags until they are pinned, so there is nothing to bump yet). The trade-off is one slow job (about as long as `make test` locally, no parallel jobs), and a Dependabot update still needs a human to read it.
+One GitHub Actions job on `ubuntu-latest` sets up JDK 21 and Node 26 and runs `make test` on every push to `main` and every pull request. Docker is already installed on that runner, so the Testcontainers tests run as they do locally, and there are no secrets: the tests use a stub model. I call the Makefile and not a copy of its steps in YAML, so CI and the README cannot drift apart. The real-model eval is never run in CI, because it costs money and varies from run to run. There is no Dependabot: I tried it, and on its first run it proposed nginx 1.31 (the mainline branch, not the stable one I pinned) and a Maven minor bump days before a demo. I pin every version on purpose, with the date I checked it, and update by hand, one change at a time, with `make test` and CI as the safety net. The trade-off is one slow job (about as long as `make test` locally, no parallel jobs), and I have to remember to check for security fixes myself.
 
-Look at: `.github/workflows/ci.yml`, `.github/dependabot.yml`, README section "Continuous integration".
+Look at: `.github/workflows/ci.yml`, README section "Continuous integration".
+
+### 27. The timeouts are nested, and nginx is the outermost
+
+I found that the OpenAI settings were left at hidden defaults: the SDK waits 60 s and retries 3 times, so one model call could take 4 minutes while nginx gave the user a 504 after 60 s and the assistant went on. Now `application-openai.yml` sets 30 s and 1 retry for the chat and the embedding call, and nginx waits 130 s for `/api/chat` like for the stream. I read the 2.1.0 jars to be sure there is one retry layer: the SDK's. `spring.ai.retry.*` (10 attempts) is not used by the OpenAI models, so the attempts do not multiply; a test runs the real client against a fake server that never answers and counts 2 requests, and it turns red when the setting is removed (mutation check: with `max-retries` deleted, the chat and the embedding test fail with 4 requests instead of 2, and the stream test runs into its 10 s wait). A timeout reaches the user as the existing `MODEL_UNAVAILABLE` (502). The trade-off is that the timeout is for the whole call, so a streamed answer longer than 30 s is cut, and that a whole turn is not bounded: rounds x (30 s x 2 attempts), plus the tool calls, can pass 130 s in theory. I did not add an overall deadline. If nginx gives up first, the turn finishes anyway, which is safe for bookings because confirm and cancel are idempotent by token, and the reply is in Session Memory. The log can look odd if the user types again before the old turn ends (two calls on one session, a tool call recorded without a result).
+
+Look at: `application-openai.yml`, `frontend/nginx/templates/default.conf.template`, `OpenAiTimeoutIntegrationTest`, `docs/architecture.md` "Timeouts and retries".
 
 ## Honest limitations
 
