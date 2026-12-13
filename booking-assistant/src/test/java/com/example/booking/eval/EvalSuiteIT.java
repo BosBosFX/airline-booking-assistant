@@ -55,10 +55,10 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * The opt-in evaluation with the REAL OpenAI models. It is not a unit test: a model is not
  * deterministic, costs money and needs a key, so it is tagged {@code eval}, left out of {@code
- * ./mvnw verify}, and run with {@code ./mvnw -pl booking-assistant -am verify -Peval} (see
- * docs/evaluation.md). Everything else is the real stack: the application as shipped (openai
- * profile, its chat model, embedding model, vector table, prompts and similarity threshold), the
- * real booking-mcp-server and Postgres. Only the test code is added.
+ * ./mvnw verify}, and run with {@code ./mvnw -pl booking-mcp-server,booking-assistant verify
+ * -Peval} (see docs/evaluation.md). Everything else is the real stack: the application as shipped
+ * (openai profile, its chat model, embedding model, vector table, prompts and similarity
+ * threshold), the real booking-mcp-server and Postgres. Only the test code is added.
  *
  * <p>The test methods only record what they measure. The last one compares the rates with the
  * thresholds, so one bad question never hides the others, and the report is written either way.

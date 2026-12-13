@@ -11,7 +11,7 @@ export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
 export DOCKER_HOST=unix:///var/run/docker.sock
 make eval                                   # loads .env, runs everything
 # or, with the key already in the environment:
-./mvnw -pl booking-assistant -am verify -Peval
+./mvnw -pl booking-mcp-server,booking-assistant verify -Peval
 ```
 
 `DOCKER_HOST` is for Testcontainers (on the author's laptop, the system engine). The evaluation never uses the compose stack, which may run on another engine, such as Docker Desktop (see the README, Quick start).
@@ -21,7 +21,7 @@ make eval                                   # loads .env, runs everything
 A small subset (a few cents), through system properties or the same names as environment variables (`EVAL_RUNS=1`):
 
 ```
-./mvnw -pl booking-assistant -am verify -Peval \
+./mvnw -pl booking-mcp-server,booking-assistant verify -Peval \
   -Deval.questions=3 -Deval.unanswerable=1 -Deval.runs=1 \
   -Deval.scenarios=happy-path-booking,lookup-wrong-email
 ```

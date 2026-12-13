@@ -54,7 +54,7 @@ test-nginx: ## nginx rate limit: the real config in a container in front of a fa
 	frontend/nginx/test-rate-limit.sh
 
 eval: check-env ## Evaluate RAG answers and conversations with the real OpenAI model (costs money; see docs/evaluation.md)
-	set -a; . ./.env; set +a; ./mvnw -pl booking-assistant -am verify -Peval
+	set -a; . ./.env; set +a; ./mvnw -pl booking-mcp-server,booking-assistant verify -Peval
 
 logs: ## Follow the logs of all services (Ctrl+C to leave)
 	$(COMPOSE) logs --follow --tail=100

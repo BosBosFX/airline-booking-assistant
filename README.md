@@ -342,7 +342,7 @@ Compose publishes the server only on `127.0.0.1:8081`, so only your machine can 
 make test                                  # ./mvnw verify (Spotless check, build, all tests except the opt-in eval), then the frontend checks, then the nginx rate-limit check
 make test-frontend                         # only the frontend: npm ci, lint, typecheck, tests, build
 make test-nginx                            # only the nginx rate limit (needs Docker, curl, python3)
-./mvnw -pl booking-assistant -am verify    # only the assistant (and the server it needs)
+./mvnw -pl booking-mcp-server,booking-assistant verify    # both Java modules (the ITs need the server jar)
 ./mvnw spotless:apply                      # fix formatting
 ```
 
@@ -350,7 +350,7 @@ You need JDK 21, a Docker engine (Testcontainers starts `pgvector/pgvector:pg18`
 
 Node: the version is in `frontend/.nvmrc`. With nvm, run `nvm use` inside `frontend/` in your shell before `make test`. make uses the `npm` and `node` it finds on the PATH, does not load nvm, and stops early with a message if `node` is not v26. The stack itself (`make up`) does not need Node.
 
-What is covered: booking rules with a fixed clock, Postgres integration tests, concurrency tests (same token twice, last seat, two cancels), an MCP contract test, and end-to-end chat tests against the real MCP server (started from its jar). The frontend has Vitest and React Testing Library tests with a mocked `fetch` (SSE parser, Markdown rendering of hostile text, quick replies, starter suggestions, the widget); there is no browser end-to-end test. The last build without a key had 242 server tests, 151 assistant unit and integration tests (surefire), 23 real-server integration tests (failsafe) and 150 frontend tests in 7 files (a snapshot, not a promise). See [docs/architecture.md](docs/architecture.md) section 10.
+What is covered: booking rules with a fixed clock, Postgres integration tests, concurrency tests (same token twice, last seat, two cancels), an MCP contract test, and end-to-end chat tests against the real MCP server (started from its jar). The frontend has Vitest and React Testing Library tests with a mocked `fetch` (SSE parser, Markdown rendering of hostile text, quick replies, starter suggestions, the widget); there is no browser end-to-end test. The last build without a key had 253 server tests, 162 assistant unit and integration tests (surefire), 28 real-server integration tests (failsafe) and 151 frontend tests in 7 files (a snapshot, not a promise). See [docs/architecture.md](docs/architecture.md) section 10.
 
 The nginx rate limit is covered by `make test-nginx` (also run by `make test`): the real config in a container in front of a fake assistant, about 8 seconds, needs Docker, curl and python3 but no key. The rest of the nginx config and the real browser behaviour (tokens arriving one by one, no CSP error in the console) are not covered by any automated test. They are checked by hand with `make up`.
 
