@@ -73,7 +73,7 @@ class EvalScenarioSetupIT {
       DB.sql(
               """
               INSERT INTO booking.outbox_event (aggregate_type, aggregate_id, event_type, event_version, payload, created_at)
-              VALUES ('SupportTicket', 'T-EVAL22', 'SupportTicketCreated', 1, '{}', now())
+              VALUES ('support_ticket', 'T-EVAL22', 'support_ticket.created', 1, '{}', now())
               """)
           .update();
 

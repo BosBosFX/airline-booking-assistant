@@ -71,7 +71,10 @@ public class McpToolCallbacks implements ToolCallbackProvider {
           "confirm_booking",
           "cancel_booking");
 
-  /** Long enough for a restart blip or a dropped connection to clear, short enough to be unseen. */
+  /**
+   * Covers a dropped or stale connection, which a new request replaces at once. It does not cover a
+   * server restart: that refuses connections for seconds, longer than this pause.
+   */
   private static final long RETRY_PAUSE_MILLIS = 300;
 
   private final ToolCallbackProvider delegate;
@@ -169,7 +172,16 @@ public class McpToolCallbacks implements ToolCallbackProvider {
             throw first;
           }
           retried = true;
-          result = call.get();
+          try {
+            result = call.get();
+          } catch (RuntimeException second) {
+            // Both failures show up in the log of the 503. A delegate may throw the same instance
+            // twice, and an exception cannot suppress itself.
+            if (second != first) {
+              second.addSuppressed(first);
+            }
+            throw second;
+          }
         }
         guard.remember(result);
         return result;

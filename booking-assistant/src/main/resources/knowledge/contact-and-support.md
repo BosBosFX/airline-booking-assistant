@@ -23,4 +23,4 @@ Customer support sends a first reply by email within 2 working days. This time i
 
 ## After the ticket is created
 
-The user gets a ticket reference that starts with T- followed by six characters, for example T-4KX9QP. Keep it for any follow-up. The booking assistant cannot see the status of a ticket yet.
+The user gets a ticket reference that starts with T- followed by six characters. Keep it for any follow-up. The booking assistant cannot see the status of a ticket yet.

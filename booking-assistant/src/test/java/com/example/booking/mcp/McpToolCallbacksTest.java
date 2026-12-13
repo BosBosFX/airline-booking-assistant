@@ -12,14 +12,16 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.slf4j.MDC;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.definition.ToolDefinition;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
-@org.junit.jupiter.api.extension.ExtendWith(
-    org.springframework.boot.test.system.OutputCaptureExtension.class)
+@ExtendWith(OutputCaptureExtension.class)
 class McpToolCallbacksTest {
 
   private static ToolCallback tool(String name, java.util.function.Function<String, String> body) {
@@ -145,7 +147,7 @@ class McpToolCallbacksTest {
 
   @Test
   void aRefusedCallNeverReachesTheServerAndIsLoggedWithItsCodeButNotTheToken(
-      org.springframework.boot.test.system.CapturedOutput output) {
+      CapturedOutput output) {
     java.util.List<String> reachedTheServer = new java.util.ArrayList<>();
     String prepared =
         "[{\"type\":\"text\",\"text\":\"{\\\"confirmationToken\\\":\\\"tok-secret-1\\\"}\"}]";
@@ -183,7 +185,7 @@ class McpToolCallbacksTest {
 
   @Test
   void prepareBookingWithAnEmailTheUserNeverWroteIsRefusedAndLoggedWithItsCodeOnly(
-      org.springframework.boot.test.system.CapturedOutput output) {
+      CapturedOutput output) {
     List<String> reachedTheServer = new ArrayList<>();
     ToolCallbackProvider provider =
         new McpToolCallbacks(() ->
@@ -307,8 +309,7 @@ class McpToolCallbacksTest {
   }
 
   @Test
-  void aDroppedConnectionIsRetriedOnceAndTheSecondResultIsReturned(
-      org.springframework.boot.test.system.CapturedOutput output) {
+  void aDroppedConnectionIsRetriedOnceAndTheSecondResultIsReturned(CapturedOutput output) {
     AtomicInteger calls = new AtomicInteger();
     ToolCallback search =
         new McpToolCallbacks(
@@ -323,8 +324,7 @@ class McpToolCallbacksTest {
   }
 
   @Test
-  void aCallThatNeededNoRetryHasNoRetryInItsLogLine(
-      org.springframework.boot.test.system.CapturedOutput output) {
+  void aCallThatNeededNoRetryHasNoRetryInItsLogLine(CapturedOutput output) {
     // A tool name no other test uses: the captured output holds the log lines of the whole class.
     ToolCallback list =
         new McpToolCallbacks(() -> new ToolCallback[] {tool("list_bookings_by_email", in -> "x")})
@@ -338,16 +338,19 @@ class McpToolCallbacksTest {
   }
 
   @Test
-  void twoDroppedConnectionsAre503AfterTwoCallsAndTheLogSaysRetry(
-      org.springframework.boot.test.system.CapturedOutput output) {
+  void twoDroppedConnectionsAre503AfterTwoCallsAndTheLogSaysRetry(CapturedOutput output) {
     AtomicInteger calls = new AtomicInteger();
+    RuntimeException first = dropped();
+    RuntimeException second = dropped();
     ToolCallback confirm =
-        new McpToolCallbacks(() ->
-            new ToolCallback[] {flaky("confirm_booking", calls, "booked", dropped(), dropped())})
+        new McpToolCallbacks(
+                () -> new ToolCallback[] {flaky("confirm_booking", calls, "booked", first, second)})
             .getToolCallbacks()[0];
 
     assertThatThrownBy(() -> confirm.call("{}"))
-        .isInstanceOf(BookingServiceUnavailableException.class);
+        .isInstanceOf(BookingServiceUnavailableException.class)
+        .hasCause(second);
+    assertThat(second.getSuppressed()).containsExactly(first);
 
     assertThat(calls).hasValue(2);
     assertThat(output.getAll())
@@ -369,8 +372,7 @@ class McpToolCallbacksTest {
   }
 
   @Test
-  void aTicketIsNeverRetriedBecauseItIsNotIdempotent(
-      org.springframework.boot.test.system.CapturedOutput output) {
+  void aTicketIsNeverRetriedBecauseItIsNotIdempotent(CapturedOutput output) {
     AtomicInteger calls = new AtomicInteger();
     ToolCallback ticket =
         new McpToolCallbacks(
