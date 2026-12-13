@@ -1,6 +1,8 @@
 package com.example.booking.chat;
 
 import com.example.booking.mcp.McpToolCallbacks;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
 import org.springframework.ai.session.SessionService;
@@ -28,13 +30,15 @@ class ChatClientConfig {
       SessionService sessionService,
       QuestionAnswerAdvisor policyAdvisor,
       ObjectProvider<ToolCallbackProvider> toolProviders,
+      MeterRegistry meterRegistry,
+      ObservationRegistry observationRegistry,
       @Value("classpath:prompts/system.st") Resource systemPrompt) {
     // The tools are not listed here. The MCP client starter exposes the server's tools as a
     // ToolCallbackProvider, and the provider asks the server on the first request.
     ToolCallbackProvider[] tools =
         toolProviders
             .orderedStream()
-            .map(McpToolCallbacks::new)
+            .map(provider -> new McpToolCallbacks(provider, meterRegistry, observationRegistry))
             .toArray(ToolCallbackProvider[]::new);
     return builder
         .defaultSystem(systemPrompt)
