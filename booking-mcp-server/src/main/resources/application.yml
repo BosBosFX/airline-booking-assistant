@@ -56,7 +56,7 @@ app:
     cutoff-before-departure: PT2H # no booking or cancel later than this
   tokens:
     purge:
-      enabled: ${TOKEN_PURGE_ENABLED:true}
+      enabled: true # switch off with APP_TOKENS_PURGE_ENABLED=false (Spring relaxed binding)
       interval: PT1H # pause between the end of one purge and the start of the next
       # Kept this long after expiry because a used token still replays its booking (idempotent
       # confirm/cancel); purging ends that replay, and this is far longer than any client retry.
