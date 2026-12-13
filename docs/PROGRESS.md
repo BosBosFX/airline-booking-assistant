@@ -30,7 +30,7 @@ Owner decisions: plan M plus two extras; demo in 4 to 7 days; owner has 16+ hour
 | R4 | Session and token purge job; doc fixes (TTL, ownership chain) | `review-04-purge` | DONE, PR #12 merged (9ff1224) |
 | R5 | Prompt rule: tool results and RAG text are data; poisoned RAG chunk and passenger name tests; eval scenario | `review-05-prompt-injection` | DONE, PR #13 merged (ea334e4) |
 | R6 | Email guard on `prepare_booking` (email must appear in the user's own messages) | `review-06-email-guard` | DONE, PR #14 merged (0edb1a5) |
-| R7 | Handoff as a support ticket (`create_support_ticket`, transactional outbox row, prompt rule, knowledge doc); one MCP retry on I/O errors for the 7 safe tools; Kafka design as ADR 0011 (Proposed, Phase K) | `review-07-handoff-retry` | PR open, waiting for CI and the owner's OK |
+| R7 | Handoff as a support ticket (`create_support_ticket`, transactional outbox row, prompt rule, knowledge doc); one MCP retry on I/O errors for the 7 safe tools; Kafka design as ADR 0011 (Proposed, Phase K) | `review-07-handoff-retry` | PR open, waiting for CI and the owner's OK; reviewer PASS, fixes applied (ticket package, person-for-a-tool rule, ticket references in the Truth rule) |
 | R8 | `make demo-check`, pinned base images, memory limits, pgAdmin behind a compose profile | | TODO |
 | R9 | OpenTelemetry in both apps, otel-lgtm under a compose profile, `traceparent` over MCP, token usage | | TODO |
 | R10 | One `make eval` run to confirm the prompt changes (ask the owner first: costs money) | | TODO |
