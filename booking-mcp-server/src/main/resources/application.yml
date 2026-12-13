@@ -54,3 +54,10 @@ app:
   booking:
     token-ttl: PT10M
     cutoff-before-departure: PT2H # no booking or cancel later than this
+  tokens:
+    purge:
+      enabled: ${TOKEN_PURGE_ENABLED:true}
+      interval: PT1H # pause between the end of one purge and the start of the next
+      # Kept this long after expiry because a used token still replays its booking (idempotent
+      # confirm/cancel); purging ends that replay, and this is far longer than any client retry.
+      after: PT24H
