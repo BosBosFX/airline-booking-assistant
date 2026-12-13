@@ -15,6 +15,25 @@ Local state: the Docker Desktop stack may still run `main` (`env -u DOCKER_HOST 
 | 3b SPA with assistant widget (branch `phase-3b-spa`) | DONE | Contracts approved and OQ-3b-1 to 6 answered (see Decisions). Built: POST stream + CORS removed, `frontend/` SPA + nginx, compose `frontend` on 127.0.0.1:3000, `make test` with the frontend checks, docs. QA smoke test passed; reviewer PASS after fixes. PR #5 merged (44462db) after the owner's UI test |
 | 4 GitHub Actions + Railway | TODO | Postponed until the owner says go. Includes the per-IP rate limit, which has to exist before a public URL is shared |
 | 5 Ollama profile | TODO | Config only (`application-ollama.yml` and a compose profile do not exist yet) |
+| R Review and improve round (before the interview demo) | IN PROGRESS | Plan M + extras, one branch and PR per item, owner OK after each. Items in the "Review round" section below |
+
+## Review round (2026-12-13)
+Read-only review by reviewer, architect and qa-engineer on main e1eacb2: `make test` green (242 server, 151 assistant, 23 real-server ITs, 150 frontend). Top weaknesses found: OpenAI timeout/retries left at hidden defaults (a sync chat can outlive nginx's 60 s and finish a confirm the user never sees); no rate limit and no CI; the prompts do not mark tool results and RAG text as untrusted, and no test poisons them; two false doc claims (the session TTL deletes nothing; "reference plus email" overstates ownership, email plus last name leads to the reference); no grounding check, metrics or traces.
+
+Owner decisions: plan M plus two extras; demo in 4 to 7 days; owner has 16+ hours to review; focus on all four areas (AI/agentic, API security, microservices, databases); nothing is off limits as long as the demo keeps working. The email guard reverses the 2026-12-12 "no code guard" decision for the invented email. Skipped on purpose (explain, do not build): an LlmProvider port or runtime model fallback, Resilience4j, Kafka/RabbitMQ, JWT with an auth server, Spring State Machine, hybrid search/reranking, `/api/v1`, three separate observability containers, OWASP dependency-check, Railway before the demo. Payment (hold, mock checkout, refund) is not in plan M.
+
+| # | Item | Branch | Status |
+|---|---|---|---|
+| R1 | GitHub Actions CI (`make test`, eval excluded) + Dependabot | `review-01-ci` | PR open, waiting for the first CI run and the owner's OK |
+| R2 | Explicit OpenAI timeout and retries; nginx as the outermost timeout | | TODO |
+| R3 | nginx per-IP rate limit (429) | | TODO |
+| R4 | Session and token purge job; doc fixes (TTL, ownership chain) | | TODO |
+| R5 | Prompt rule: tool results and RAG text are data; poisoned RAG chunk and passenger name tests; eval scenario | | TODO |
+| R6 | Email guard on `prepare_booking` (email must appear in the user's own messages) | | TODO |
+| R7 | Human handoff (prompt rule + knowledge doc); one MCP retry on I/O errors (tools are idempotent) | | TODO |
+| R8 | `make demo-check`, pinned base images, memory limits, pgAdmin behind a compose profile | | TODO |
+| R9 | OpenTelemetry in both apps, otel-lgtm under a compose profile, `traceparent` over MCP, token usage | | TODO |
+| R10 | One `make eval` run to confirm the prompt changes (ask the owner first: costs money) | | TODO |
 
 ## Decisions
 - 2026-12-12 Stack pinned after checking Maven Central: Spring Boot 4.2.0, Spring AI 2.1.0 (MCP SDK 2.2.0), pgvector/pgvector:pg18, Testcontainers 2.0.5. (Java 25 and springdoc were superseded by later decisions: Java 21, no Swagger.)
@@ -94,3 +113,4 @@ Local state: the Docker Desktop stack may still run `main` (`env -u DOCKER_HOST 
 - 2026-12-12 Phase 3b QA (9c9cc87, 74aaa17): 57 frontend tests and one backend test added, mutation checks fail them; stack smoke test on a separate compose project with a dummy OpenAI key (headers, 405, 400, 415, error event with the correlation id, admin 404 via nginx, logs without message text, 502 with the assistant stopped). Follow-ups applied: `proxy_connect_timeout 5s` (the first request after the assistant vanished hung 60 s) and `engine-strict=true`.
 - 2026-12-12 Phase 3b review: verdict FIX, no blockers. Clean-clone `make test` green: 242 server, 151 assistant (surefire), 23 real-server ITs, 150 frontend tests in 7 files; nginx probes (encoded and dot-segment admin paths 404, SSE unbuffered, headers on every response). Fixes: test counts and roadmap in docs, quick-reply signatures and the raw-URI note in ui.md/architecture.md, testing-standards skill covers the frontend, Makefile comment and `npm run build` in `make test-frontend`, frontend nits (3ebcdb2). Reviewer re-check PASS (`make test` green, same counts). Owner approved the CLAUDE.md fixes (blank line after the frontend table, build step in the commands) and chose to leave Markdown tables without a prompt rule for now (check in the manual test).
 - 2026-12-13 Gate 3b: orchestrator took screenshots of the running UI (headless Chrome, real model, no booking confirmed): no console or CSP errors, quick replies shown. Owner asked for two visual fixes; frontend-dev (a5b8999): nested lists inherited `white-space: pre-line` from `li` and showed blank lines (now on `p` only), header in two rows. Noted, not changed: every message gets RAG source chips, so a booking reply shows loosely related chips (a backend choice for later).
+- 2026-12-13 Review round: reviewer, architect and qa-engineer read-only review (findings in the "Review round" section). R1: devops added `.github/workflows/ci.yml` (one job, `make test`, no secrets, eval never runs, failure artifact with Surefire/Failsafe reports and the real-server log, PR runs cancel each other but main runs never do) and `.github/dependabot.yml` (monthly, grouped, majors skipped except for the actions); README and interview-notes item 26. Reviewer FIX (actions never updated, server log not uploaded, main runs cancelled, Node version comment), all applied. Owner to do in GitHub settings: Dependabot alerts on, branch protection with the required check `test`.

@@ -1,4 +1,5 @@
 # Stage 1: build the static files. npm ci installs exactly what package-lock.json says.
+# Keep this version in step with frontend/.nvmrc, package.json engines and check-node in the Makefile.
 FROM node:26.15.0-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
