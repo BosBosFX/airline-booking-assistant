@@ -5,7 +5,8 @@
 #   export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
 #   export DOCKER_HOST=unix:///var/run/docker.sock
 #
-# `make test` also runs the frontend checks with `npm` from the PATH: Node 26 (frontend/.nvmrc).
+# `make test` also runs the frontend checks with `npm` from the PATH: Node 26 (frontend/.nvmrc),
+# and the nginx rate-limit check (frontend/nginx/test-rate-limit.sh), which needs Docker and curl.
 # With nvm, run `nvm use` in frontend/ in your shell first (make does not load nvm itself).
 #
 # `make up` and the other compose targets use whichever engine the docker CLI points to. On a
@@ -16,7 +17,7 @@
 
 COMPOSE := docker compose
 
-.PHONY: help up down test test-frontend eval logs ingest reset check-env check-node
+.PHONY: help up down test test-frontend test-nginx eval logs ingest reset check-env check-node
 .DEFAULT_GOAL := help
 
 help: ## List the commands
@@ -41,12 +42,16 @@ up: check-env ## Build the images and start everything; returns when all service
 down: ## Stop and remove the containers (the database volume is kept)
 	$(COMPOSE) down
 
-test: check-node ## Backend (./mvnw verify, no eval) then the frontend checks
+test: check-node ## Backend (./mvnw verify, no eval), the frontend checks, then the nginx rate-limit check
 	./mvnw verify
 	$(MAKE) test-frontend
+	$(MAKE) test-nginx
 
 test-frontend: check-node ## Frontend only: npm ci, lint, typecheck, tests, build
 	cd frontend && npm ci && npm run lint && npm run typecheck && npm test && npm run build
+
+test-nginx: ## nginx rate limit: the real config in a container in front of a fake assistant (needs Docker, no key, ~10 s)
+	frontend/nginx/test-rate-limit.sh
 
 eval: check-env ## Evaluate RAG answers and conversations with the real OpenAI model (costs money; see docs/evaluation.md)
 	set -a; . ./.env; set +a; ./mvnw -pl booking-assistant -am verify -Peval
