@@ -56,8 +56,12 @@ public final class RealMcpServer implements AutoCloseable {
     try {
       Files.createDirectories(logFile.getParent());
       Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+      // UTC like the containers: the seed dates flights from CURRENT_DATE, and the JDBC driver sets
+      // the session time zone from the JVM's. On a machine east of UTC the seed's "today" would be
+      // a day ahead of the tests' UTC date for part of the night, and every flight a day off.
       ProcessBuilder builder =
-          new ProcessBuilder(java.toString(), "-Xmx256m", "-jar", jar.toString())
+          new ProcessBuilder(
+                  java.toString(), "-Xmx256m", "-Duser.timezone=UTC", "-jar", jar.toString())
               .redirectErrorStream(true)
               .redirectOutput(logFile.toFile());
       // Same variable names as the deployed server (see its application.yml and .env.example).
