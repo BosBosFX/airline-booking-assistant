@@ -30,7 +30,7 @@ import tools.jackson.databind.json.JsonMapper;
 public final class RealMcpServer implements AutoCloseable {
 
   /** One server log line, reduced to the fields the tests look at. */
-  public record LogEntry(String level, String message, String correlationId) {}
+  public record LogEntry(String level, String message, String correlationId, String traceId) {}
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -56,12 +56,22 @@ public final class RealMcpServer implements AutoCloseable {
     try {
       Files.createDirectories(logFile.getParent());
       Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+      // The two management flags keep the child's OTLP exporters off, whatever OTEL_* variables
+      // the developer's shell has (Boot maps OTEL_EXPORTER_OTLP_ENDPOINT). Propagation stays on,
+      // so the server still continues the trace it receives and logs its traceId.
+      //
       // UTC like the containers: the seed dates flights from CURRENT_DATE, and the JDBC driver sets
       // the session time zone from the JVM's. On a machine east of UTC the seed's "today" would be
       // a day ahead of the tests' UTC date for part of the night, and every flight a day off.
       ProcessBuilder builder =
           new ProcessBuilder(
-                  java.toString(), "-Xmx256m", "-Duser.timezone=UTC", "-jar", jar.toString())
+                  java.toString(),
+                  "-Xmx256m",
+                  "-Duser.timezone=UTC",
+                  "-jar",
+                  jar.toString(),
+                  "--management.tracing.export.otlp.enabled=false",
+                  "--management.otlp.metrics.export.enabled=false")
               .redirectErrorStream(true)
               .redirectOutput(logFile.toFile());
       // Same variable names as the deployed server (see its application.yml and .env.example).
@@ -170,7 +180,8 @@ public final class RealMcpServer implements AutoCloseable {
       return new LogEntry(
           node.path("log").path("level").asString(""),
           node.path("message").asString(""),
-          node.path("correlationId").asString(null));
+          node.path("correlationId").asString(null),
+          node.path("traceId").asString(null));
     } catch (RuntimeException e) {
       return null;
     }
