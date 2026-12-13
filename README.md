@@ -18,8 +18,8 @@ It is two Spring Boot apps, one Postgres and a small web page (React behind ngin
 
 | Part | Role | Who can reach it |
 |---|---|---|
-| `frontend` | Landing page for Aurora Air with the assistant as a chat widget. nginx serves the files and forwards `/api/chat`, `/api/chat/stream` and `/api/health` to the assistant | Compose publishes it on `127.0.0.1:3000` only (no login or rate limit yet) |
-| `booking-assistant` | Chat API, conversation memory, RAG, MCP client | Public app, port 8080. Compose publishes it on `127.0.0.1` only (no login or rate limit yet) |
+| `frontend` | Landing page for Aurora Air with the assistant as a chat widget. nginx serves the files and forwards `/api/chat`, `/api/chat/stream` and `/api/health` to the assistant | Compose publishes it on `127.0.0.1:3000` only (no login; nginx limits the chat per IP, see [Rate limit](#rate-limit)) |
+| `booking-assistant` | Chat API, conversation memory, RAG, MCP client | Public app, port 8080. Compose publishes it on `127.0.0.1` only (no login, and no rate limit on this port: the limit is in nginx) |
 | `booking-mcp-server` | Owns flights and bookings, applies the booking rules, exposes 7 MCP tools. MCP only: no REST API, no Swagger | Private network, needs an `X-API-Key` header |
 | Postgres 18 + pgvector | One database `airline`, schema `booking` and schema `assistant`, one DB user per app | Published on `127.0.0.1:5432` only (local tools) |
 
@@ -100,8 +100,9 @@ Two Docker engines on one machine (the author's laptop has Docker Desktop and th
 | `make logs` | Follow the logs of all services |
 | `make down` | Stop and remove the containers. The database volume is kept |
 | `make reset` | Delete the database volume and start fresh (new 30-day seed, documents ingested again) |
-| `make test` | `./mvnw verify` (format check, build, all tests except the opt-in eval), then the frontend checks. Needs Node 26 (see below) |
+| `make test` | `./mvnw verify` (format check, build, all tests except the opt-in eval), the frontend checks, then the nginx rate-limit check. Needs Node 26 (see below) |
 | `make test-frontend` | Only the frontend: `npm ci`, lint, typecheck, tests, build. Needs Node 26 |
+| `make test-nginx` | Only the nginx rate-limit check (real config, fake assistant, no key, about 10 s). Needs Docker, curl and python3 |
 | `make eval` | Opt-in real-model evaluation (OpenAI), costs money, see [docs/evaluation.md](docs/evaluation.md) |
 | `make help` | List the commands |
 
@@ -283,11 +284,40 @@ curl -sS -X POST http://localhost:8080/api/chat -H 'Content-Type: application/js
 | 400 | `VALIDATION_ERROR` | Bad body, bad UUID, empty or too long message (max 2000), unknown JSON field |
 | 401 | `UNAUTHORIZED` | Missing or wrong `X-Admin-Key` |
 | 404 | `NOT_FOUND` | Unknown path |
+| 429 | `RATE_LIMITED` | Too many requests from your address. Sent by nginx on port 3000 only, with a `Retry-After` header |
 | 502 | `MODEL_UNAVAILABLE` | OpenAI failed, timed out, or the key is missing or wrong |
 | 503 | `BOOKING_SERVICE_UNAVAILABLE` | The MCP server cannot be reached |
 | 500 | `INTERNAL_ERROR` | Anything else. Details only in the server log |
 
 A wrong HTTP method (405) or media type (415) keeps its status and also uses `VALIDATION_ERROR`.
+
+## Rate limit
+
+`/api/chat` and `/api/chat/stream` spend the OpenAI key, so nginx (port 3000) limits them per client IP: 10 requests per minute for both together, with a burst of 5. In practice, six requests in a row pass, then one every 6 s. The 7th gets `429` with the code `RATE_LIMITED` and a `Retry-After: 6` header, in the same problem format as the other errors. `/api/health` and the web page are not limited. The numbers and the reasons are in `frontend/nginx/templates/default.conf.template`.
+
+You can see it without spending a cent: a body that the assistant rejects with 400 never reaches the model.
+
+```bash
+for i in $(seq 1 10); do
+  curl -s -o /dev/null -w "$i: %{http_code}\n" -X POST http://localhost:3000/api/chat \
+    -H 'Content-Type: application/json' -d '{}'
+done
+# 1 to 6: 400 (the assistant rejected the empty body), 7 to 10: 429 (nginx did)
+curl -si -X POST http://localhost:3000/api/chat -H 'Content-Type: application/json' -d '{}'   # the 429 in full
+```
+
+```json
+{"title":"Too Many Requests","status":429,"detail":"Too many requests from your network address. Please wait a few seconds and try again.","instance":"/api/chat","code":"RATE_LIMITED","correlationId":"9b2f6c1e04d84a7e8f3a5d1c7e6b2a90"}
+```
+
+The `correlationId` of a 429 is made by nginx: the request never reached the assistant, so you will find that id in no assistant log. The chat widget shows this problem like any other (detail, code and id). Wait about 30 seconds and the burst is back.
+
+Limits, honestly:
+- The limit counts the address nginx sees. With `make up`, every browser tab and curl on your machine arrives through the Docker bridge as one address, so they share one allowance (your curl loop uses up the widget's allowance too). That is fine for a demo. Behind a NAT, many people would share one allowance.
+- nginx does not trust `X-Forwarded-For` or `X-Real-IP` (anyone can forge them). Before a public deploy (Phase 4), nginx must be told to restore the real client address from Railway's edge proxy (`set_real_ip_from` for Railway's range only, and `real_ip_header`). That is not done yet.
+- The counters live in one nginx process: several nginx replicas would each allow the full rate. There are no accounts, so there is no per-user limit.
+- The assistant's own port, `127.0.0.1:8080` (curl examples, `make ingest`), bypasses nginx and has no limit. It is loopback only; on Railway the assistant becomes private.
+- `make test-nginx` (also part of `make test`) checks all of this against the real config in a container, with a fake assistant and no OpenAI key.
 
 ## MCP tools with the MCP Inspector
 
@@ -309,8 +339,9 @@ Compose publishes the server only on `127.0.0.1:8081`, so only your machine can 
 ## Run the tests
 
 ```bash
-make test                                  # ./mvnw verify (Spotless check, build, all tests except the opt-in eval), then the frontend checks
+make test                                  # ./mvnw verify (Spotless check, build, all tests except the opt-in eval), then the frontend checks, then the nginx rate-limit check
 make test-frontend                         # only the frontend: npm ci, lint, typecheck, tests, build
+make test-nginx                            # only the nginx rate limit (needs Docker, curl, python3)
 ./mvnw -pl booking-assistant -am verify    # only the assistant (and the server it needs)
 ./mvnw spotless:apply                      # fix formatting
 ```
@@ -321,7 +352,7 @@ Node: the version is in `frontend/.nvmrc`. With nvm, run `nvm use` inside `front
 
 What is covered: booking rules with a fixed clock, Postgres integration tests, concurrency tests (same token twice, last seat, two cancels), an MCP contract test, and end-to-end chat tests against the real MCP server (started from its jar). The frontend has Vitest and React Testing Library tests with a mocked `fetch` (SSE parser, Markdown rendering of hostile text, quick replies, starter suggestions, the widget); there is no browser end-to-end test. The last build without a key had 242 server tests, 151 assistant unit and integration tests (surefire), 23 real-server integration tests (failsafe) and 150 frontend tests in 7 files (a snapshot, not a promise). See [docs/architecture.md](docs/architecture.md) section 10.
 
-The nginx config and the real browser behaviour (tokens arriving one by one, no CSP error in the console) are not covered by any automated test. They are checked by hand with `make up`.
+The nginx rate limit is covered by `make test-nginx` (also run by `make test`): the real config in a container in front of a fake assistant, about 10 seconds, needs Docker and curl but no key. The rest of the nginx config and the real browser behaviour (tokens arriving one by one, no CSP error in the console) are not covered by any automated test. They are checked by hand with `make up`.
 
 Real OpenAI behaviour is measured only by the opt-in evaluation, never by `make test`:
 
@@ -376,7 +407,7 @@ Short list. The full list is in [docs/interview-notes.md](docs/interview-notes.m
 
 - The user's "yes" is checked by structure (a new message is required), not by language. The model still decides whether a message means yes. Consent is partly enforced by the prompt.
 - The model can invent a contact email that the user never gave (2 of 12 runs of one evaluation scenario, over four evaluations). The booking summary now shows the email and the assistant asks the user to check it, but there is no code guard. Nothing is booked before the user's yes.
-- There is no rate limit and no user login (the rate limit is planned for Phase 4). The UI on port 3000 and the API on 8080 are published on loopback only for that reason. Do not expose this to the internet as it is.
+- There is no user login. nginx limits the chat per IP address (see [Rate limit](#rate-limit)), but the assistant's own port 8080 has no limit, and the real client IP behind a proxy (Railway) is not restored yet. The UI on port 3000 and the API on 8080 are published on loopback only for these reasons. Do not expose this to the internet as it is.
 - nginx looks up the name `booking-assistant` once, when it starts. After `docker compose restart booking-assistant`, also restart the frontend (`docker compose restart frontend`), or the page may get 502 because the assistant has a new address.
 - Through nginx only `/api/chat`, `/api/chat/stream` and `/api/health` are reachable. `/api/admin/ingest` gives 404 on port 3000; `make ingest` calls the assistant on port 8080 directly.
 - Links in assistant replies are not clickable, by design (see [The web UI](#the-web-ui)).
@@ -388,7 +419,7 @@ Short list. The full list is in [docs/interview-notes.md](docs/interview-notes.m
 
 - Done and merged: MCP server (with the JPA refactor), assistant (chat, SSE, Session Memory, RAG), Docker Compose, README, demo script. The opt-in evaluation with a real model (`make eval`) is done and merged (PR #4).
 - On the `phase-3b-spa` branch: the web UI (landing page and chat widget behind nginx) and `POST /api/chat/stream`.
-- Phase 4 (postponed until the owner says go): GitHub Actions (build and test) and a deploy to Railway, with a per-IP rate limit before any public URL is shared.
+- Phase 4 (postponed until the owner says go): a deploy to Railway. The per-IP rate limit is in nginx already; the real client IP behind Railway's proxy has to be restored before any public URL is shared.
 - Phase 5: an Ollama profile (open-weight model, config only), with honest measurements.
 
 ## Disclaimer

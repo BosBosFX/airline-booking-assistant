@@ -157,7 +157,7 @@ Point out: the descriptions are what the model reads. The server has no REST API
 
 ### 8. Wrap-up (6:20)
 
-Three sentences: what is enforced in code (rules on the server, a new user message before confirm, API key between apps), what is enforced by the prompt (the model reads the user's yes), and what is not done yet (no login or rate limit, see "Known limits" in the README and `docs/interview-notes.md`). Then take questions.
+Three sentences: what is enforced in code (rules on the server, a new user message before confirm, API key between apps), what is enforced by the prompt (the model reads the user's yes), and what is not done yet (no login, and the per-IP rate limit exists only in nginx, see "Known limits" in the README and `docs/interview-notes.md`). Then take questions.
 
 Before the next demo, run `make reset`: this run changed seats and bookings.
 

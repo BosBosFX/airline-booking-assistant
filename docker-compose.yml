@@ -68,9 +68,9 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-5.4-mini}
     ports:
-      # Loopback only: the chat has no login and no rate limit yet and spends the OpenAI key, so
-      # other machines on the network must not reach it. Public exposure is Railway's job (Phase 4,
-      # postponed; a per-IP rate limit comes first).
+      # Loopback only: the chat has no login and spends the OpenAI key, and this port bypasses the
+      # per-IP rate limit that nginx (the frontend service) applies, so other machines on the
+      # network must not reach it. Public exposure is Railway's job (Phase 4, postponed).
       - "127.0.0.1:8080:8080"
     depends_on:
       postgres:
@@ -87,7 +87,8 @@ services:
       # booking-assistant`, restart this service too, as the assistant may get a new address.
       ASSISTANT_URL: http://booking-assistant:8080
     ports:
-      # Loopback only, like the apps: the chat behind it has no login and no rate limit yet.
+      # Loopback only, like the apps: the chat behind it has no login. nginx limits /api/chat and
+      # /api/chat/stream per client IP, but every client on this machine shares one address here.
       # 3000 because Vite's dev server (npm run dev) uses 5173.
       - "127.0.0.1:3000:8080"
     depends_on:
