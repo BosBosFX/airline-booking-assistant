@@ -17,7 +17,7 @@ public final class Inputs {
   public static final int MAX_PASSENGERS = 6;
 
   private static final Pattern AIRPORT = Pattern.compile("^[A-Za-z]{3}$");
-  private static final Pattern FLIGHT_NUMBER = Pattern.compile("^[Aa][Uu][0-9]{1,4}$");
+  private static final Pattern FLIGHT_NUMBER = Pattern.compile("^[Oo][Xx][0-9]{1,4}$");
   private static final Pattern REFERENCE = Pattern.compile("^[A-Za-z0-9]{6}$");
   private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
   private static final Pattern PERSON_NAME = Pattern.compile("^\\p{L}[\\p{L} '\\-]{0,49}$");
@@ -25,12 +25,12 @@ public final class Inputs {
   private Inputs() {}
 
   public static String airportCode(String field, String value) {
-    return matching(field, value, AIRPORT, "must be a 3-letter airport code such as AMS")
+    return matching(field, value, AIRPORT, "must be a 3-letter airport code such as DXB")
         .toUpperCase(Locale.ROOT);
   }
 
   public static String flightNumber(String value) {
-    return matching("flightNumber", value, FLIGHT_NUMBER, "must look like AU101")
+    return matching("flightNumber", value, FLIGHT_NUMBER, "must look like OX101")
         .toUpperCase(Locale.ROOT);
   }
 

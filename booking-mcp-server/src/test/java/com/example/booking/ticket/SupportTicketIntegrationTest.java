@@ -35,7 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
 class SupportTicketIntegrationTest extends PostgresIntegrationTest {
 
   private static final String SUMMARY =
-      "Jane needs a wheelchair from check-in to the gate for her flight AU101 on 2026-12-17.";
+      "Jane needs a wheelchair from check-in to the gate for her flight OX101 on 2026-12-17.";
 
   @Autowired SupportTicketService service;
   @Autowired EntityManager entityManager;

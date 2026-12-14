@@ -98,7 +98,7 @@ class LogExportIntegrationTest extends PostgresIntegrationTest {
         CallToolRequest.builder("search_flights")
             .arguments(
                 Map.of(
-                    "origin", "AMS", "destination", "LHR", "date", seedDay.plusDays(1).toString()))
+                    "origin", "DXB", "destination", "LHR", "date", seedDay.plusDays(1).toString()))
             .build());
 
     LogRecordData line = onlyLineStartingWith("tool=search_flights outcome=ok");

@@ -116,7 +116,7 @@ class TokenPurgeIntegrationTest extends PostgresIntegrationTest {
             VALUES (:token, 'BOOK', (SELECT min(id) FROM fare),
                     CASE WHEN :used THEN (SELECT min(id) FROM booking) END,
                     'purge.test@example.com', CAST('[{"firstName":"Ada","lastName":"Lovelace"}]' AS jsonb), 1,
-                    89.00, 'EUR', :createdAt, :expiresAt, CASE WHEN :used THEN CAST(:expiresAt AS timestamptz) END)
+                    2150.00, 'AED', :createdAt, :expiresAt, CASE WHEN :used THEN CAST(:expiresAt AS timestamptz) END)
             """)
         .param("token", token)
         .param("used", used)
@@ -130,7 +130,7 @@ class TokenPurgeIntegrationTest extends PostgresIntegrationTest {
             """
             INSERT INTO confirmation_token
               (token, action, booking_id, quoted_amount, currency, created_at, expires_at, used_at)
-            VALUES (:token, 'CANCEL', (SELECT min(id) FROM booking), 10.00, 'EUR',
+            VALUES (:token, 'CANCEL', (SELECT min(id) FROM booking), 10.00, 'AED',
                     :createdAt, :expiresAt, CASE WHEN :used THEN CAST(:expiresAt AS timestamptz) END)
             """)
         .param("token", token)

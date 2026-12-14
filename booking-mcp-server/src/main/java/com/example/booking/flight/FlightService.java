@@ -210,7 +210,7 @@ public class FlightService {
       String served = zones.keySet().stream().sorted().collect(Collectors.joining(", "));
       throw new BookingException(
           ErrorCode.AIRPORT_NOT_SERVED,
-          "Airport " + code + " is not served by Aurora Air. Served airports: " + served + ".");
+          "Airport " + code + " is not served by Oases Airlines. Served airports: " + served + ".");
     }
   }
 

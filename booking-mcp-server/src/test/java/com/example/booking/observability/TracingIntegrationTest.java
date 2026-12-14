@@ -93,7 +93,7 @@ class TracingIntegrationTest extends PostgresIntegrationTest {
 
   @Test
   void theMcpRequestContinuesTheCallersTraceAndTheToolSpanIsItsChild() {
-    call("search_flights", Map.of("origin", "AMS", "destination", "LHR", "date", day(1)));
+    call("search_flights", Map.of("origin", "DXB", "destination", "LHR", "date", day(1)));
 
     SpanData tool = onlySpanNamed("tool search_flights");
     SpanData request = spanById(tool.getParentSpanId());
@@ -105,7 +105,7 @@ class TracingIntegrationTest extends PostgresIntegrationTest {
 
   @Test
   void theToolSpanCarriesOnlyTheToolNameAndTheOutcome() {
-    call("search_flights", Map.of("origin", "AMS", "destination", "LHR", "date", day(1)));
+    call("search_flights", Map.of("origin", "DXB", "destination", "LHR", "date", day(1)));
 
     SpanData tool = onlySpanNamed("tool search_flights");
     assertThat(attributes(tool))
@@ -116,7 +116,7 @@ class TracingIntegrationTest extends PostgresIntegrationTest {
 
   @Test
   void sqlSpansExistBelowTheToolSpanAndHoldPlaceholdersNotValues() {
-    call("search_flights", Map.of("origin", "AMS", "destination", "LHR", "date", day(1)));
+    call("search_flights", Map.of("origin", "DXB", "destination", "LHR", "date", day(1)));
 
     SpanData tool = onlySpanNamed("tool search_flights");
     // Every query and connection span is below the tool span: the base class's query in
@@ -136,7 +136,7 @@ class TracingIntegrationTest extends PostgresIntegrationTest {
             assertThat(attributes(query).toString())
                 .contains("select")
                 .contains("?")
-                .doesNotContain("AMS", "LHR"));
+                .doesNotContain("DXB", "LHR"));
     assertThat(allAttributeKeys()).noneMatch(key -> key.startsWith("jdbc.params"));
   }
 
@@ -147,7 +147,7 @@ class TracingIntegrationTest extends PostgresIntegrationTest {
             "prepare_booking",
             Map.of(
                 "flightNumber",
-                "AU101",
+                "OX101",
                 "date",
                 day(1),
                 "fareClass",
@@ -184,7 +184,7 @@ class TracingIntegrationTest extends PostgresIntegrationTest {
                     .build(),
                 HttpResponse.BodyHandlers.ofString());
     assertThat(health.statusCode()).isEqualTo(200);
-    call("search_flights", Map.of("origin", "AMS", "destination", "LHR", "date", day(1)));
+    call("search_flights", Map.of("origin", "DXB", "destination", "LHR", "date", day(1)));
 
     List<SpanData> exported = exportedSpans();
     assertThat(exported).extracting(SpanData::getName).contains("tool search_flights");
@@ -200,7 +200,7 @@ class TracingIntegrationTest extends PostgresIntegrationTest {
 
   @Test
   void theToolTimerHasAnOutcomeTagForSuccessAndForAValidationError() {
-    call("search_flights", Map.of("origin", "AMS", "destination", "LHR", "date", day(1)));
+    call("search_flights", Map.of("origin", "DXB", "destination", "LHR", "date", day(1)));
     CallToolResult invalid =
         call("search_flights", Map.of("origin", "LONDON", "destination", "LHR", "date", day(1)));
     assertThat(invalid.isError()).isTrue();

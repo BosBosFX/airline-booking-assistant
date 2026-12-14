@@ -27,14 +27,14 @@ public final class TestData {
   public static final BookingProperties PROPERTIES =
       new BookingProperties(Duration.ofMinutes(10), Duration.ofHours(2));
 
-  public static final ZoneId AMSTERDAM = ZoneId.of("Europe/Amsterdam");
+  public static final ZoneId DUBAI = ZoneId.of("Asia/Dubai");
   public static final ZoneId LONDON = ZoneId.of("Europe/London");
 
-  public static final Airport AMS = new Airport("AMS", AMSTERDAM);
+  public static final Airport DXB = new Airport("DXB", DUBAI);
   public static final Airport LHR = new Airport("LHR", LONDON);
 
-  /** 08:30 in Amsterdam (+01:00), arriving 08:45 in London (Z). */
-  public static final Instant DEPARTURE = Instant.parse("2026-12-20T07:30:00Z");
+  /** 14:30 in Dubai (+04:00), arriving 18:10 in London (Z) after 460 minutes. */
+  public static final Instant DEPARTURE = Instant.parse("2026-12-20T10:30:00Z");
 
   private TestData() {}
 
@@ -43,7 +43,7 @@ public final class TestData {
   }
 
   public static Flight flight(Instant departure, String status) {
-    return flight(1L, "AU101", departure, status, 0);
+    return flight(1L, "OX101", departure, status, 0);
   }
 
   public static Flight flight(
@@ -51,10 +51,10 @@ public final class TestData {
     Flight flight =
         new Flight(
             number,
-            AMS,
+            DXB,
             LHR,
             departure,
-            departure.plus(Duration.ofMinutes(75)),
+            departure.plus(Duration.ofMinutes(460)),
             status,
             delayMinutes);
     return withId(flight, id);
@@ -71,7 +71,7 @@ public final class TestData {
             flight,
             fareClass,
             new BigDecimal(price),
-            "EUR",
+            "AED",
             fareClass != FareClass.ECONOMY_SAVER,
             seats);
     return withId(fare, 10L + fareClass.ordinal());
@@ -79,14 +79,14 @@ public final class TestData {
 
   /** A confirmed booking of one passenger (Jane Doe) on the sample flight. */
   public static Booking booking(FareClass fareClass, Flight flight) {
-    Fare fare = fare(flight, fareClass, "159.00", 5);
+    Fare fare = fare(flight, fareClass, "3550.00", 5);
     Booking booking =
         new Booking(
             "K7Q2ZP",
             fare,
             "jane.doe@example.com",
-            new BigDecimal("159.00"),
-            "EUR",
+            new BigDecimal("3550.00"),
+            "AED",
             NOW.minus(Duration.ofDays(1)),
             List.of(new PassengerName("Jane", "Doe")));
     return withId(booking, 100L);
@@ -95,7 +95,7 @@ public final class TestData {
   /** The same booking, already cancelled by an earlier call. */
   public static Booking cancelledBooking() {
     Booking booking = booking(FareClass.ECONOMY_FLEX, flight());
-    booking.cancel(NOW, new BigDecimal("159.00"));
+    booking.cancel(NOW, new BigDecimal("3550.00"));
     return booking;
   }
 

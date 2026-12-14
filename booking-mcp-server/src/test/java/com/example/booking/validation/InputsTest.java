@@ -30,7 +30,33 @@ class InputsTest {
 
   @Test
   void flightNumberIsUpperCased() {
-    assertThat(Inputs.flightNumber("au101")).isEqualTo("AU101");
+    assertThat(Inputs.flightNumber("ox101")).isEqualTo("OX101");
+  }
+
+  @Test
+  void flightNumberOfTheOldCarrierIsRejectedWithAnExample() {
+    assertThatThrownBy(() -> Inputs.flightNumber("AU101"))
+        .isInstanceOfSatisfying(
+            BookingException.class,
+            e -> {
+              assertThat(e.code()).isEqualTo(ErrorCode.VALIDATION_ERROR);
+              assertThat(e.getMessage()).isEqualTo("flightNumber must look like OX101");
+            });
+  }
+
+  @Test
+  void flightNumberNeedsOneToFourDigits() {
+    assertThat(Inputs.flightNumber("OX1")).isEqualTo("OX1");
+    assertThat(Inputs.flightNumber("OX1234")).isEqualTo("OX1234");
+    for (String bad : new String[] {"OX", "OX12345", "OX10A", "XO101"}) {
+      assertThatThrownBy(() -> Inputs.flightNumber(bad)).isInstanceOf(BookingException.class);
+    }
+  }
+
+  @Test
+  void airportCodeMessageUsesTheHubAsExample() {
+    assertThatThrownBy(() -> Inputs.airportCode("origin", "DX"))
+        .hasMessageContaining("such as DXB");
   }
 
   @Test

@@ -37,7 +37,7 @@ class TokenPurgeJobTest extends PostgresIntegrationTest {
             """
             INSERT INTO confirmation_token (token, action, booking_id, quoted_amount, currency,
                                             created_at, expires_at)
-            VALUES ('old', 'CANCEL', (SELECT min(id) FROM booking), 10.00, 'EUR', :at, :at)
+            VALUES ('old', 'CANCEL', (SELECT min(id) FROM booking), 10.00, 'AED', :at, :at)
             """)
         .param("at", Timestamp.from(clock.instant().minus(Duration.ofDays(3))))
         .update();

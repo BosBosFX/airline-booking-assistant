@@ -23,11 +23,11 @@ class BookingLookupIntegrationTest extends PostgresIntegrationTest {
 
     assertThat(booking.reference()).isEqualTo("K7Q2ZP");
     assertThat(booking.status()).isEqualTo("CONFIRMED");
-    assertThat(booking.flight().flightNumber()).isEqualTo("AU101");
+    assertThat(booking.flight().flightNumber()).isEqualTo("OX101");
     assertThat(booking.fareClass()).isEqualTo(FareClass.ECONOMY_SAVER);
     assertThat(booking.refundable()).isFalse();
     assertThat(booking.passengers()).containsExactly(new PassengerName("Jane", "Doe"));
-    assertThat(booking.totalPrice().amount()).isEqualByComparingTo("89.00");
+    assertThat(booking.totalPrice().amount()).isEqualByComparingTo("2150.00");
     assertThat(booking.refundAmount()).isNull();
   }
 
@@ -64,7 +64,7 @@ class BookingLookupIntegrationTest extends PostgresIntegrationTest {
 
     assertThat(booking.passengers())
         .containsExactly(new PassengerName("John", "Roe"), new PassengerName("Mary", "Roe"));
-    assertThat(booking.totalPrice().amount()).isEqualByComparingTo("298.00");
+    assertThat(booking.totalPrice().amount()).isEqualByComparingTo("7100.00");
   }
 
   @Test

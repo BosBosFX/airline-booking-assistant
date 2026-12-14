@@ -32,10 +32,10 @@ class FlightMappingIntegrationTest extends PostgresIntegrationTest {
   @Test
   void aJfkEveningDepartureIsFoundOnItsNewYorkDateEvenThoughUtcIsAlreadyTheNextDay() {
     // 21:00 in New York is 02:00 UTC (winter, UTC-5) or 01:00 UTC (summer, UTC-4) the next day.
-    insertFlight("AU903", "JFK", "AMS", "2030-01-15", "21:00");
-    insertFlight("AU904", "JFK", "AMS", "2030-07-15", "21:00");
+    insertFlight("OX903", "JFK", "DXB", "2030-01-15", "21:00");
+    insertFlight("OX904", "JFK", "DXB", "2030-07-15", "21:00");
 
-    for (var flight : List.of("AU903:2030-01-15", "AU904:2030-07-15")) {
+    for (var flight : List.of("OX903:2030-01-15", "OX904:2030-07-15")) {
       String number = flight.split(":")[0];
       LocalDate localDate = LocalDate.parse(flight.split(":")[1]);
 
@@ -48,55 +48,57 @@ class FlightMappingIntegrationTest extends PostgresIntegrationTest {
       assertThat(flights.findByNumberDepartingOn(number, localDate.plusDays(1))).isEmpty();
       assertThat(flights.findByNumberDepartingOn(number, localDate.minusDays(1))).isEmpty();
       assertThat(
-              flights.findOnRouteDepartingOn("JFK", "AMS", localDate).stream()
+              flights.findOnRouteDepartingOn("JFK", "DXB", localDate).stream()
                   .map(Flight::getFlightNumber))
           .containsExactly(number);
-      assertThat(flights.findOnRouteDepartingOn("JFK", "AMS", localDate.plusDays(1))).isEmpty();
+      assertThat(flights.findOnRouteDepartingOn("JFK", "DXB", localDate.plusDays(1))).isEmpty();
     }
   }
 
   @Test
   void flightsJustBeforeAndJustAfterLocalMidnightFallOnDifferentDates() {
-    // Amsterdam in June is UTC+2, so 23:59 local is 21:59 UTC and 00:00 local is 22:00 UTC the
-    // previous day. Both queries must follow the local date, not the UTC date.
-    insertFlight("AU905", "AMS", "LHR", "2030-06-09", "23:59");
-    insertFlight("AU906", "AMS", "LHR", "2030-06-10", "00:00");
+    // London in June is UTC+1, so 23:59 local is 22:59 UTC and 00:00 local is 23:00 UTC the
+    // previous day. (Dubai has no daylight saving time, so a Dubai origin would not test this.)
+    // Both queries must follow the local date, not the UTC date.
+    insertFlight("OX905", "LHR", "DXB", "2030-06-09", "23:59");
+    insertFlight("OX906", "LHR", "DXB", "2030-06-10", "00:00");
 
-    assertThat(numbersOnRoute("AMS", "LHR", "2030-06-09")).containsExactly("AU905");
-    assertThat(numbersOnRoute("AMS", "LHR", "2030-06-10")).containsExactly("AU906");
-    assertThat(flights.findByNumberDepartingOn("AU905", LocalDate.parse("2030-06-09"))).isPresent();
-    assertThat(flights.findByNumberDepartingOn("AU905", LocalDate.parse("2030-06-10"))).isEmpty();
-    assertThat(flights.findByNumberDepartingOn("AU906", LocalDate.parse("2030-06-10"))).isPresent();
-    assertThat(flights.findByNumberDepartingOn("AU906", LocalDate.parse("2030-06-09"))).isEmpty();
+    assertThat(numbersOnRoute("LHR", "DXB", "2030-06-09")).containsExactly("OX905");
+    assertThat(numbersOnRoute("LHR", "DXB", "2030-06-10")).containsExactly("OX906");
+    assertThat(flights.findByNumberDepartingOn("OX905", LocalDate.parse("2030-06-09"))).isPresent();
+    assertThat(flights.findByNumberDepartingOn("OX905", LocalDate.parse("2030-06-10"))).isEmpty();
+    assertThat(flights.findByNumberDepartingOn("OX906", LocalDate.parse("2030-06-10"))).isPresent();
+    assertThat(flights.findByNumberDepartingOn("OX906", LocalDate.parse("2030-06-09"))).isEmpty();
   }
 
   @Test
   void theRouteQueryReturnsTheDaysFlightsOrderedByDepartureAndOnlyOnThatRoute() {
-    insertFlight("AU908", "AMS", "LHR", "2030-06-12", "18:00");
-    insertFlight("AU907", "AMS", "LHR", "2030-06-12", "06:00");
-    insertFlight("AU909", "AMS", "CDG", "2030-06-12", "12:00");
+    insertFlight("OX908", "LHR", "DXB", "2030-06-12", "18:00");
+    insertFlight("OX907", "LHR", "DXB", "2030-06-12", "06:00");
+    insertFlight("OX909", "LHR", "CDG", "2030-06-12", "12:00");
 
-    assertThat(numbersOnRoute("AMS", "LHR", "2030-06-12")).containsExactly("AU907", "AU908");
+    assertThat(numbersOnRoute("LHR", "DXB", "2030-06-12")).containsExactly("OX907", "OX908");
   }
 
   @Test
   void theSeededJfkReturnFlightIsFoundOnItsLocalDate() {
-    // AU902 leaves JFK at 18:30 New York time, 21 days after the seed day.
-    var found = flights.findByNumberDepartingOn("AU902", seedDay.plusDays(21));
+    // OX502 leaves JFK at 22:45 New York time (03:45 UTC the next day), only on odd days after the
+    // seed day: +21 exists, +20 does not.
+    var found = flights.findByNumberDepartingOn("OX502", seedDay.plusDays(21));
 
     assertThat(found).isPresent();
-    assertThat(flights.findByNumberDepartingOn("AU902", seedDay.plusDays(20))).isEmpty();
-    assertThat(flights.findOnRouteDepartingOn("JFK", "AMS", seedDay.plusDays(21))).hasSize(1);
+    assertThat(flights.findByNumberDepartingOn("OX502", seedDay.plusDays(20))).isEmpty();
+    assertThat(flights.findOnRouteDepartingOn("JFK", "DXB", seedDay.plusDays(21))).hasSize(1);
   }
 
   @Test
   void aFlightKeepsItsInstantsAirportsZonesAndStatusWhenReadBack() {
-    insertFlight("AU903", "JFK", "AMS", "2030-01-15", "21:00");
+    insertFlight("OX903", "JFK", "DXB", "2030-01-15", "21:00");
 
     var read =
         transaction.execute(status -> {
           Flight flight =
-              flights.findByNumberDepartingOn("AU903", LocalDate.parse("2030-01-15")).orElseThrow();
+              flights.findByNumberDepartingOn("OX903", LocalDate.parse("2030-01-15")).orElseThrow();
           return new Object[] {
             flight.getDepartureTime(),
             flight.getArrivalTime(),
@@ -115,8 +117,8 @@ class FlightMappingIntegrationTest extends PostgresIntegrationTest {
     // char(3) columns: exactly three characters, no padding.
     assertThat(read[2]).isEqualTo("JFK");
     assertThat(read[3]).isEqualTo(ZoneId.of("America/New_York"));
-    assertThat(read[4]).isEqualTo("AMS");
-    assertThat(read[5]).isEqualTo(ZoneId.of("Europe/Amsterdam"));
+    assertThat(read[4]).isEqualTo("DXB");
+    assertThat(read[5]).isEqualTo(ZoneId.of("Asia/Dubai"));
     assertThat(read[6]).isEqualTo("SCHEDULED");
     assertThat(read[7]).isEqualTo(0);
   }
@@ -126,7 +128,7 @@ class FlightMappingIntegrationTest extends PostgresIntegrationTest {
     var read =
         transaction.execute(status -> {
           Flight flight =
-              flights.findByNumberDepartingOn("AU102", seedDay.plusDays(6)).orElseThrow();
+              flights.findByNumberDepartingOn("OX102", seedDay.plusDays(6)).orElseThrow();
           Fare fare = fares.findByFlightAndFareClass(flight, FareClass.ECONOMY_FLEX).orElseThrow();
           return new Object[] {
             fare.getFareClass(),
@@ -139,11 +141,11 @@ class FlightMappingIntegrationTest extends PostgresIntegrationTest {
         });
 
     assertThat(read[0]).isEqualTo(FareClass.ECONOMY_FLEX);
-    assertThat((BigDecimal) read[1]).isEqualByComparingTo("159.00");
-    assertThat(read[2]).isEqualTo("EUR");
+    assertThat((BigDecimal) read[1]).isEqualByComparingTo("3550.00");
+    assertThat(read[2]).isEqualTo("AED");
     assertThat(read[3]).isEqualTo(true);
     assertThat(read[4]).isEqualTo(7); // 8 seats, one taken by the seeded booking P9X3LM
-    assertThat(read[5]).isEqualTo("AU102");
+    assertThat(read[5]).isEqualTo("OX102");
   }
 
   @Test
@@ -152,7 +154,7 @@ class FlightMappingIntegrationTest extends PostgresIntegrationTest {
 
     assertThat(jfk.getCode()).isEqualTo("JFK");
     assertThat(jfk.getTimeZone()).isEqualTo(ZoneId.of("America/New_York"));
-    assertThat(airports.findAll()).hasSize(9);
+    assertThat(airports.findAll()).hasSize(13);
   }
 
   @Test

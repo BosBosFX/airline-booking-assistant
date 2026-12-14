@@ -417,7 +417,7 @@ spring:
     type: SYNC
     name: oases-booking
     version: 1.0.0
-    instructions: "Flight search and booking tools for the fictional airline Oases Airlines."
+    instructions: "Flight search and booking tools for the fictional airline Oases Airlines (OX). Every flight starts or ends in Dubai (DXB)."
     capabilities: { resource: false, prompt: false, completion: false }
     annotation-scanner.enabled: true
     # endpoint: default /mcp (spring.ai.mcp.server.streamable-http.mcp-endpoint)

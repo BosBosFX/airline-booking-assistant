@@ -44,12 +44,12 @@ class BookingConcurrencyIntegrationTest extends PostgresIntegrationTest {
     assertThat(outcomes.get(0).booking().reference())
         .isEqualTo(outcomes.get(1).booking().reference());
     assertThat(countBookings()).isEqualTo(4); // 3 seeded + 1 new
-    assertThat(seatsAvailable("AU101", 1, FareClass.ECONOMY_SAVER)).isEqualTo(5);
+    assertThat(seatsAvailable("OX101", 1, FareClass.ECONOMY_SAVER)).isEqualTo(5);
   }
 
   @Test
   void twoDifferentTokensRacingForTheLastSeatSellItOnce() throws Exception {
-    // AU101 day +3 Business has exactly one seat left.
+    // OX101 day +3 Business has exactly one seat left.
     PreparedBooking forAda = prepare(day(3), FareClass.BUSINESS, "Ada", "Lovelace");
     PreparedBooking forBob = prepare(day(3), FareClass.BUSINESS, "Bob", "Lee");
 
@@ -63,14 +63,14 @@ class BookingConcurrencyIntegrationTest extends PostgresIntegrationTest {
     assertThat(sold).hasSize(1);
     assertThat(refused).hasSize(1);
     assertThat(refused.get(0).error().code()).isEqualTo(ErrorCode.NOT_ENOUGH_SEATS);
-    assertThat(seatsAvailable("AU101", 3, FareClass.BUSINESS)).isZero();
+    assertThat(seatsAvailable("OX101", 3, FareClass.BUSINESS)).isZero();
     assertThat(countBookings()).isEqualTo(4);
     assertThat(unusedTokens()).isEqualTo(1); // the loser's token was rolled back to unused
   }
 
   private PreparedBooking prepare(String date, FareClass fareClass, String first, String last) {
     return bookingService.prepareBooking(
-        "AU101", date, fareClass, List.of(new PassengerName(first, last)), EMAIL);
+        "OX101", date, fareClass, List.of(new PassengerName(first, last)), EMAIL);
   }
 
   private int unusedTokens() {

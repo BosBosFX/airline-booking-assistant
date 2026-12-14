@@ -87,8 +87,8 @@ class BookingServiceTest {
             10L,
             EMAIL,
             JANE,
-            new BigDecimal("89.00"),
-            "EUR",
+            new BigDecimal("2150.00"),
+            "AED",
             NOW.minus(Duration.ofMinutes(5)),
             expiresAt);
     if (usedAt != null) {
@@ -108,7 +108,7 @@ class BookingServiceTest {
             TOKEN,
             bookingId,
             new BigDecimal(refund),
-            "EUR",
+            "AED",
             NOW.minus(Duration.ofMinutes(5)),
             expiresAt);
     if (usedAt != null) {
@@ -121,10 +121,10 @@ class BookingServiceTest {
   class Prepare {
 
     private void flightWithSaver(Flight flight, int saverSeats) {
-      when(flightService.findFlight("AU101", DAY)).thenReturn(flight);
+      when(flightService.findFlight("OX101", DAY)).thenReturn(flight);
       when(flightService.isBookable(flight)).thenReturn(true);
       when(flightService.findFare(flight, FareClass.ECONOMY_SAVER))
-          .thenReturn(fare(flight, FareClass.ECONOMY_SAVER, "89.00", saverSeats));
+          .thenReturn(fare(flight, FareClass.ECONOMY_SAVER, "2150.00", saverSeats));
     }
 
     private PreparedBooking prepare(int passengerCount) {
@@ -133,7 +133,7 @@ class BookingServiceTest {
               .mapToObj(i -> new PassengerName("Jane", "Doe"))
               .toList();
       return service.prepareBooking(
-          "au101", "2026-12-20", FareClass.ECONOMY_SAVER, names, "Jane.Doe@Example.com");
+          "ox101", "2026-12-20", FareClass.ECONOMY_SAVER, names, "Jane.Doe@Example.com");
     }
 
     @Test
@@ -145,10 +145,10 @@ class BookingServiceTest {
 
       assertThat(prepared.confirmationToken()).isEqualTo(TOKEN);
       assertThat(prepared.expiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(10)));
-      assertThat(prepared.summary().flightNumber()).isEqualTo("AU101");
-      assertThat(prepared.summary().departureTime().toString()).isEqualTo("2026-12-20T08:30+01:00");
-      assertThat(prepared.summary().pricePerPassenger().amount()).isEqualByComparingTo("89.00");
-      assertThat(prepared.summary().totalPrice().amount()).isEqualByComparingTo("178.00");
+      assertThat(prepared.summary().flightNumber()).isEqualTo("OX101");
+      assertThat(prepared.summary().departureTime().toString()).isEqualTo("2026-12-20T14:30+04:00");
+      assertThat(prepared.summary().pricePerPassenger().amount()).isEqualByComparingTo("2150.00");
+      assertThat(prepared.summary().totalPrice().amount()).isEqualByComparingTo("4300.00");
       assertThat(prepared.nextStep())
           .contains("confirm_booking")
           .contains("check the contact email");
@@ -177,7 +177,7 @@ class BookingServiceTest {
       assertThat(token.getAction()).isEqualTo(ConfirmationAction.BOOK);
       assertThat(token.getFareId()).isEqualTo(10L);
       assertThat(token.getPassengerCount()).isEqualTo(2);
-      assertThat(token.getQuotedAmount()).isEqualByComparingTo("178.00");
+      assertThat(token.getQuotedAmount()).isEqualByComparingTo("4300.00");
       assertThat(token.getContactEmail()).isEqualTo("jane.doe@example.com");
       assertThat(token.getExpiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(10)));
       assertThat(token.getUsedAt()).isNull();
@@ -196,8 +196,8 @@ class BookingServiceTest {
 
     @Test
     void unknownFlightIsFlightNotFound() {
-      when(flightService.findFlight("AU101", DAY))
-          .thenThrow(new BookingException(ErrorCode.FLIGHT_NOT_FOUND, "No flight AU101"));
+      when(flightService.findFlight("OX101", DAY))
+          .thenThrow(new BookingException(ErrorCode.FLIGHT_NOT_FOUND, "No flight OX101"));
 
       assertCode(() -> prepare(1), ErrorCode.FLIGHT_NOT_FOUND);
     }
@@ -205,7 +205,7 @@ class BookingServiceTest {
     @Test
     void aFlightThatFlightServiceCallsNotBookableIsRefusedAndNoTokenIsIssued() {
       Flight notBookable = flight(DEPARTURE, "CANCELLED");
-      when(flightService.findFlight("AU101", DAY)).thenReturn(notBookable);
+      when(flightService.findFlight("OX101", DAY)).thenReturn(notBookable);
       when(flightService.isBookable(notBookable)).thenReturn(false);
 
       assertCode(() -> prepare(1), ErrorCode.FLIGHT_NOT_BOOKABLE);
@@ -223,7 +223,7 @@ class BookingServiceTest {
     @Test
     void fareClassTheFlightDoesNotSellIsAValidationError() {
       Flight flight = flight();
-      when(flightService.findFlight("AU101", DAY)).thenReturn(flight);
+      when(flightService.findFlight("OX101", DAY)).thenReturn(flight);
       when(flightService.isBookable(flight)).thenReturn(true);
       when(flightService.findFare(flight, FareClass.ECONOMY_SAVER))
           .thenThrow(new BookingException(ErrorCode.VALIDATION_ERROR, "fareClass is not sold"));
@@ -236,7 +236,7 @@ class BookingServiceTest {
       assertCode(
           () ->
               service.prepareBooking(
-                  "AU101", "2026-12-20", FareClass.BUSINESS, List.of(), "jane@example.com"),
+                  "OX101", "2026-12-20", FareClass.BUSINESS, List.of(), "jane@example.com"),
           ErrorCode.VALIDATION_ERROR);
     }
 
@@ -258,7 +258,7 @@ class BookingServiceTest {
       assertCode(
           () ->
               service.prepareBooking(
-                  "AU101",
+                  "OX101",
                   "2026-12-20",
                   FareClass.BUSINESS,
                   List.of(new PassengerName("J4ne", "Doe")),
@@ -267,7 +267,7 @@ class BookingServiceTest {
       assertCode(
           () ->
               service.prepareBooking(
-                  "AU101",
+                  "OX101",
                   "2026-12-20",
                   FareClass.BUSINESS,
                   List.of(new PassengerName("Jane", "D".repeat(51))),
@@ -282,7 +282,7 @@ class BookingServiceTest {
 
       PreparedBooking prepared =
           service.prepareBooking(
-              "AU101",
+              "OX101",
               "2026-12-20",
               FareClass.ECONOMY_SAVER,
               List.of(new PassengerName("Zoë", "O'Neil-Müller")),
@@ -296,15 +296,15 @@ class BookingServiceTest {
       assertCode(
           () ->
               service.prepareBooking(
-                  "AU101", "2026-12-20", FareClass.BUSINESS, JANE, "not-an-email"),
+                  "OX101", "2026-12-20", FareClass.BUSINESS, JANE, "not-an-email"),
           ErrorCode.VALIDATION_ERROR);
       assertCode(
-          () -> service.prepareBooking("AU101", "2026-12-20", null, JANE, "jane@example.com"),
+          () -> service.prepareBooking("OX101", "2026-12-20", null, JANE, "jane@example.com"),
           ErrorCode.VALIDATION_ERROR);
       assertCode(
           () ->
               service.prepareBooking(
-                  "AU101", "tomorrow", FareClass.BUSINESS, JANE, "jane@example.com"),
+                  "OX101", "tomorrow", FareClass.BUSINESS, JANE, "jane@example.com"),
           ErrorCode.VALIDATION_ERROR);
     }
   }
@@ -312,7 +312,7 @@ class BookingServiceTest {
   @Nested
   class Confirm {
 
-    private final Fare saver = fare(FareClass.ECONOMY_SAVER, "89.00", 6);
+    private final Fare saver = fare(FareClass.ECONOMY_SAVER, "2150.00", 6);
 
     private void fareFound(boolean flightBookable) {
       when(flightService.getFare(saver.getId())).thenReturn(saver);
@@ -346,7 +346,7 @@ class BookingServiceTest {
       assertThat(view.reference()).isEqualTo("K7Q2ZP");
       assertThat(view.status()).isEqualTo("CONFIRMED");
       assertThat(view.passengers()).isEqualTo(JANE);
-      assertThat(view.totalPrice().amount()).isEqualByComparingTo("89.00");
+      assertThat(view.totalPrice().amount()).isEqualByComparingTo("2150.00");
       verify(flightService).reserveSeats(saver.getId(), 1);
       ArgumentCaptor<Booking> saved = ArgumentCaptor.forClass(Booking.class);
       verify(bookings).save(saved.capture());
@@ -367,8 +367,8 @@ class BookingServiceTest {
               saver.getId(),
               EMAIL,
               List.of(new PassengerName("Jane", "Doe"), new PassengerName("John", "Doe")),
-              new BigDecimal("178.00"),
-              "EUR",
+              new BigDecimal("4300.00"),
+              "AED",
               NOW.minus(Duration.ofMinutes(5)),
               NOW.plus(Duration.ofMinutes(5)));
       when(tokens.findForUpdateByToken(TOKEN)).thenReturn(Optional.of(token));
@@ -522,7 +522,7 @@ class BookingServiceTest {
       BookingView view = service.getBooking("k7q2zp", " Jane.Doe@Example.com ");
 
       assertThat(view.reference()).isEqualTo("K7Q2ZP");
-      assertThat(view.totalPrice().amount()).isEqualByComparingTo("159.00");
+      assertThat(view.totalPrice().amount()).isEqualByComparingTo("3550.00");
       assertThat(view.passengers()).isEqualTo(JANE);
       assertThat(view.refundAmount()).isNull();
     }
@@ -565,8 +565,8 @@ class BookingServiceTest {
       assertThat(list.bookings()).hasSize(1);
       BookingSummary line = list.bookings().get(0);
       assertThat(line.reference()).isEqualTo("K7Q2ZP");
-      assertThat(line.flightNumber()).isEqualTo("AU101");
-      assertThat(line.departureTime().toString()).isEqualTo("2026-12-20T08:30+01:00");
+      assertThat(line.flightNumber()).isEqualTo("OX101");
+      assertThat(line.departureTime().toString()).isEqualTo("2026-12-20T14:30+04:00");
     }
 
     @Test
@@ -620,7 +620,7 @@ class BookingServiceTest {
 
       CancelResult result = service.cancelBooking("K7Q2ZP", "jane.doe@example.com", "");
 
-      assertThat(result.refundAmount().amount()).isEqualByComparingTo("159.00");
+      assertThat(result.refundAmount().amount()).isEqualByComparingTo("3550.00");
     }
 
     @Test
@@ -636,7 +636,7 @@ class BookingServiceTest {
       verify(tokens).save(stored.capture());
       assertThat(stored.getValue().getAction()).isEqualTo(ConfirmationAction.CANCEL);
       assertThat(stored.getValue().getBookingId()).isEqualTo(100L);
-      assertThat(stored.getValue().getQuotedAmount()).isEqualByComparingTo("159.00");
+      assertThat(stored.getValue().getQuotedAmount()).isEqualByComparingTo("3550.00");
     }
 
     @Test
@@ -722,17 +722,17 @@ class BookingServiceTest {
     void validTokenCancelsWithTheQuotedRefundMarksTheTokenUsedAndGivesTheSeatsBack() {
       bookingFound();
       cutoffNotReached();
-      ConfirmationToken token = cancelToken(null, 100L, "159.00");
+      ConfirmationToken token = cancelToken(null, 100L, "3550.00");
       tokenFound(token);
 
       CancelResult result = cancelWithToken();
 
       assertThat(result.stage()).isEqualTo(CancelStage.CANCELLED);
-      assertThat(result.refundAmount().amount()).isEqualByComparingTo("159.00");
+      assertThat(result.refundAmount().amount()).isEqualByComparingTo("3550.00");
       assertThat(result.cancelledAt()).isEqualTo(NOW);
       assertThat(result.confirmationToken()).isNull();
       assertThat(row.isCancelled()).isTrue();
-      assertThat(row.getRefundAmount()).isEqualByComparingTo("159.00");
+      assertThat(row.getRefundAmount()).isEqualByComparingTo("3550.00");
       assertThat(token.getUsedAt()).isEqualTo(NOW);
       verify(flightService).releaseSeats(11L, 1);
     }
@@ -741,7 +741,7 @@ class BookingServiceTest {
     void theBookingIsLockedBeforeTheTokenAndNeverReadWithoutTheLockFirst() {
       bookingFound();
       cutoffNotReached();
-      tokenFound(cancelToken(null, 100L, "159.00"));
+      tokenFound(cancelToken(null, 100L, "3550.00"));
 
       cancelWithToken();
 
@@ -757,19 +757,19 @@ class BookingServiceTest {
     void repeatingTheCallWithTheUsedTokenReturnsTheSameResultWithoutReleasingSeatsAgain() {
       row = cancelledBooking();
       bookingFound();
-      tokenFound(cancelToken(NOW, 100L, "159.00"));
+      tokenFound(cancelToken(NOW, 100L, "3550.00"));
 
       CancelResult result = cancelWithToken();
 
       assertThat(result.stage()).isEqualTo(CancelStage.CANCELLED);
-      assertThat(result.refundAmount().amount()).isEqualByComparingTo("159.00");
+      assertThat(result.refundAmount().amount()).isEqualByComparingTo("3550.00");
       verify(flightService, never()).releaseSeats(anyLong(), anyInt());
     }
 
     @Test
     void tokenIsExpiredAtItsExpiryTimeAndNothingIsCancelled() {
       bookingFound();
-      ConfirmationToken atExpiry = cancelToken(NOW, null, 100L, "159.00");
+      ConfirmationToken atExpiry = cancelToken(NOW, null, 100L, "3550.00");
       tokenFound(atExpiry);
 
       assertCode(this::cancelWithToken, ErrorCode.TOKEN_EXPIRED);
@@ -816,7 +816,7 @@ class BookingServiceTest {
       row = booking(FareClass.ECONOMY_FLEX, flight(NOW.plus(Duration.ofMinutes(90)), "SCHEDULED"));
       bookingFound();
       when(flightService.isBeyondCutoff(row.getFare().getFlight())).thenReturn(false);
-      ConfirmationToken token = cancelToken(null, 100L, "159.00");
+      ConfirmationToken token = cancelToken(null, 100L, "3550.00");
       tokenFound(token);
 
       assertCode(this::cancelWithToken, ErrorCode.CANCELLATION_NOT_ALLOWED);
@@ -829,7 +829,7 @@ class BookingServiceTest {
     void aFreshTokenOnAnAlreadyCancelledBookingReturnsTheCancelledResultWithoutReleasingSeats() {
       row = cancelledBooking();
       bookingFound();
-      ConfirmationToken token = cancelToken(null, 100L, "159.00");
+      ConfirmationToken token = cancelToken(null, 100L, "3550.00");
       tokenFound(token);
 
       CancelResult result = cancelWithToken();
