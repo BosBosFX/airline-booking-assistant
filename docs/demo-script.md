@@ -176,15 +176,18 @@ Point out:
 Only if the Grafana container is healthy (`docker compose ps`). Send one booking message in the widget (step 4 does it), then:
 
 1. Open http://localhost:3001. The home page is the dashboard "Aurora Air assistant (demo)" (no login). Rows: Chat, Tokens, Tools, Traces, Basics. Set the time range to the last 15 minutes if the panels look empty, and wait about 10 to 20 seconds: metrics are sent every 10 s.
-2. Open the trace. Either click the newest entry in the "Recent chat traces" panel, or go to Explore, choose Tempo, TraceQL, and run `{resource.service.name="booking-assistant" && span.uri=~"/api/chat.*"}`. To start from the widget's correlation id instead (step 5), take the trace id from the logs and paste it into Tempo's search by trace id:
+2. Open the trace. Either click the newest entry in the "Recent chat traces" panel, or go to Explore, choose Tempo, TraceQL, and run `{resource.service.name="booking-assistant" && span.uri=~"/api/chat.*"}`. To start from the widget's correlation id instead (step 5), go to Explore, choose Loki and run:
 
-```bash
-docker compose logs --no-log-prefix | grep <the id> | jq -r '.traceId // empty' | sort -u
 ```
+{service_name=~"booking-.*"} | correlationId="<the id>"
+```
+
+   Open a line, then "Links", then `trace_id`: the trace opens in Tempo. (`service_name` is a label; `correlationId` and `trace_id` are not, so they go after the `|`.) Without Grafana the console works too: `docker compose logs --no-log-prefix | grep <the id> | jq -r '.traceId // empty' | sort -u`, then search that id in Tempo.
 
 3. Walk down the waterfall: `http post /api/chat/stream` (or `/api/chat`), then `spring_ai chat_client`, the advisor spans (`session_turn`, `session_memory`, `question_answer`, `pg_vector query`), the model call, then `execute_tool <tool>`, and under it the second app: `http post /mcp`, `tool <name>`, and the SQL `query` spans. Click a SQL span: the statement shows `?` placeholders, never the email or the name.
 4. Say: "Most of the time is the model, and I can prove it." Point at the widest bars: the model spans are wide, the MCP request and the SQL are narrow. Both apps are in the same trace because the assistant sends the W3C `traceparent` header on the MCP call.
-5. Tokens: on the dashboard, the "Tokens" row shows input and output tokens for the selected time range.
+5. Logs of the trace: click a span (for example `execute_tool <tool>` or the server's `tool <name>`), then the button "Related logs". Grafana opens Loki with `{service_name="..."} | trace_id = "..."` and shows that span's log lines: the tool line with name, outcome and duration, and the correlation id. Point out that the server's lines carry the same trace id as the assistant's request.
+6. Tokens: on the dashboard, the "Tokens" row shows input and output tokens for the selected time range. The "Recent warnings and errors" panel in the Traces row is the logs view of the same dashboard (empty is the good case).
 
 Honest notes for this moment:
 
@@ -192,7 +195,8 @@ Honest notes for this moment:
 - Nothing in a span holds the message text, the email or the name. Say what you checked, not more: the tests search every span and meter tag for probe values.
 - Sampling is 100 percent here because it is a demo. A real deployment would sample.
 - The telemetry is gone after `make down`. If you restarted the stack before the demo, send a message first.
-- The "logs" button of a trace finds nothing until the log export to Loki is added (planned in the same review item). Use the `grep` above.
+- The two Grafana links (log line to trace, span to "Related logs") were checked in a browser with the server's tool lines, which need no model. The assistant's log lines from a real chat turn in Loki have not been seen yet: rehearse this step once with a real key. If "Related logs" shows nothing, use the correlation-id search in step 2 or the console `grep`.
+- Log lines written very early in start-up are not in Loki (the console has them). Logs are lost on `make down`, like the rest of the telemetry.
 
 ### 6. The same stream with curl (4:30)
 
