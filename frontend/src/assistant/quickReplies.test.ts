@@ -19,6 +19,11 @@ describe('isConfirmationQuestion', () => {
     'SHALL I BOOK IT?',
     'I found two flights.\nWould you like me to book the first one?',
     '**Do you want me to cancel it?**\n',
+    'Do you want me to search another date?',
+    'Would you like me to search another date?',
+    'No flight on that day. Shall I search the next day? (yes/no)',
+    'Please confirm: shall I book it?',
+    'Whatever you prefer, shall I book it?',
   ])('matches "%s"', (text) => {
     expect(isConfirmationQuestion(text)).toBe(true);
   });
@@ -31,6 +36,13 @@ describe('isConfirmationQuestion', () => {
     'Reply yes to continue',
     'Can you tell me the date?',
     'Is that all?',
+    'What date would you like me to search?',
+    'Which flight would you like me to book?',
+    'How many passengers do you want to book for?',
+    'When do you want to fly?',
+    'I found no flight that day. What date would you like me to search instead?',
+    '**What date would you like me to search?**',
+    'Sure. Where would you like me to look?',
     '   \n  ',
     '',
   ])('does not match "%s"', (text) => {
