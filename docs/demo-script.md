@@ -184,18 +184,19 @@ Only if the Grafana container is healthy (`docker compose ps`). Send one booking
 
    Open a line, then "Links", then `trace_id`: the trace opens in Tempo. (`service_name` is a label; `correlationId` and `trace_id` are not, so they go after the `|`.) Without Grafana the console works too: `docker compose logs --no-log-prefix | grep <the id> | jq -r '.traceId // empty' | sort -u`, then search that id in Tempo.
 
-3. Walk down the waterfall: `http post /api/chat/stream` (or `/api/chat`), then `spring_ai chat_client`, the advisor spans (`session_turn`, `session_memory`, `question_answer`, `pg_vector query`), the model call, then `execute_tool <tool>`, and under it the second app: `http post /mcp`, `tool <name>`, and the SQL `query` spans. Click a SQL span: the statement shows `?` placeholders, never the email or the name.
+3. Walk down the waterfall: `http post /api/chat/stream` (or `/api/chat`), then `spring_ai chat_client`, the advisor spans (`session_turn`, `session_memory`, `question_answer`, `pg_vector query` with the embedding under it), the model call (`call` or `stream`, the last advisor span, with `chat gpt-5.4-mini` under it), then `execute_tool <tool>`, and under it the second app: `http post /mcp`, `tool <name>`, and the SQL `query` spans. Click a SQL span: the statement shows `?` placeholders, never the email or the name.
 4. Say: "Most of the time is the model, and I can prove it." Point at the widest bars: the model spans are wide, the MCP request and the SQL are narrow. Both apps are in the same trace because the assistant sends the W3C `traceparent` header on the MCP call.
 5. Logs of the trace: click a span (for example `execute_tool <tool>` or the server's `tool <name>`), then the button "Related logs". Grafana opens Loki with `{service_name="..."} | trace_id = "..."` and shows that span's log lines: the tool line with name, outcome and duration, and the correlation id. Point out that the server's lines carry the same trace id as the assistant's request.
 6. Tokens: on the dashboard, the "Tokens" row shows input and output tokens for the selected time range. The "Recent warnings and errors" panel in the Traces row is the logs view of the same dashboard (empty is the good case).
 
 Honest notes for this moment:
 
-- The model spans (`gen_ai` chat and embedding) and the token and model-latency panels have not been seen with real data yet (the stack was only run without OpenAI credit). Rehearse this step once with a real key. If the token panel is empty, say that it fills from the model's usage numbers and was not verified.
+- The model spans (`gen_ai` chat and embedding) and the token and model-latency panels were seen with real data on two hand-sent streamed turns (2026-12-14, gpt-5.4-mini). Still rehearse this step once before you go on stage. If the token panel is empty, wait for the 10 s metric export and check the time range. Guard refusals and retries have not been seen on the dashboard; do not promise them.
+- The OpenAI streaming HTTP calls are not in the chat trace: in Tempo each shows as its own one-span trace named `POST`. If someone asks why there are small extra traces, that is why (Spring AI 2.1 documents it). The hourly purge jobs also make their own small traces (`task expiredSessionPurger.purge`, `task tokenPurgeJob.run`).
 - Nothing in a span holds the message text, the email or the name. Say what you checked, not more: the tests search every span and meter tag for probe values.
 - Sampling is 100 percent here because it is a demo. A real deployment would sample.
 - The telemetry is gone after `make down`. If you restarted the stack before the demo, send a message first.
-- The two Grafana links (log line to trace, span to "Related logs") were checked in a browser with the server's tool lines, which need no model. The assistant's log lines from a real chat turn in Loki have not been seen yet: rehearse this step once with a real key. If "Related logs" shows nothing, use the correlation-id search in step 2 or the console `grep`.
+- The two Grafana links (log line to trace, span to "Related logs") were checked in a browser, and the assistant's log lines from the two real turns are in Loki with `trace_id` and `correlationId`. Rehearse this step once before you go on stage. If "Related logs" shows nothing, use the correlation-id search in step 2 or the console `grep`.
 - Log lines written very early in start-up are not in Loki (the console has them). Logs are lost on `make down`, like the rest of the telemetry.
 
 ### 6. The same stream with curl (4:30)
