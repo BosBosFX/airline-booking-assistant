@@ -1,6 +1,6 @@
 import shared from '../shared/shared.module.css';
 import { DISCLAIMER } from './disclaimer';
-import { Logo } from './Logo';
+import { Logo } from '../shared/Logo';
 import styles from './SiteFooter.module.css';
 
 export function SiteFooter() {

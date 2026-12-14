@@ -1,5 +1,5 @@
 import shared from '../shared/shared.module.css';
-import { Logo } from './Logo';
+import { Logo } from '../shared/Logo';
 import styles from './SiteHeader.module.css';
 
 interface Props {

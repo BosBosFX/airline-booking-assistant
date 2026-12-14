@@ -8,7 +8,7 @@ import { showQuickReplies } from './quickReplies';
 import { SpeechIcon } from './SpeechIcon';
 import { StarterSuggestions } from './StarterSuggestions';
 import { useChat } from './useChat';
-import { LogoMark } from '../landing/Logo';
+import { LogoMark } from '../shared/Logo';
 import shared from '../shared/shared.module.css';
 import styles from './AssistantWidget.module.css';
 
