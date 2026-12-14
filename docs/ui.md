@@ -130,11 +130,11 @@ Rule (`showQuickReplies(messages, status)` in `quickReplies.ts`, unit tested; it
 Show the two buttons under an assistant message when **all** hold:
 1. it is the last message in the list and the widget `status` is `idle`;
 2. its status is `done`;
-3. `isConfirmationQuestion(text)`: its **last non-empty line**, lowercased, contains `?` and at least one of: `yes`, `confirm`, `shall i`, `do you want`, `would you like me to`, `go ahead`.
+3. `isConfirmationQuestion(text)`: its **last non-empty line**, lowercased, contains `?` and at least one of: `yes`, `confirm`, `shall i`, `do you want`, `would you like me to`, `go ahead`. An open question is excluded: if the last sentence before the last `?` (after leading Markdown signs and spaces) starts with a question word as a whole word (`what`, `which`, `when`, `where`, `who`, `whom`, `whose`, `why`, `how`), the buttons are not shown, for example "What date would you like me to search?" (the answer is a date, not Yes or No).
 
 That matches the confirmation questions the system prompt asks for ("Is the email correct, and shall I book it? (yes/no)", "Cancel anyway? (yes/no)", "Do you want me to cancel it?") and not open questions like "Which flight would you like?". A false positive is harmless: a button only sends the text **"Yes"** or **"No"** as a normal user message through `send()`, exactly as if typed, so the server-side guard and the model's own check still apply. The rule never looks at prices, tokens, references or tool results (the browser does not see tool calls). After a click the buttons disappear (a new message is last) and focus goes back to the textarea.
 
-The rule reads the raw `message.text` (the Markdown source), not the rendered output. Markdown signs do not get in the way: `**Shall I book it?** (yes/no)` lowercased still contains `?` and `shall i`. The rule does not strip them.
+The rule reads the raw `message.text` (the Markdown source), not the rendered output. Markdown signs do not get in the way: `**Shall I book it?** (yes/no)` lowercased still contains `?` and `shall i`. The confirmation check does not strip them; only the open-question check skips leading signs to find the first word.
 
 ### Starter suggestions (empty widget)
 
