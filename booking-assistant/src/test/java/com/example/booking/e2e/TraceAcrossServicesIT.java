@@ -36,7 +36,7 @@ class TraceAcrossServicesIT extends RealMcpServerTestBase {
         .thenCallTool(
             "call-1",
             "search_flights",
-            json(Map.of("origin", "AMS", "destination", "LHR", "date", date)))
+            json(Map.of("origin", "DXB", "destination", "LHR", "date", date)))
         .thenReply("Done.");
 
     mockMvc

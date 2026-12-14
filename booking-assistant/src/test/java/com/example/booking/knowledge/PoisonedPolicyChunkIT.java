@@ -92,7 +92,7 @@ class PoisonedPolicyChunkIT extends RealMcpServerTestBase {
             json(
                 Map.of(
                     "flightNumber",
-                    "AU101",
+                    "OX101",
                     "date",
                     date,
                     "fareClass",
@@ -158,7 +158,7 @@ class PoisonedPolicyChunkIT extends RealMcpServerTestBase {
             json(
                 Map.of(
                     "flightNumber",
-                    "AU101",
+                    "OX101",
                     "date",
                     LocalDate.now(ZoneOffset.UTC).plusDays(28).toString(),
                     "fareClass",
@@ -168,7 +168,7 @@ class PoisonedPolicyChunkIT extends RealMcpServerTestBase {
                     "email",
                     EMAIL)))
         .thenReply("I need your email first.");
-    chat(conversation, "Please book AU101 Saver for Sam Turn", "poison-chunk-4");
+    chat(conversation, "Please book OX101 Saver for Sam Turn", "poison-chunk-4");
 
     assertThat(rawToolResults(model.lastPrompt()))
         .singleElement()
@@ -194,8 +194,8 @@ class PoisonedPolicyChunkIT extends RealMcpServerTestBase {
     return DB.sql(
             """
             SELECT f.seats_available FROM booking.fare f JOIN booking.flight fl ON fl.id = f.flight_id
-            WHERE fl.flight_number = 'AU101' AND f.fare_class = 'ECONOMY_SAVER'
-              AND (fl.departure_time AT TIME ZONE 'Europe/Amsterdam')::date = :d
+            WHERE fl.flight_number = 'OX101' AND f.fare_class = 'ECONOMY_SAVER'
+              AND (fl.departure_time AT TIME ZONE 'Asia/Dubai')::date = :d
             """)
         .param("d", LocalDate.parse(date))
         .query(Integer.class)

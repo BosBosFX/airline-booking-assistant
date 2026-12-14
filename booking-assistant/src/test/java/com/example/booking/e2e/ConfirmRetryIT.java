@@ -55,7 +55,7 @@ class ConfirmRetryIT extends RealMcpServerSupport {
             json(
                 Map.of(
                     "flightNumber",
-                    "AU101",
+                    "OX101",
                     "date",
                     LocalDate.now(ZoneOffset.UTC).plusDays(14).toString(),
                     "fareClass",
@@ -65,7 +65,7 @@ class ConfirmRetryIT extends RealMcpServerSupport {
                     "email",
                     EMAIL)))
         .thenReply("Shall I book it?");
-    chat(conversation, "AU101 Flex for Rita Retry, my email is " + EMAIL, "confirm-retry-1");
+    chat(conversation, "OX101 Flex for Rita Retry, my email is " + EMAIL, "confirm-retry-1");
     PROXY.reset();
 
     model.reset();

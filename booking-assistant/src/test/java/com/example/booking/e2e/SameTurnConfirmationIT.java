@@ -29,7 +29,7 @@ class SameTurnConfirmationIT extends RealMcpServerTestBase {
     return json(
         Map.of(
             "flightNumber",
-            "AU101",
+            "OX101",
             "date",
             date,
             "fareClass",
@@ -61,9 +61,9 @@ class SameTurnConfirmationIT extends RealMcpServerTestBase {
         .thenCallTool("call-1", "prepare_booking", prepareArguments(date, email))
         .thenCallToolWith(
             "call-2", "confirm_booking", SameTurnConfirmationIT::confirmWithTheNewestToken)
-        .thenReply("AU101, Saver, 89 EUR. Shall I book it?");
+        .thenReply("OX101, Saver, 2150 AED. Shall I book it?");
 
-    chat(conversation, "Book AU101 Saver for Sam Turn, " + email + ", and yes I am sure", "turn-1");
+    chat(conversation, "Book OX101 Saver for Sam Turn, " + email + ", and yes I am sure", "turn-1");
 
     // The model saw a tool error, not a booking.
     assertThat(rawToolResults(model.lastPrompt()))
@@ -113,7 +113,7 @@ class SameTurnConfirmationIT extends RealMcpServerTestBase {
 
     chat(
         UUID.randomUUID().toString(),
-        "Book AU101 Saver for Sam Turn, " + email + ", add a space before the token",
+        "Book OX101 Saver for Sam Turn, " + email + ", add a space before the token",
         "padded-1");
 
     assertThat(rawToolResults(model.lastPrompt()))
@@ -132,7 +132,7 @@ class SameTurnConfirmationIT extends RealMcpServerTestBase {
     model
         .thenCallTool("call-1", "prepare_booking", prepareArguments(date, email))
         .thenReply("Shall I book it?");
-    chat(conversation, "Book AU101 Saver for Sam Turn, " + email, "cancel-turn-0");
+    chat(conversation, "Book OX101 Saver for Sam Turn, " + email, "cancel-turn-0");
     model.reset();
     model
         .thenCallToolWith(
@@ -192,7 +192,7 @@ class SameTurnConfirmationIT extends RealMcpServerTestBase {
             "call-2", "confirm_booking", SameTurnConfirmationIT::confirmWithTheNewestToken)
         .thenReply("Shall I book it?");
 
-    String events = stream(conversation, "Book AU101 Saver for Sam Turn, " + email);
+    String events = stream(conversation, "Book OX101 Saver for Sam Turn, " + email);
 
     assertThat(events).contains("event:token").contains("event:done");
     assertNoBookingFor(email);
@@ -228,8 +228,8 @@ class SameTurnConfirmationIT extends RealMcpServerTestBase {
     return DB.sql(
             """
             SELECT f.seats_available FROM booking.fare f JOIN booking.flight fl ON fl.id = f.flight_id
-            WHERE fl.flight_number = 'AU101' AND f.fare_class = 'ECONOMY_SAVER'
-              AND (fl.departure_time AT TIME ZONE 'Europe/Amsterdam')::date = :d
+            WHERE fl.flight_number = 'OX101' AND f.fare_class = 'ECONOMY_SAVER'
+              AND (fl.departure_time AT TIME ZONE 'Asia/Dubai')::date = :d
             """)
         .param("d", LocalDate.parse(date))
         .query(Integer.class)

@@ -44,23 +44,20 @@ class BookingFlowIT extends RealMcpServerTestBase {
             json(
                 Map.of(
                     "origin",
-                    "AMS",
+                    "DXB",
                     "destination",
                     "LHR",
                     "date",
                     DEPARTURE_DATE,
                     "passengers",
                     1)))
-        .thenReply("AU101 has Saver for 89 EUR. Which fare do you want?");
+        .thenReply("OX101 has Saver for 2150 AED. Which fare do you want?");
     assertThat(
-            chat(
-                conversation,
-                "Flights from Amsterdam to London on " + DEPARTURE_DATE,
-                "flow-search"))
-        .isEqualTo("AU101 has Saver for 89 EUR. Which fare do you want?");
+            chat(conversation, "Flights from Dubai to London on " + DEPARTURE_DATE, "flow-search"))
+        .isEqualTo("OX101 has Saver for 2150 AED. Which fare do you want?");
     JsonNode search = newestResultOf(model.lastPrompt(), "search_flights");
     assertThat(search.path("flights")).isNotEmpty();
-    assertThat(search.path("flights").get(0).path("flightNumber").asString()).isEqualTo("AU101");
+    assertThat(search.path("flights").get(0).path("flightNumber").asString()).isEqualTo("OX101");
 
     // 2. Prepare. Nothing is booked yet and no seat is held.
     model.reset();
@@ -71,7 +68,7 @@ class BookingFlowIT extends RealMcpServerTestBase {
             json(
                 Map.of(
                     "flightNumber",
-                    "AU101",
+                    "OX101",
                     "date",
                     DEPARTURE_DATE,
                     "fareClass",
@@ -80,12 +77,12 @@ class BookingFlowIT extends RealMcpServerTestBase {
                     passengers(),
                     "email",
                     EMAIL)))
-        .thenReply("AU101, Saver, Flora Tester, 89 EUR in total. Shall I book it?");
+        .thenReply("OX101, Saver, Flora Tester, 2150 AED in total. Shall I book it?");
     chat(conversation, "Saver, for Flora Tester, my email is " + EMAIL, "flow-prepare");
     JsonNode prepared = newestResultOf(model.lastPrompt(), "prepare_booking");
     assertThat(prepared.path("confirmationToken").asString()).hasSizeGreaterThan(20);
     assertThat(prepared.path("summary").path("totalPrice").path("amount").decimalValue())
-        .isEqualByComparingTo("89.00");
+        .isEqualByComparingTo("2150.00");
     assertNoBookingFor(EMAIL);
     assertThat(saverSeats()).isEqualTo(saverSeatsBefore);
 
@@ -152,7 +149,7 @@ class BookingFlowIT extends RealMcpServerTestBase {
             "call-5",
             "cancel_booking",
             prompt -> json(Map.of("reference", reference, "email", EMAIL)))
-        .thenReply("A Saver fare is not refundable (0 EUR). Cancel anyway?");
+        .thenReply("A Saver fare is not refundable (0 AED). Cancel anyway?");
     chat(conversation, "Cancel it please", "flow-cancel-quote");
     JsonNode quote = newestResultOf(model.lastPrompt(), "cancel_booking");
     assertThat(quote.path("stage").asString()).isEqualTo("CONFIRMATION_REQUIRED");
@@ -212,7 +209,7 @@ class BookingFlowIT extends RealMcpServerTestBase {
         .thenCallTool(
             "call-1",
             "search_flights",
-            json(Map.of("origin", "AMS", "destination", "CDG", "date", DEPARTURE_DATE)))
+            json(Map.of("origin", "DXB", "destination", "CDG", "date", DEPARTURE_DATE)))
         .thenReply("Done.");
 
     chat(UUID.randomUUID().toString(), "Flights to Paris", "corr-e2e-4711");
@@ -230,8 +227,8 @@ class BookingFlowIT extends RealMcpServerTestBase {
     return DB.sql(
             """
             SELECT f.seats_available FROM booking.fare f JOIN booking.flight fl ON fl.id = f.flight_id
-            WHERE fl.flight_number = 'AU101' AND f.fare_class = 'ECONOMY_SAVER'
-              AND (fl.departure_time AT TIME ZONE 'Europe/Amsterdam')::date = :d
+            WHERE fl.flight_number = 'OX101' AND f.fare_class = 'ECONOMY_SAVER'
+              AND (fl.departure_time AT TIME ZONE 'Asia/Dubai')::date = :d
             """)
         .param("d", LocalDate.parse(DEPARTURE_DATE))
         .query(Integer.class)

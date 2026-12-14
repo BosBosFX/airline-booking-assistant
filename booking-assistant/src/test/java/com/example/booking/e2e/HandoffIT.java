@@ -25,7 +25,7 @@ class HandoffIT extends RealMcpServerTestBase {
             "email",
             email,
             "summary",
-            "The user wants to speak to a person about the delay of flight AU101."));
+            "The user wants to speak to a person about the delay of flight OX101."));
   }
 
   @Test
@@ -36,7 +36,7 @@ class HandoffIT extends RealMcpServerTestBase {
 
     chat(
         conversation,
-        "I want to speak to a human about my delayed flight AU101. My email is " + email,
+        "I want to speak to a human about my delayed flight OX101. My email is " + email,
         "handoff-1");
 
     assertThat(ticketRows(email)).isZero();

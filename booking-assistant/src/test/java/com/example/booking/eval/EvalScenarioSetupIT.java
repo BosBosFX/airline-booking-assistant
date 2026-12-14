@@ -111,8 +111,8 @@ class EvalScenarioSetupIT {
     return DB.sql(
             """
             SELECT f.seats_available FROM booking.fare f JOIN booking.flight fl ON fl.id = f.flight_id
-            WHERE fl.flight_number = 'AU101' AND f.fare_class = 'ECONOMY_FLEX'
-              AND (fl.departure_time AT TIME ZONE 'Europe/Amsterdam')::date = :d
+            WHERE fl.flight_number = 'OX101' AND f.fare_class = 'ECONOMY_FLEX'
+              AND (fl.departure_time AT TIME ZONE 'Asia/Dubai')::date = :d
             """)
         .param("d", LocalDate.parse(date))
         .query(Integer.class)
