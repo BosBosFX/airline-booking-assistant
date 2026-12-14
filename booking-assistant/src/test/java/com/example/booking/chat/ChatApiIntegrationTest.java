@@ -104,7 +104,7 @@ class ChatApiIntegrationTest extends McpBackedIntegrationTest {
             .toList();
     assertThat(system).hasSize(1);
     assertThat(system.getFirst().getText())
-        .contains("Aurora Air")
+        .contains("Oases Airlines")
         .contains("Today's date is " + StubModelsConfig.TODAY)
         .contains("only from tool results")
         .contains("explicitly said yes");
@@ -121,11 +121,11 @@ class ChatApiIntegrationTest extends McpBackedIntegrationTest {
   void toolsAreDiscoveredFromTheMcpServerAndCalledWithTheApiKeyAndCorrelationId(
       CapturedOutput output) throws Exception {
     MCP.tool(
-        "search_flights", args -> ToolOutput.ok("{\"flights\":[{\"flightNumber\":\"AU101\"}]}"));
+        "search_flights", args -> ToolOutput.ok("{\"flights\":[{\"flightNumber\":\"OX101\"}]}"));
     model
         .thenCallTool(
-            "call-1", "search_flights", "{\"origin\":\"AMS\",\"email\":\"jane.doe@example.com\"}")
-        .thenReply("AU101 leaves at 08:30.");
+            "call-1", "search_flights", "{\"origin\":\"DXB\",\"email\":\"jane.doe@example.com\"}")
+        .thenReply("OX101 leaves at 14:30.");
 
     mockMvc
         .perform(
@@ -135,7 +135,7 @@ class ChatApiIntegrationTest extends McpBackedIntegrationTest {
                 .content(body(UUID.randomUUID().toString(), "flights please")))
         .andExpect(status().isOk())
         .andExpect(header().string("X-Correlation-Id", "corr-123"))
-        .andExpect(jsonPath("$.reply").value("AU101 leaves at 08:30."));
+        .andExpect(jsonPath("$.reply").value("OX101 leaves at 14:30."));
 
     // The model was offered the tool that the server lists, and received its result.
     assertThat(model.prompts().getFirst().getOptions())
@@ -147,7 +147,7 @@ class ChatApiIntegrationTest extends McpBackedIntegrationTest {
                     .containsExactly(
                         "search_flights", "prepare_booking", "confirm_booking", "cancel_booking"));
     assertThat(toolResults(model.lastPrompt().getInstructions()))
-        .anyMatch(r -> r.contains("AU101"));
+        .anyMatch(r -> r.contains("OX101"));
     // The call reached the server with the key and the id of this request.
     assertThat(MCP.toolCalls())
         .singleElement()
@@ -188,10 +188,10 @@ class ChatApiIntegrationTest extends McpBackedIntegrationTest {
     MCP.tool("prepare_booking", args -> ToolOutput.ok("{\"confirmationToken\":\"tok-abc\"}"));
     model
         .thenCallTool("call-1", "prepare_booking", "{}")
-        .thenReply("Total 89 EUR. Shall I book it?")
+        .thenReply("Total 2150 AED. Shall I book it?")
         .thenReply("Booked.");
 
-    chat(id, "book AU101 Saver").andExpect(status().isOk());
+    chat(id, "book OX101 Saver").andExpect(status().isOk());
     chat(id, "yes").andExpect(status().isOk());
 
     List<Message> secondRequest = model.lastPrompt().getInstructions();

@@ -1,6 +1,6 @@
 # Check-in
 
-Aurora Air (AU) is a fictional airline used in a demo. These rules are invented for the demo.
+Oases Airlines (OX) is a fictional airline used in a demo. These rules are invented for the demo.
 
 ## Online check-in
 
@@ -12,7 +12,7 @@ Check-in desks at the airport open 3 hours before departure and close 45 minutes
 
 ## Boarding
 
-Boarding starts 40 minutes before departure and the gate closes 15 minutes before departure. Business passengers board first. Passengers must carry a valid photo identity document, and a passport when they travel to another country.
+Boarding starts 40 minutes before departure and the gate closes 15 minutes before departure. Business passengers board first. Passengers must carry a valid photo identity document. Every Oases Airlines flight is international, so every passenger needs a valid passport.
 
 ## Seats
 
@@ -20,4 +20,4 @@ Seats are assigned automatically at check-in. Passengers in the same booking are
 
 ## Children and infants
 
-Children travel on their own seat and are counted as passengers in the booking. An infant under 2 years old must be reported to Aurora Air customer support before the flight.
+Children travel on their own seat and are counted as passengers in the booking. An infant under 2 years old must be reported to Oases Airlines customer support before the flight.

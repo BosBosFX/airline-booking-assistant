@@ -61,7 +61,7 @@ class LogExportIntegrationTest extends TracedIntegrationTest {
         .thenCallTool(
             "call-1",
             "search_flights",
-            "{\"origin\":\"AMS\",\"destination\":\"LHR\",\"date\":\"2026-12-21\"}")
+            "{\"origin\":\"DXB\",\"destination\":\"LHR\",\"date\":\"2026-12-21\"}")
         .thenReply("Nothing found.");
     exportedLogs(); // flush what start-up wrote
     logs.reset();
@@ -78,7 +78,7 @@ class LogExportIntegrationTest extends TracedIntegrationTest {
       throws Exception {
     postChat(
         UUID.randomUUID().toString(),
-        "Flights AMS to LHR",
+        "Flights DXB to LHR",
         "X-Correlation-Id",
         "corr-log-1",
         "traceparent",
@@ -100,7 +100,7 @@ class LogExportIntegrationTest extends TracedIntegrationTest {
 
     postStream(
         UUID.randomUUID().toString(),
-        "Flights AMS to LHR",
+        "Flights DXB to LHR",
         "X-Correlation-Id",
         "corr-log-2",
         "traceparent",

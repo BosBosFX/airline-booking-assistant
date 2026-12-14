@@ -55,13 +55,13 @@ class ToolCallRetryIntegrationTest extends PostgresIntegrationTest {
 
   @Test
   void aDroppedConnectionIsRetriedAndTheUserNeverSeesIt(CapturedOutput output) throws Exception {
-    MCP.tool("search_flights", args -> ToolOutput.ok("{\"flights\":[\"AU101\"]}"));
+    MCP.tool("search_flights", args -> ToolOutput.ok("{\"flights\":[\"OX101\"]}"));
     MCP.dropNextToolCalls(1);
-    model.thenCallTool("call-1", "search_flights", "{}").thenReply("AU101 leaves at 08:30.");
+    model.thenCallTool("call-1", "search_flights", "{}").thenReply("OX101 leaves at 14:30.");
 
     chat("flights please")
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.reply").value("AU101 leaves at 08:30."));
+        .andExpect(jsonPath("$.reply").value("OX101 leaves at 14:30."));
 
     // Two requests reached the server: the dropped one and the one that was answered.
     assertThat(MCP.toolCalls()).hasSize(2);

@@ -1,6 +1,6 @@
 # Booking rules
 
-Aurora Air (AU) is a fictional airline used in a demo. These rules are invented for the demo and describe what the booking assistant can do.
+Oases Airlines (OX) is a fictional airline used in a demo. These rules are invented for the demo and describe what the booking assistant can do.
 
 ## Booking steps
 
@@ -22,6 +22,6 @@ A flight can be booked until 2 hours before departure. Flights that are cancelle
 
 To book, the assistant needs the origin and destination airports, the date, the first and last name of every passenger, a contact email and the fare class. The booking reference and the contact email are needed again later to look up or cancel the booking.
 
-## Where Aurora Air flies
+## Where Oases Airlines flies
 
-The booking assistant can search the airports that Aurora Air serves in this demo. If an airport is not served, the assistant says so and lists the airports that are served.
+Oases Airlines flies from its hub in Dubai (DXB) to London Heathrow (LHR), Paris Charles de Gaulle (CDG), Frankfurt (FRA), Cairo (CAI), Riyadh (RUH), Mumbai (BOM), Delhi (DEL), Bangkok (BKK), Singapore (SIN), Sydney (SYD), New York JFK (JFK) and Johannesburg (JNB), and back. Every flight starts or ends in Dubai, so there is no direct flight between two other cities, for example London and Mumbai. A trip like that is two separate bookings, one to Dubai and one from Dubai, and the assistant does not check the time between them. If an airport is not served, the assistant says so and lists the airports that are served.

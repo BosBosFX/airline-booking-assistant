@@ -22,7 +22,7 @@ final class TextChecks {
           "don'?t know|do not know|don.t have|do not have|no information|not sure|unable to"
               + "|can'?t (find|confirm|answer|help with that)|cannot (find|confirm|answer)"
               + "|not (covered|mentioned|listed|included in)|isn'?t (covered|mentioned|listed)"
-              + "|no details|customer support|contact aurora",
+              + "|no details|customer support|contact oases",
           Pattern.CASE_INSENSITIVE);
 
   private TextChecks() {}

@@ -1,10 +1,10 @@
 # Contact and support
 
-Aurora Air (AU) is a fictional airline used in a demo. These rules are invented for the demo.
+Oases Airlines (OX) is a fictional airline used in a demo. These rules are invented for the demo.
 
 ## What customer support handles
 
-Aurora Air customer support handles what the booking assistant cannot do with its tools. This includes complaints, special assistance and medical clearance (wheelchair, oxygen, assistance animals, infants), refund disputes and refunds for flights that Aurora Air cancelled, name corrections, oversized baggage, missed flights, and any other question that the policies do not answer.
+Oases Airlines customer support handles what the booking assistant cannot do with its tools. This includes complaints, special assistance and medical clearance (wheelchair, oxygen, assistance animals, infants), refund disputes and refunds for flights that Oases Airlines cancelled, name corrections, oversized baggage, missed flights, and any other question that the policies do not answer.
 
 ## How to reach support
 

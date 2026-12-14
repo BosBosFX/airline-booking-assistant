@@ -76,7 +76,7 @@ class SessionCompactionIntegrationTest extends McpBackedIntegrationTest {
     assertThat(sent.getInstructions())
         .filteredOn(m -> m.getMessageType() == MessageType.SYSTEM)
         .singleElement()
-        .satisfies(system -> assertThat(system.getText()).contains("Aurora Air"));
+        .satisfies(system -> assertThat(system.getText()).contains("Oases Airlines"));
   }
 
   @Test

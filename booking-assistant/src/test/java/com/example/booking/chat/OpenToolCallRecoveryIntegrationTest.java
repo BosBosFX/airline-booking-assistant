@@ -29,7 +29,7 @@ class OpenToolCallRecoveryIntegrationTest extends McpBackedIntegrationTest {
   void aToolCallWithoutAResultIsAnsweredBeforeTheNextRequestIsSentToTheModel() throws Exception {
     String id = UUID.randomUUID().toString();
     sessions.create(CreateSessionRequest.builder().id(id).build());
-    sessions.appendMessage(id, new UserMessage("Please book AU101"));
+    sessions.appendMessage(id, new UserMessage("Please book OX101"));
     sessions.appendMessage(
         id,
         AssistantMessage.builder()

@@ -1,10 +1,10 @@
 # Refunds and cancellation
 
-Aurora Air (AU) is a fictional airline used in a demo. These rules are invented for the demo.
+Oases Airlines (OX) is a fictional airline used in a demo. These rules are invented for the demo.
 
 ## Who gets a refund
 
-The refund depends on the fare class. Economy Saver is non-refundable and the refund is 0 EUR. Economy Flex and Business are refundable, and the refund is the full total price of the booking.
+The refund depends on the fare class. Economy Saver is non-refundable and the refund is 0 AED. Economy Flex and Business are refundable, and the refund is the full total price of the booking.
 
 ## Cancelling a booking
 
@@ -20,4 +20,4 @@ When a booking is cancelled its seats become available again. A cancelled bookin
 
 ## Cancelled flights
 
-If Aurora Air cancels a flight, passengers should contact Aurora Air customer support for rebooking or a refund. The booking assistant cannot arrange this.
+If Oases Airlines cancels a flight, passengers should contact Oases Airlines customer support for rebooking or a refund. The booking assistant cannot arrange this.

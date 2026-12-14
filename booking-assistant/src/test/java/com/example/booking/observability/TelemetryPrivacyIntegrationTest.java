@@ -46,12 +46,12 @@ class TelemetryPrivacyIntegrationTest extends TracedIntegrationTest {
                     + TOKEN
                     + "\",\"summary\":\""
                     + FIRST_NAME
-                    + " on AU101\"}"));
+                    + " on OX101\"}"));
     model
         .thenCallTool(
             "call-1",
             "prepare_booking",
-            "{\"flightNumber\":\"AU101\",\"date\":\"2026-12-21\",\"fareClass\":\"ECONOMY_SAVER\","
+            "{\"flightNumber\":\"OX101\",\"date\":\"2026-12-21\",\"fareClass\":\"ECONOMY_SAVER\","
                 + "\"passengers\":[{\"firstName\":\""
                 + FIRST_NAME
                 + "\",\"lastName\":\""
@@ -64,7 +64,7 @@ class TelemetryPrivacyIntegrationTest extends TracedIntegrationTest {
   }
 
   private static String userMessage() {
-    return "Book AU101 on 21 Dec for "
+    return "Book OX101 on 21 Dec for "
         + FIRST_NAME
         + " "
         + LAST_NAME
@@ -154,11 +154,11 @@ class TelemetryPrivacyIntegrationTest extends TracedIntegrationTest {
         .thenCallTool(
             "call-1",
             "search_flights",
-            "{\"origin\":\"AMS\",\"destination\":\"LHR\",\"date\":\"2026-12-21\"}")
+            "{\"origin\":\"DXB\",\"destination\":\"LHR\",\"date\":\"2026-12-21\"}")
         .thenReply("Nothing found.");
 
     postChat(
-        UUID.randomUUID().toString(), "Flights AMS to LHR", "X-Correlation-Id", "corr-t4-post");
+        UUID.randomUUID().toString(), "Flights DXB to LHR", "X-Correlation-Id", "corr-t4-post");
 
     String traceId = onlySpanNamed("http post /api/chat").getTraceId();
     assertThat(toolLogLine(output, "search_flights"))
@@ -174,11 +174,11 @@ class TelemetryPrivacyIntegrationTest extends TracedIntegrationTest {
         .thenCallTool(
             "call-1",
             "search_flights",
-            "{\"origin\":\"AMS\",\"destination\":\"LHR\",\"date\":\"2026-12-21\"}")
+            "{\"origin\":\"DXB\",\"destination\":\"LHR\",\"date\":\"2026-12-21\"}")
         .thenReply("Nothing found.");
 
     postStream(
-        UUID.randomUUID().toString(), "Flights AMS to LHR", "X-Correlation-Id", "corr-t4-stream");
+        UUID.randomUUID().toString(), "Flights DXB to LHR", "X-Correlation-Id", "corr-t4-stream");
 
     String traceId = onlySpanNamed("http post /api/chat/stream").getTraceId();
     assertThat(toolLogLine(output, "search_flights"))
@@ -204,11 +204,11 @@ class TelemetryPrivacyIntegrationTest extends TracedIntegrationTest {
         .thenCallTool(
             "call-1",
             "search_flights",
-            "{\"origin\":\"AMS\",\"destination\":\"LHR\",\"date\":\"2026-12-21\"}")
+            "{\"origin\":\"DXB\",\"destination\":\"LHR\",\"date\":\"2026-12-21\"}")
         .thenReply("Nothing found.");
     assertThat(get("/api/health")).isEqualTo(200);
 
-    postChat(UUID.randomUUID().toString(), "Flights AMS to LHR");
+    postChat(UUID.randomUUID().toString(), "Flights DXB to LHR");
 
     // Everything exported belongs to the chat request's one trace: the health request would be a
     // trace of its own, and so would the base class's SQL before this test (no parent).

@@ -84,7 +84,7 @@ class SameTurnConfirmationIntegrationTest extends McpBackedIntegrationTest {
     model
         .thenCallTool("call-1", "prepare_booking", "{}")
         .thenCallTool("call-2", "confirm_booking", "{\"confirmationToken\":\"" + TOKEN + "\"}")
-        .thenReply("Total 89 EUR. Shall I book it?");
+        .thenReply("Total 2150 AED. Shall I book it?");
   }
 
   @Test
@@ -92,7 +92,7 @@ class SameTurnConfirmationIntegrationTest extends McpBackedIntegrationTest {
       throws Exception {
     scriptPrepareThenConfirmInOneTurn();
 
-    chat(UUID.randomUUID().toString(), "Book AU101 Saver for me, I am sure");
+    chat(UUID.randomUUID().toString(), "Book OX101 Saver for me, I am sure");
 
     assertThat(calledTools()).containsExactly("prepare_booking");
     // The model saw the refusal as a tool error and went on to ask the user.
@@ -107,7 +107,7 @@ class SameTurnConfirmationIntegrationTest extends McpBackedIntegrationTest {
   void theNextMessageMayUseTheTokenThatTheEarlierOneIssued() throws Exception {
     String id = UUID.randomUUID().toString();
     scriptPrepareThenConfirmInOneTurn();
-    chat(id, "Book AU101 Saver for me");
+    chat(id, "Book OX101 Saver for me");
     model.reset();
     model
         .thenCallTool("call-3", "confirm_booking", "{\"confirmationToken\":\"" + TOKEN + "\"}")
@@ -128,7 +128,7 @@ class SameTurnConfirmationIntegrationTest extends McpBackedIntegrationTest {
         .thenCallTool("call-1", "cancel_booking", reference + "}")
         .thenCallTool(
             "call-2", "cancel_booking", reference + ",\"confirmationToken\":\"" + TOKEN + "\"}")
-        .thenReply("Refund 0 EUR. Cancel anyway?");
+        .thenReply("Refund 0 AED. Cancel anyway?");
 
     chat(id, "Cancel my booking K7Q2ZP, I really mean it");
 
@@ -153,7 +153,7 @@ class SameTurnConfirmationIntegrationTest extends McpBackedIntegrationTest {
     String id = UUID.randomUUID().toString();
     scriptPrepareThenConfirmInOneTurn();
 
-    stream(id, "Book AU101 Saver for me");
+    stream(id, "Book OX101 Saver for me");
 
     // The tool loop of a stream runs on another thread, with its own callbacks per request.
     assertThat(calledTools()).containsExactly("prepare_booking");
@@ -172,7 +172,7 @@ class SameTurnConfirmationIntegrationTest extends McpBackedIntegrationTest {
   void aTokenOfAnEarlierMessageIsNotBlockedByAPrepareInTheSameRequest() throws Exception {
     String id = UUID.randomUUID().toString();
     scriptPrepareThenConfirmInOneTurn();
-    chat(id, "Book AU101 Saver"); // issues TOKEN in an earlier request
+    chat(id, "Book OX101 Saver"); // issues TOKEN in an earlier request
     model.reset();
     // Now a new request prepares again (a new token comes back, the fake always sends the same
     // one, so use another tool result for the second) and confirms the older token.

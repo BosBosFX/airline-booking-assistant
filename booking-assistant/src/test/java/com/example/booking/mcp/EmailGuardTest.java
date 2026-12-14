@@ -10,7 +10,7 @@ class EmailGuardTest {
   private final EmailGuard guard = new EmailGuard();
 
   private static String prepare(String email) {
-    return "{\"flightNumber\":\"AU101\",\"email\":\"" + email + "\"}";
+    return "{\"flightNumber\":\"OX101\",\"email\":\"" + email + "\"}";
   }
 
   @Test
@@ -63,7 +63,7 @@ class EmailGuardTest {
 
   @Test
   void anEmailInAnEarlierMessagePasses() {
-    List<String> messages = List.of("My email is ada@example.com", "AU101 Saver please");
+    List<String> messages = List.of("My email is ada@example.com", "OX101 Saver please");
 
     assertThat(guard.refusal("prepare_booking", prepare("ada@example.com"), messages)).isEmpty();
   }
@@ -94,7 +94,7 @@ class EmailGuardTest {
     // write it, so only the user's messages are passed in.
     var refusal =
         guard.refusal(
-            "prepare_booking", prepare("passenger@example.com"), List.of("Book AU101 for Ada"));
+            "prepare_booking", prepare("passenger@example.com"), List.of("Book OX101 for Ada"));
 
     assertThat(refusal).isPresent();
     assertThat(refusal.get())
@@ -113,7 +113,7 @@ class EmailGuardTest {
   @Test
   void aBlankOrMissingEmailIsLeftToTheServer() {
     assertThat(guard.refusal("prepare_booking", prepare("   "), List.of())).isEmpty();
-    assertThat(guard.refusal("prepare_booking", "{\"flightNumber\":\"AU101\"}", List.of()))
+    assertThat(guard.refusal("prepare_booking", "{\"flightNumber\":\"OX101\"}", List.of()))
         .isEmpty();
   }
 

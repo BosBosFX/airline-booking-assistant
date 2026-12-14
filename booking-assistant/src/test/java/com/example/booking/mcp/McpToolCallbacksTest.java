@@ -212,7 +212,7 @@ class McpToolCallbacksTest {
     ToolCallback prepare = provider.getToolCallbacks()[0];
     String input = "{\"email\":\"invented.address@example.com\"}";
 
-    String answer = prepare.call(input, userSaid("Book AU101 for Ada Lovelace"));
+    String answer = prepare.call(input, userSaid("Book OX101 for Ada Lovelace"));
 
     assertThat(answer).contains("EMAIL_NOT_FROM_USER");
     assertThat(reachedTheServer).isEmpty();
@@ -225,7 +225,7 @@ class McpToolCallbacksTest {
     assertThat(
             prepare.call(
                 input,
-                userSaid("Book AU101 for Ada Lovelace", "it is invented.address@example.com")))
+                userSaid("Book OX101 for Ada Lovelace", "it is invented.address@example.com")))
         .isEqualTo("prepared");
     assertThat(reachedTheServer).containsExactly(input);
   }
