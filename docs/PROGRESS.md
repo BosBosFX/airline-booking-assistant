@@ -16,7 +16,7 @@ Local state: the Docker Desktop stack may still run `main` (`env -u DOCKER_HOST 
 | 4 GitHub Actions + Railway | TODO | Postponed until the owner says go. Includes the per-IP rate limit, which has to exist before a public URL is shared |
 | 5 Ollama profile | TODO | Config only (`application-ollama.yml` and a compose profile do not exist yet) |
 | R Review and improve round (before the interview demo) | DONE | Plan M + extras, one branch and PR per item, owner OK after each. Items in the "Review round" section below |
-| U Brand, network and UI/UX round (Oases Airlines) | IN PROGRESS | Gate U passed 2026-12-14 (U1 contract and U2 design approved). U1 build running. Details in the "Brand, network and UI/UX round" section below |
+| U Brand, network and UI/UX round (Oases Airlines) | IN PROGRESS | Gate U passed 2026-12-14. U1 built, reviewer PASS, `make test` green (327 server, 244 assistant, 37 real-server ITs, 151 frontend); PR open, waiting for the owner. U2 (redesign build) next. Details in the "Brand, network and UI/UX round" section below |
 
 ## Brand, network and UI/UX round (2026-12-14)
 Owner decisions (final; the demo is for an interview at a Dubai-based airline, but the project stays independent and fictional):
@@ -41,6 +41,10 @@ Gate U (2026-12-14), owner approved:
 - **U2 design (docs/ui.md section 13) approved with the designer's defaults:** self-hosted Cormorant Garamond + Inter (OFL), no airline code on the page, English only, no repo link, no unread dot, sun-over-dunes SVG mark. Contrast ratios re-checked by the orchestrator with the WCAG formula: all 28 match.
 
 U1 work order: data-engineer (V4) and, in parallel, assistant-dev (prompt, knowledge docs, stub tests), devops (Grafana file, compose, pgAdmin, pom description) and docs-writer -> mcp-server-dev (code and server tests on V4) -> qa-engineer (real-server ITs, eval datasets, leftover search) -> frontend-dev (brand strings only; the redesign is U2) -> reviewer -> `make test`, PR -> owner merges, runs `make reset`, then `make eval`.
+
+U1 status (2026-12-14): DONE on `ui-01-brand-and-network`, PR open. Built in this order: data-engineer V4 (verified in psql on a fresh and an upgraded DB, also as `booking_app`), assistant-dev, devops, docs-writer, mcp-server-dev, frontend-dev (text only: brand, 12 destinations, Dubai-London starter, `oases.conversationId`, bubble text "Assistant", no airline code on the page), qa-engineer (real-server ITs, eval data; new golden `served-cities` and scenario `spoke-to-spoke-via-dubai`; eval set now 41 = 33 + 8 and 16 scenarios). Reviewer PASS, low-severity fixes applied (search_flights now *offers* the via-Dubai search, counts, ui.md facts, threshold note). `make test` green: 327 server, 244 assistant, 37 real-server ITs, 151 frontend.
+Not yet checked: the stack with `make up` (Grafana dashboard at its new path), the real model (prompt, hub rule, new knowledge text, 0.42 threshold).
+Next: owner reviews and merges the U1 PR -> owner runs `make reset` (Dubai daytime) -> `make eval` once (approved) -> U2 on a new branch from main: frontend-dev builds docs/ui.md section 13 -> reviewer -> `make test`, PR.
 
 ## Review round (2026-12-13)
 Read-only review by reviewer, architect and qa-engineer on main e1eacb2: `make test` green (242 server, 151 assistant, 23 real-server ITs, 150 frontend). Top weaknesses found: OpenAI timeout/retries left at hidden defaults (a sync chat can outlive nginx's 60 s and finish a confirm the user never sees); no rate limit and no CI; the prompts do not mark tool results and RAG text as untrusted, and no test poisons them; two false doc claims (the session TTL deletes nothing; "reference plus email" overstates ownership, email plus last name leads to the reference); no grounding check, metrics or traces.
