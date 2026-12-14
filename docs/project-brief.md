@@ -2,6 +2,8 @@
 
 The source of truth for scope. Decisions made since then are in docs/PROGRESS.md, and they override this brief where they differ: for example, the MCP server is MCP-only (no REST, no Swagger), Java 21, and the neutral name "Aurora Air".
 
+Note (2026-12-14): this brief predates the rename of the fictional carrier to Oases Airlines (OX, Dubai hub, AED); see docs/adr/0013-oases-airlines-brand-and-dxb-network.md. The text below is kept as written.
+
 ---
 
 # ROLE

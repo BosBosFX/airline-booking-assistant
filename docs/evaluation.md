@@ -52,7 +52,7 @@ A small subset (a few cents), through system properties or the same names as env
 
 ## Datasets
 
-`booking-assistant/src/test/resources/eval/rag-golden.yaml` and `conversations.yaml`, versioned with the code (field documentation at the top of each file). When a knowledge document changes, update the facts. Scenario dates are relative to today, because the seed data is relative to the day the database was created.
+`booking-assistant/src/test/resources/eval/rag-golden.yaml` and `conversations.yaml`, versioned with the code (field documentation at the top of each file). When a knowledge document changes, update the facts. Scenario dates are relative to today, because the seed data is relative to the day the database was created. The scenarios use the Oases Airlines data (OX flights, Dubai hub, prices in AED, ADR 0013): the numbers and flights in the files must follow the seed in docs/db-schema.md section 3, and the checks on amounts must accept forms such as "2150", "2,150" and "AED 2,150". The eval has not been run on this data yet; every result in eval-results.md is from the earlier Aurora Air data.
 
 ## Known limits
 

@@ -1,5 +1,7 @@
 # Evaluation results
 
+Note: these results predate the rename to Oases Airlines (ADR 0013). They were measured with the earlier fictional carrier Aurora Air (AU, Amsterdam hub, EUR) and its flights, prices and documents, which are kept below as history. They have not been repeated on the Oases Airlines data.
+
 Independent demo project with a fictional airline. These are the results of four runs of the opt-in evaluation suite (see [evaluation.md](evaluation.md) for what it measures and how it works). They are samples from a real model on fictional data, from one day (2026-12-12). They are not a benchmark and not production numbers.
 
 ## Setup

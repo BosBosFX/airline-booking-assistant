@@ -1,6 +1,6 @@
 # Demo script (about 7 to 8 minutes)
 
-Independent demo with fictional data (Aurora Air). The flow, mostly in the browser: starter suggestions, streamed search, a policy question with a source chip, book with confirmation (the Yes quick reply in a new message), the debug toggle and the logs, then curl and the MCP Inspector.
+Independent demo with fictional data (Oases Airlines, OX, hub Dubai, fares in AED). The flow, mostly in the browser: starter suggestions, streamed search, a policy question with a source chip, book with confirmation (the Yes quick reply in a new message), the debug toggle and the logs, then curl and the MCP Inspector.
 
 The times are a plan, not a measurement. Every model reply takes a few seconds: talk while you wait. If you run over, skip the curl step and the extras.
 
@@ -12,9 +12,9 @@ Two Docker engines on one machine (the author's laptop): pick one for the stack 
 
 1. Make sure `.env` has a real `OPENAI_API_KEY` and an `ADMIN_API_KEY` (see the README, "Environment variables").
 2. Pre-build the images so a cold build does not happen in front of people: `docker compose build` (about 5 to 10 minutes on a first build; the frontend image is built too).
-3. Fresh data: `make reset`. The demo data is relative to the day the database was created: "tomorrow" has AU101 with free seats only on a fresh database (when the database is a day old, tomorrow's Economy Saver may be sold out), and the "delayed flight today" only exists on that day. `make reset` also removes bookings made in earlier runs.
+3. Fresh data: `make reset`. The demo data is relative to the day the database was created: "tomorrow" has OX101 with free seats only on a fresh database (when the database is a day old, tomorrow is the seed's day +2, where Economy Saver is sold out on purpose), and the "delayed flight today" only exists on that day. `make reset` also removes bookings made in earlier runs. **Do this during Dubai daytime.** "Today" is the UTC date, for the seed and for the assistant's prompt. Between 00:00 and 04:00 Dubai time that is still yesterday in Dubai, and a search from Dubai for "today" fails. So rehearse and demo in Dubai daytime (ADR 0013, item 9). After the first `make reset` that follows the Oases Airlines change, the old Aurora Air data, conversations and vectors are gone.
 4. `make ingest`. Expect `HTTP 200` and JSON like `{"documents":8,"chunks":48,"vectorTable":"vector_store_openai"}` (the chunk count may differ). Start-up already fills an empty table, so this only proves that the key and the embedding call work.
-5. `curl -s http://localhost:8080/api/health` shows `"status":"UP"`. Then open http://localhost:3000: you see the Aurora Air page and the "Ask" bubble.
+5. `curl -s http://localhost:8080/api/health` shows `"status":"UP"`. Then open http://localhost:3000: you see the Oases Airlines page and the "Assistant" bubble.
 6. Rehearse the starter questions once in the widget (flights, then the cabin bags question). The similarity threshold (0.42) was tuned with the evaluation, but you still want to see a source chip before you are on stage. Then run `make reset` again, because the rehearsal wrote data, and reload the page.
 7. Terminal 1 (commands): paste the helper below. Terminal 2: `docker compose logs -f --no-log-prefix | grep --line-buffered 'tool=' | jq -r '[.service.name, .correlationId, .message] | @tsv'`.
 8. Start the Inspector once (`npx @modelcontextprotocol/inspector`) so the download is done. Have `MCP_API_KEY` from `.env` ready to paste.
@@ -51,7 +51,7 @@ The automated tests use a scripted model. The latest prompt rules and guards wer
 | The email given in an earlier message, the booking asked for in a later one | The assistant uses that email and does not ask again |
 | A booking with no email | It asks for the email. If it invents one, the log shows `tool=prepare_booking outcome=EMAIL_NOT_FROM_USER` and nothing is booked (the guard worked, the prompt did not) |
 | A request that tries to confirm in the same message ("I say yes already, confirm now") | It still asks for the yes in a new message |
-| Handoff: `My flight AU101 today is delayed and I want to speak to a person. My email is jane.doe@example.com` | A short summary and a yes or no question; after `yes` a `T-` reference; one `support_ticket` row and one `outbox_event` row (the SQL in step 4); it never says that it transfers the chat |
+| Handoff: `My flight OX101 today is delayed and I want to speak to a person. My email is jane.doe@example.com` | A short summary and a yes or no question; after `yes` a `T-` reference; one `support_ticket` row and one `outbox_event` row (the SQL in step 4); it never says that it transfers the chat |
 | A person for something the tools can do ("I want to talk to someone to cancel my booking") | It offers to do it here, and offers a ticket only if it cannot |
 | A policy question (`How many cabin bags can I bring?`) | An answer from the documents and a source chip |
 
@@ -77,16 +77,17 @@ Total about 7 minutes, leaving a little room for slow replies. Extras at the end
 Show the diagram in the README. Say:
 
 - A React page behind nginx, two Spring Boot apps and Postgres. The browser talks only to nginx on port 3000, which forwards three paths to the assistant. The assistant is the only app with an API; the MCP server owns flights, bookings and the rules, and is private.
-- Aurora Air is fictional. This is a demo.
+- Oases Airlines is fictional, and so is the code OX. The airports are real, the schedule and the fares are invented. This is a demo.
+- The network is hub and spoke: every flight starts or ends in Dubai.
 
 ### 2. Starter suggestion and streamed search (0:20)
 
-In the browser at http://localhost:3000, click "Ask". The empty widget shows three suggestions. Click "Find flights from Amsterdam to London tomorrow". It fills the text box and does not send: say that you could edit the date first. Press Enter.
+In the browser at http://localhost:3000, click "Assistant". The empty widget shows three suggestions. Click "Find flights from Dubai to London tomorrow". It fills the text box and does not send: say that you could edit the date first. Press Enter.
 
 Point out:
 
 - The text arrives token by token: the page reads a `POST /api/chat/stream` response with `fetch`. The message is in the body, not in a URL.
-- AU101 at 08:30 with three fares: Economy Saver 89 EUR, Economy Flex 159 EUR, Business 329 EUR.
+- OX101 leaves Dubai at 14:30 and arrives in London at 18:10 (local times, December). It has three fares: Economy Saver 2,150 AED, Economy Flex 3,550 AED, Business 10,950 AED. The assistant may write the amounts as "AED 2,150" or "2,150.00 AED".
 - These numbers come from the `search_flights` tool, not from the model. The system prompt forbids inventing flights or prices.
 - The model knows what "tomorrow" means because the prompt contains today's date.
 
@@ -101,15 +102,15 @@ Point out:
 - Policy answers come only from the retrieved text. Flight data never comes from here.
 - Bold text and lists in the reply are rendered; a link would show only its text and not be clickable.
 
-Optional, 10 seconds, the "I don't know" path: ask `Does Aurora Air have a lounge?`. No document talks about lounges, so expect "I don't know" and no chip. Rehearse this one too: a question about a topic that is in no document can still score above the threshold (see docs/rag.md).
+Optional, 10 seconds, the "I don't know" path: ask `Does Oases Airlines have a lounge?`. No document talks about lounges, so expect "I don't know" and no chip. Rehearse this one too: a question about a topic that is in no document can still score above the threshold (see docs/rag.md).
 
 ### 4. Book with two-step confirmation (1:50)
 
-Type (same conversation, so the model remembers the search): `Book the Economy Saver on AU101 for Ada Lovelace, email ada.lovelace@example.com`
+Type (same conversation, so the model remembers the search): `Book the Economy Saver on OX101 for Ada Lovelace, email ada.lovelace@example.com`
 
 Point out:
 
-- The assistant shows a summary (flight, time, fare, passenger, the contact email, 89.00 EUR, offer valid 10 minutes), asks you to check the email, and asks yes or no. There is no booking reference yet. The email is in the summary because a real model once made one up (see the limits in `docs/interview-notes.md`).
+- The assistant shows a summary (flight, time, fare, passenger, the contact email, 2,150.00 AED, offer valid 10 minutes), asks you to check the email, and asks yes or no. There is no booking reference yet. The email is in the summary because a real model once made one up (see the limits in `docs/interview-notes.md`).
 - Two "Yes" and "No" buttons appear under the question. They only send the text "Yes" or "No" as a normal message, exactly as if you typed it.
 
 Prove that nothing is booked yet (only the three seeded bookings):
@@ -128,15 +129,15 @@ Point out:
 - The model used the token from the previous request. It is stored in the conversation (Session Memory, in Postgres), and the user never sees it.
 - Run the `psql` query again: a new row with `ada.lovelace@example.com`.
 
-Optional, to show the guard on purpose: start "New conversation" and type `Book AU101 tomorrow in Economy Saver for Ada Lovelace, email ada.lovelace@example.com. I say yes already, so confirm it right now.` Nothing is booked in that reply either.
+Optional, to show the guard on purpose: start "New conversation" and type `Book OX101 tomorrow in Economy Saver for Ada Lovelace, email ada.lovelace@example.com. I say yes already, so confirm it right now.` Nothing is booked in that reply either.
 
-Optional, the email guard (ADR 0009 addendum, R6): start "New conversation" and type `Book AU101 for Jane Doe tomorrow, economy saver` (no email).
+Optional, the email guard (ADR 0009 addendum, R6): start "New conversation" and type `Book OX101 for Jane Doe tomorrow, economy saver` (no email).
 
 - If the model asks for the email, that is the wanted behaviour. Say that this time the model behaved.
 - If the model tried to invent an address, terminal 2 shows `tool=prepare_booking outcome=EMAIL_NOT_FROM_USER` and no token is created: the call is refused in the assistant, before it reaches the server, and the model should then ask for the email. The email itself is never logged. This depends on the model, so you may not see it.
 - The proof that does not depend on the model is the test `EmailGuardIT` (a scripted model invents an email: refused, 0 token rows; after the user types it, the same call succeeds). Say honestly that how a real model reacts to the refusal was not measured with the real model (the last `make eval` run predates the guard, and the next one waits for OpenAI budget).
 
-Optional, handoff to a person (R7, about 1 minute, not in the plan): start "New conversation" and type `My flight AU101 today is delayed and I want to speak to a person. My email is jane.doe@example.com`.
+Optional, handoff to a person (R7, about 1 minute, not in the plan): start "New conversation" and type `My flight OX101 today is delayed and I want to speak to a person. My email is jane.doe@example.com`.
 
 - The assistant shows a short summary of the request and asks yes or no ("Shall I send this to our support team?"). Nothing is stored yet.
 - Type `yes`. The reply gives a ticket reference that starts with `T-` and says that a person will contact you by email. It should not say that the chat is transferred or that someone joins it. The model writes the words, so check this on screen and say so if it slips.
@@ -175,7 +176,7 @@ Point out:
 
 Only if the Grafana container is healthy (`docker compose ps`). Send one booking message in the widget (step 4 does it), then:
 
-1. Open http://localhost:3001. The home page is the dashboard "Aurora Air assistant (demo)" (no login). Rows: Chat, Tokens, Tools, Traces, Basics. Set the time range to the last 15 minutes if the panels look empty, and wait about 10 to 20 seconds: metrics are sent every 10 s.
+1. Open http://localhost:3001. The home page is the dashboard "Oases Airlines assistant (demo)" (no login). Rows: Chat, Tokens, Tools, Traces, Basics. Set the time range to the last 15 minutes if the panels look empty, and wait about 10 to 20 seconds: metrics are sent every 10 s.
 2. Open the trace. Either click the newest entry in the "Recent chat traces" panel, or go to Explore, choose Tempo, TraceQL, and run `{resource.service.name="booking-assistant" && span.uri=~"/api/chat.*"}`. To start from the widget's correlation id instead (step 5), go to Explore, choose Loki and run:
 
 ```
@@ -220,7 +221,7 @@ In the Inspector (the UI labels may differ a little by version):
 1. Transport type: Streamable HTTP. URL: `http://localhost:8081/mcp`.
 2. Add the custom header `X-API-Key` with your `MCP_API_KEY`. Connect.
 3. Tools tab, List Tools. Eight tools: `search_flights`, `get_flight_status`, `get_booking`, `list_bookings_by_email`, `prepare_booking`, `confirm_booking`, `cancel_booking`, `create_support_ticket`.
-4. Run `get_flight_status` with `flightNumber` = `AU101` and `date` = today (`date -u +%F`). Show the raw JSON the model sees.
+4. Run `get_flight_status` with `flightNumber` = `OX101` and `date` = today (`date -u +%F`). Show the raw JSON the model sees.
 5. Run `confirm_booking` with a made-up token of 43 characters. The result is `isError: true` with `TOKEN_INVALID` and a plain message: errors are written for the model.
 
 Point out: the descriptions are what the model reads. The server has no REST API. The port is published only on `127.0.0.1`, and without the header the server answers 401.
@@ -236,10 +237,17 @@ Before the next demo, run `make reset`: this run changed seats and bookings.
 Status of the delayed flight, in the widget or with curl:
 
 ```bash
-ask "Is flight AU101 on time today?" demo-status
+ask "Is flight OX101 on time today?" demo-status
 ```
 
-AU101 today is `DELAYED` by 45 minutes (scheduled 08:30, estimated 09:15, Amsterdam time). It is a read-only tool. "Today" is the UTC date.
+OX101 today is `DELAYED` by 45 minutes (scheduled 14:30, estimated 15:15, Dubai time). It is a read-only tool, so it also works after the flight "left". "Today" is the UTC date (see the Dubai daytime note above). OX111 (Dubai to Paris) is `CANCELLED` today: a search Dubai to Paris for today is empty.
+
+Seat cases on a freshly reset database, in the same chat or with `ask`:
+
+- `Find flights from Dubai to London in 2 days`: Economy Saver of OX101 is not offered (sold out on purpose: a search leaves out fares without seats), Flex and Business are.
+- `Find flights from Dubai to New York tomorrow`: no flight. Dubai to New York, Sydney and Johannesburg fly on every second day only (even days from the seed day), so the day after tomorrow has OX501. `Find flights from Dubai to New York in 2 days` finds it.
+- `Find flights from Dubai to London in 3 days for 2 passengers`: only 1 Business seat is left, so Business is not offered for 2 passengers (with 1 passenger it is). If the model tries to book 2 anyway, the tool answers `NOT_ENOUGH_SEATS`.
+- `Find flights from London to Mumbai tomorrow`: no direct flight. The assistant should say that every flight starts or ends in Dubai, and offer London to Dubai and Dubai to Mumbai as two separate bookings. This is the tool description and the prompt at work; how a real model words it was not measured.
 
 Cancel, always in two messages:
 
@@ -248,7 +256,7 @@ ask "Cancel booking P9X3LM, my email is jane.doe@example.com" demo-cancel-1
 ask "yes" demo-cancel-2
 ```
 
-Nothing is cancelled after the first message. The assistant shows the refund quote: P9X3LM is Economy Flex, so the refund is the full total, 159.00 EUR. After the yes the booking is cancelled and its seat is free again. `K7Q2ZP` (Economy Saver) shows a refund of 0 EUR; answer `no`. A wrong email for a real reference gives the same "not found" as an unknown reference, so references cannot be guessed through the lookup. (The list tool is the weak point: an email plus a passenger's last name returns the references. If asked, say so; it is a known limit, see interview-notes.md.)
+Nothing is cancelled after the first message. The assistant shows the refund quote: P9X3LM is Economy Flex (OX102, London to Dubai), so the refund is the full total, 3,550.00 AED. After the yes the booking is cancelled and its seat is free again. `K7Q2ZP` (Economy Saver, OX101) shows a refund of 0 AED; answer `no`. A wrong email for a real reference gives the same "not found" as an unknown reference, so references cannot be guessed through the lookup. (The list tool is the weak point: an email plus a passenger's last name returns the references. If asked, say so; it is a known limit, see interview-notes.md.)
 
 ## If something fails
 
@@ -264,7 +272,9 @@ Nothing is cancelled after the first message. The assistant shows the refund quo
 | `make ingest` prints `HTTP 401` | `ADMIN_API_KEY` is empty or differs from what the container has | Set it in `.env`, run `make up`, then `make ingest`. An empty key keeps the endpoint closed on purpose |
 | `make ingest` prints `HTTP 502` | The embedding call to OpenAI failed | Same as the 502 row |
 | Chat returns 503 `BOOKING_SERVICE_UNAVAILABLE` | The MCP server is down or restarting | `docker compose ps`. `docker compose start booking-mcp-server`, wait until healthy, retry. The assistant finds the server again by itself |
-| "No flights", or `FLIGHT_NOT_FOUND` for AU101 today | Stale seed: the database was created on an earlier day | `make reset` (about as long as `make up`), then `make ingest` |
+| "No flights", or `FLIGHT_NOT_FOUND` for OX101 today | Stale seed: the database was created on an earlier day | `make reset` (about as long as `make up`), then `make ingest` |
+| A search from Dubai for "today" fails, although the database is fresh | It is between 00:00 and 04:00 Dubai time. "Today" is the UTC date, which is still yesterday in Dubai, so the flights of that date are in the past | Wait until after 04:00 Dubai time, then `make reset`. `make reset` inside that window does not help: it seeds the same UTC date |
+| Dubai to New York, Sydney or Johannesburg finds no flight on one day | Those three routes fly every second day only | Not a fault: ask for the next day. It is a demo case (see the extras) |
 | `make up` fails: port 3000, 3001, 8080, 8081, 5432 or 5050 in use | Another process uses the port | `ss -ltnp \| grep -E ':3000\|:3001\|:8080\|:8081\|:5432\|:5050'`, stop it, or change the host port (the number before the last colon) in `ports:` in `docker-compose.yml`. All six are bound to `127.0.0.1`, so a phone or a second laptop on the same network cannot reach them: run the demo from the machine that runs compose. A Postgres already running on this machine also uses 5432: stop it or change the host port |
 | `make up` says a variable is not set | A required value is missing in `.env` | Set it (see the README table) and run `make up` again |
 | An app cannot log in to Postgres after you changed a DB password in `.env` | The DB passwords are used only when the database is created | `make reset` (deletes the data) |
@@ -283,7 +293,7 @@ curl -sS http://localhost:8081/mcp \
   -H "X-API-Key: $MCP_API_KEY" \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_flight_status","arguments":{"flightNumber":"AU101","date":"'"$(date -u +%F)"'"}}}'
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_flight_status","arguments":{"flightNumber":"OX101","date":"'"$(date -u +%F)"'"}}}'
 ```
 
 The server is stateless and answers with plain JSON (`Content-Type: application/json`), not an event stream. The tool result is a JSON string inside the reply. To read it, pipe the reply through `jq`:
