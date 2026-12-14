@@ -89,7 +89,9 @@ class RetrievalIntegrationTest extends McpBackedIntegrationTest {
   /**
    * The handoff rule of the system prompt relies on this document being found. The fake embedding
    * model matches keywords, so this proves ingestion, retrieval and the sources for the file, not
-   * that a real model ranks it well (that is measured by make eval, rag-golden.yaml).
+   * that a real model ranks it well (that is measured by make eval, rag-golden.yaml). Each section
+   * must score strictly above the other chunks left for the last of the 4 places: equal scores come
+   * back in any order, so a tie would make the test depend on the database.
    */
   @ParameterizedTest
   @CsvSource(
