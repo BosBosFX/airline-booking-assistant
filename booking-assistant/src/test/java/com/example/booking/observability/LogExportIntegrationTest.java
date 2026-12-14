@@ -1,6 +1,7 @@
 package com.example.booking.observability;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.example.booking.support.FakeMcpServer.ToolOutput;
 import com.example.booking.support.TracedIntegrationTest;
@@ -8,6 +9,7 @@ import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.sdk.logs.SdkLoggerProvider;
 import io.opentelemetry.sdk.logs.data.LogRecordData;
 import io.opentelemetry.sdk.testing.exporter.InMemoryLogRecordExporter;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -127,6 +129,8 @@ class LogExportIntegrationTest extends TracedIntegrationTest {
     LoggerFactory.getLogger("io.opentelemetry.exporter.test").warn("sdk-own-line-probe");
     LoggerFactory.getLogger("com.example.booking.test").warn("normal-line-probe");
 
+    waitUntilExported("normal-line-probe");
+
     assertThat(exportedLogs())
         .extracting(line -> line.getBodyValue().asString())
         .contains("normal-line-probe")
@@ -134,12 +138,27 @@ class LogExportIntegrationTest extends TracedIntegrationTest {
   }
 
   private LogRecordData onlyLineStartingWith(String start) {
+    waitUntilExported(start);
     List<LogRecordData> found =
         exportedLogs().stream()
             .filter(line -> line.getBodyValue().asString().startsWith(start))
             .toList();
     assertThat(found).as("log lines starting with '%s'", start).hasSize(1);
     return found.get(0);
+  }
+
+  /**
+   * One forceFlush is not enough. The SDK's batch worker completes a flush request before it clears
+   * it, so a second forceFlush right after the first can get that finished result back and return
+   * without flushing; the line then stays queued and is exported up to a second later. So flush
+   * again until the line is there.
+   */
+  private void waitUntilExported(String start) {
+    await()
+        .atMost(Duration.ofSeconds(10))
+        .until(() ->
+            exportedLogs().stream()
+                .anyMatch(line -> line.getBodyValue().asString().startsWith(start)));
   }
 
   /** The batch processor exports late; force it out, then read. */
