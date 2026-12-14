@@ -1,8 +1,8 @@
 {
-  "name": "aurora-air-frontend",
+  "name": "oases-airlines-frontend",
   "private": true,
   "version": "0.1.0",
-  "description": "Landing page and assistant widget for the fictional Aurora Air (independent demo project).",
+  "description": "Landing page and assistant widget for the fictional Oases Airlines (independent demo project).",
   "type": "module",
   "engines": {
     "node": "^26.15.0"

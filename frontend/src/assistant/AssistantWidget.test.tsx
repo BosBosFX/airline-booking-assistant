@@ -16,12 +16,12 @@ import {
 import { STARTERS } from './starters';
 
 const STORED_ID = '6f1c2a9e-3b4d-4c8e-9f20-7a1b2c3d4e5f';
-const KEY = 'aurora.conversationId';
+const KEY = 'oases.conversationId';
 
 async function openWidget() {
   const user = userEvent.setup();
   render(<App />);
-  await user.click(screen.getByRole('button', { name: 'Open the Aurora Air assistant' }));
+  await user.click(screen.getByRole('button', { name: 'Open the Oases Airlines assistant' }));
   return user;
 }
 
@@ -43,10 +43,10 @@ const reply = (text: string, extra: string[] = []) =>
 describe('opening and closing', () => {
   it('opens from the bubble, focuses the textarea and links bubble and panel', async () => {
     await openWidget();
-    const dialog = screen.getByRole('dialog', { name: 'Aurora Air assistant' });
+    const dialog = screen.getByRole('dialog', { name: 'Oases Airlines assistant' });
     expect(dialog).toBeVisible();
     expect(textbox()).toHaveFocus();
-    const bubble = screen.getByRole('button', { name: 'Open the Aurora Air assistant' });
+    const bubble = screen.getByRole('button', { name: 'Open the Oases Airlines assistant' });
     expect(bubble).toHaveAttribute('aria-expanded', 'true');
     expect(bubble).toHaveAttribute('aria-controls', dialog.id);
   });
@@ -63,7 +63,7 @@ describe('opening and closing', () => {
     const user = await openWidget();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Open the Aurora Air assistant' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Open the Oases Airlines assistant' })).toHaveFocus();
   });
 
   it('keeps the conversation when it is closed and opened again', async () => {
@@ -72,7 +72,7 @@ describe('opening and closing', () => {
     await typeAndSend(user, 'Hi');
     await findInList('Hello there');
     await user.keyboard('{Escape}');
-    await user.click(screen.getByRole('button', { name: 'Open the Aurora Air assistant' }));
+    await user.click(screen.getByRole('button', { name: 'Open the Oases Airlines assistant' }));
     expect(inList().getByText('Hello there')).toBeVisible();
   });
 });
@@ -82,7 +82,7 @@ describe('starter suggestions', () => {
     await openWidget();
     expect(screen.getByRole('heading', { name: 'Try asking' })).toBeInTheDocument();
     expect(STARTERS).toEqual([
-      'Find flights from Amsterdam to London tomorrow',
+      'Find flights from Dubai to London tomorrow',
       'How many cabin bags can I bring?',
       'Show my bookings. My email is jane.doe@example.com and my last name is Doe.',
     ]);
@@ -157,7 +157,7 @@ describe('starter suggestions', () => {
         <App />
       </StrictMode>,
     );
-    await user.click(screen.getByRole('button', { name: 'Open the Aurora Air assistant' }));
+    await user.click(screen.getByRole('button', { name: 'Open the Oases Airlines assistant' }));
     expect(screen.queryByText(/Continuing your previous conversation/)).not.toBeInTheDocument();
   });
 
@@ -279,7 +279,7 @@ describe('sending and streaming', () => {
 });
 
 describe('quick replies', () => {
-  const question = 'I found AU101 for 99 EUR. Shall I book it? (yes/no)';
+  const question = 'I found OX101 for 99 AED. Shall I book it? (yes/no)';
 
   it('shows Yes and No after a confirmation question and posts "Yes" with the same id', async () => {
     const fetchMock = mockFetch(reply(question), reply('Booked.'));
@@ -514,7 +514,7 @@ describe('closing and leaving', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(signal?.aborted).toBe(false);
-    await user.click(screen.getByRole('button', { name: 'Open the Aurora Air assistant' }));
+    await user.click(screen.getByRole('button', { name: 'Open the Oases Airlines assistant' }));
     expect(inList().getByText('Working')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
   });
@@ -573,7 +573,7 @@ describe('accessibility', () => {
   it('the textarea has a visible label and the bubble reflects the closed state', async () => {
     const user = userEvent.setup();
     render(<App />);
-    const bubble = screen.getByRole('button', { name: 'Open the Aurora Air assistant' });
+    const bubble = screen.getByRole('button', { name: 'Open the Oases Airlines assistant' });
     expect(bubble).toHaveAttribute('aria-expanded', 'false');
     await user.click(bubble);
     expect(screen.getByLabelText('Message')).toBe(textbox());

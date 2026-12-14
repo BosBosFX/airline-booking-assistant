@@ -43,7 +43,7 @@ describe('isConfirmationQuestion', () => {
 
   it('only looks at the last non-empty line', () => {
     expect(isConfirmationQuestion('Shall I book it?\nI found two flights.\n\n')).toBe(false);
-    expect(isConfirmationQuestion('Flight AU101 costs 99 EUR.\n\nShall I book it?\n\n')).toBe(true);
+    expect(isConfirmationQuestion('Flight OX101 costs 99 AED.\n\nShall I book it?\n\n')).toBe(true);
   });
 });
 

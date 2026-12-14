@@ -16,10 +16,6 @@
   color: var(--navy);
 }
 
-.code {
-  color: var(--muted);
-}
-
 .main {
   max-width: 48rem;
   margin: 0 auto;

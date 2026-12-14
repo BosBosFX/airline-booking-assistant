@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createConversationId, loadConversation } from './conversationId';
 
-const KEY = 'aurora.conversationId';
+const KEY = 'oases.conversationId';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 describe('conversationId', () => {

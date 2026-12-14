@@ -95,7 +95,7 @@ describe('SseParser', () => {
   });
 
   it('keeps a colon inside the data', () => {
-    expect(parseAll('event:token\ndata: Price: 5 EUR\n\n')).toEqual([{ event: 'token', data: 'Price: 5 EUR' }]);
+    expect(parseAll('event:token\ndata: Price: 5 AED\n\n')).toEqual([{ event: 'token', data: 'Price: 5 AED' }]);
   });
 
   it('turns an empty data line in the middle of a token into an empty line', () => {
