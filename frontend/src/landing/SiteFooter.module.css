@@ -1,0 +1,29 @@
+.footer {
+  --focus: var(--gold-300);
+  padding: var(--space-8) 0;
+  background: var(--bg-dark);
+  color: var(--text-on-dark);
+}
+
+.inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.notes p {
+  margin: 0;
+}
+
+.notes .disclaimer {
+  margin-bottom: var(--space-2);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--sand-50);
+}
+
+.small {
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--sand-200);
+}

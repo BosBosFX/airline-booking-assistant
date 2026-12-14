@@ -16,7 +16,7 @@ Local state: the Docker Desktop stack may still run `main` (`env -u DOCKER_HOST 
 | 4 GitHub Actions + Railway | TODO | Postponed until the owner says go. Includes the per-IP rate limit, which has to exist before a public URL is shared |
 | 5 Ollama profile | TODO | Config only (`application-ollama.yml` and a compose profile do not exist yet) |
 | R Review and improve round (before the interview demo) | DONE | Plan M + extras, one branch and PR per item, owner OK after each. Items in the "Review round" section below |
-| U Brand, network and UI/UX round (Oases Airlines) | IN PROGRESS | U1 merged (PR #18, aac5b82). Eval round after U1 on `eval-01-u1-results` (reviewer FIX round, then PR). U2 (redesign build) next. Details in the "Brand, network and UI/UX round" section below |
+| U Brand, network and UI/UX round (Oases Airlines) | DONE | U1 PR #18, eval round PR #19, CI fix PR #20, U2 redesign PR #21, all merged 2026-12-14. Details in the "Brand, network and UI/UX round" section below |
 
 ## Brand, network and UI/UX round (2026-12-14)
 Owner decisions (final; the demo is for an interview at a Dubai-based airline, but the project stays independent and fictional):
@@ -50,6 +50,13 @@ U1 merged (PR #18, aac5b82), CI green (fixed the OpenTelemetry flush-race flake)
 Known limit found by the reviewer: to "Can I talk to a person?" the model answers "Yes — I can help here…", although no live person is available (only a support ticket, then email); recorded in the docs, prompt unchanged.
 `make test` on this branch (reviewer): 327 server, 244 assistant, 37 real-server ITs, 151 frontend.
 Next: reviewer fixes -> PR -> owner merges -> `make ingest` -> U2 on a new branch from main (frontend-dev builds docs/ui.md section 13 -> reviewer -> `make test`, PR). The OpenAI key expires 2026-12-19.
+Eval round merged (PR #19, 5012a18); `make ingest` run on the stack (49 chunks).
+CI on main went red after #19: `RetrievalIntegrationTest` "How long does support take to answer?" -> Response times. Cause: with the new chunk, three contact chunks tied at 0.7071 (fake keyword embeddings) for the last top-4 place and Postgres orders ties arbitrarily. Test-only fix: keyword "first reply" in `KeywordEmbeddingModel` (Response times now rank 2). PR #20, CI green.
+**U2 status (2026-12-14):** built on `ui-02-redesign` (6c4c569 plus fixes) by frontend-dev from docs/ui.md section 13: tokens.css, self-hosted Cormorant Garamond + Inter (OFL texts committed, byte-identical to Fontsource), landing sections in the 13.5 order (demo strip, header, hero, six capability cards, "Nothing happens without your yes", 12 destinations from `destinations.ts`, demo notice, footer), calls to action with a prefill (fills, never sends), all widget states, SVG mark and dunes, reduced motion. No new dependency; useChat, SSE, MessageText, quick replies, nginx and the CSP untouched. 196 frontend tests (was 151). Headless check: fonts load under the real CSP, no external request, no horizontal scroll at 320/390/1440 px.
+Reviewer: code PASS; accepted deviations: exact disclaimer sentence in strip and footer only (the 13.5 notice says it in its own words), prefill applied during render (lint rule react-hooks/set-state-in-effect), lining figures on headings (Cormorant defaults to old-style), no role="list". Doc fixes in ui.md; Logo moved to `shared/`.
+Untested (by hand after `make up`): widths 768 and 1024 px, a keyboard-only pass, 200% zoom, real forced-colours mode, a live 429, hover animations, a real reply with bold text and lists and no CSP error in the console.
+U2 PR #21 merged 2026-12-14 (owner asked the orchestrator to merge #20 and #21). Round U is DONE.
+Next (owner decides): the hand checks of the U2 page listed above, a demo rehearsal with docs/demo-script.md (Dubai daytime; `make reset` first), then Phase 4 (CI deploy, Railway) or Phase 5 (Ollama profile) only when the owner says go. The OpenAI key expires 2026-12-19.
 Old plan line, kept for history: owner reviews and merges the U1 PR -> owner runs `make reset` (Dubai daytime) -> `make eval` once (approved) -> U2 on a new branch from main: frontend-dev builds docs/ui.md section 13 -> reviewer -> `make test`, PR.
 
 ## Review round (2026-12-13)

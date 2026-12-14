@@ -1,0 +1,98 @@
+/* Small pieces used by several landing sections: the centred container, the section heading
+   styles, the page buttons and the visually hidden helper. */
+.container {
+  width: 100%;
+  max-width: var(--container);
+  margin: 0 auto;
+  padding-left: var(--gutter);
+  padding-right: var(--gutter);
+}
+
+.eyebrow {
+  margin: 0 0 var(--space-3);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent-on-light);
+}
+
+.title {
+  margin: 0 0 var(--space-4);
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: clamp(2rem, 1.5rem + 2vw, 3rem);
+  line-height: 1.1;
+  color: var(--heading);
+}
+
+.lead {
+  margin: 0;
+  max-width: 40rem;
+  font-size: clamp(1.0625rem, 1rem + 0.3vw, 1.25rem);
+  line-height: 1.6;
+}
+
+/* Page buttons are at least 2.75rem high. The transparent border keeps filled buttons visible
+   in forced-colours mode. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0 var(--space-5);
+  border: 2px solid transparent;
+  border-radius: var(--radius-pill);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+}
+
+.small {
+  font-size: 0.875rem;
+}
+
+.primary {
+  background: var(--primary);
+  color: var(--white);
+}
+
+.primary:hover {
+  background: var(--primary-hover);
+}
+
+.gold {
+  background: var(--primary-on-dark);
+  color: var(--navy-900);
+}
+
+.gold:hover {
+  background: var(--primary-on-dark-hover);
+}
+
+.outlineDark {
+  background: transparent;
+  border-color: var(--sand-200);
+  color: var(--sand-50);
+}
+
+.outlineDark:hover {
+  background: rgb(255 255 255 / 0.12);
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

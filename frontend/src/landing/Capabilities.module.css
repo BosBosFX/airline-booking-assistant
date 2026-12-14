@@ -1,0 +1,80 @@
+.section {
+  padding: var(--section-pad) 0;
+  background: var(--bg);
+}
+
+.grid {
+  display: grid;
+  gap: var(--space-5);
+  margin: var(--space-7) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The cards are not clickable as a whole; only the text button is. */
+.card {
+  display: flex;
+  flex-direction: column;
+  padding: 1.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.card::before {
+  content: '';
+  width: 2.5rem;
+  height: 3px;
+  margin-bottom: var(--space-4);
+  background: var(--gold-400);
+}
+
+.cardTitle {
+  margin: 0 0 var(--space-3);
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: 1.5rem;
+  line-height: 1.2;
+  color: var(--heading);
+}
+
+.text {
+  margin: 0 0 var(--space-5);
+  color: var(--text);
+}
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  align-self: flex-start;
+  /* Pushes the button to the bottom so all cards in a row end alike. */
+  margin-top: auto;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 2px solid transparent;
+  background: none;
+  color: var(--heading);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.action:hover {
+  text-decoration: underline;
+}
+
+.chevron {
+  color: var(--accent-on-light);
+}
+
+@media (min-width: 48rem) {
+  .grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 64rem) {
+  .grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}

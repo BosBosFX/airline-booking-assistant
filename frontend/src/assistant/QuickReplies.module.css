@@ -1,14 +1,23 @@
 .replies {
   display: flex;
-  gap: 0.5rem;
-  margin-top: 0.6rem;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
 }
 
 .button {
-  background: var(--paper);
-  color: var(--accent);
-  border: 1px solid var(--accent);
-  border-radius: 999px;
-  padding: 0.3rem 1.1rem;
+  min-height: 2.5rem;
+  padding: 0 var(--space-5);
+  border: 2px solid var(--navy-800);
+  border-radius: var(--radius-pill);
   font-weight: 600;
+}
+
+.yes {
+  background: var(--navy-800);
+  color: var(--white);
+}
+
+.no {
+  background: var(--surface);
+  color: var(--navy-800);
 }

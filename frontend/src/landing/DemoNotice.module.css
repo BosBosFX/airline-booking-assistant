@@ -1,0 +1,15 @@
+.section {
+  padding: var(--section-pad) 0;
+  background: var(--bg-alt);
+}
+
+.notice {
+  max-width: 44rem;
+  padding-left: var(--space-5);
+  border-left: 4px solid var(--gold-400);
+}
+
+.text {
+  margin: 0;
+  max-width: var(--measure);
+}

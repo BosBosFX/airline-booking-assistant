@@ -1,30 +1,61 @@
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
 .bubble {
   position: fixed;
-  right: 1.25rem;
-  bottom: 1.25rem;
-  width: 3.5rem;
+  right: 0.75rem;
+  bottom: calc(1.25rem + env(safe-area-inset-bottom));
+  z-index: var(--z-widget);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
   height: 3.5rem;
-  border-radius: 50%;
-  border: 0;
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-weight: 700;
-  box-shadow: 0 4px 14px rgb(0 0 0 / 0.3);
+  padding: 0 1.25rem;
+  border: 2px solid var(--gold-400);
+  border-radius: var(--radius-pill);
+  background: var(--navy-800);
+  color: var(--sand-50);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.2;
+  box-shadow: var(--shadow-lg);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.bubble:hover {
+  background: var(--navy-900);
+}
+
+.bubbleIcon {
+  color: var(--gold-300);
 }
 
 .panel {
   position: fixed;
-  right: 1.25rem;
-  bottom: 5.5rem;
+  right: 0.5rem;
+  bottom: calc(5.5rem + env(safe-area-inset-bottom));
+  z-index: var(--z-widget);
   display: flex;
   flex-direction: column;
-  width: min(26rem, calc(100vw - 2rem));
-  height: min(36rem, calc(100vh - 7rem));
-  background: var(--paper);
+  width: calc(100vw - 1rem);
+  height: min(38rem, calc(100vh - 7rem));
+  height: min(38rem, calc(100dvh - 7rem));
+  background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 0.75rem;
-  box-shadow: 0 8px 28px rgb(0 0 0 / 0.25);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
+  /* hidden toggles display, so the animation starts again each time the panel opens. */
+  animation: rise var(--dur-base) var(--ease) both;
+}
+
+/* The panel clips, so the focus ring sits closer and controls keep padding from the edge. */
+.panel :focus-visible {
+  outline-offset: 2px;
 }
 
 /* display:flex above would otherwise win over the hidden attribute. */
@@ -33,19 +64,25 @@
 }
 
 .header {
+  --focus: var(--gold-300);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem 0.75rem;
-  padding: 0.6rem 0.75rem;
-  background: var(--navy);
-  color: #fff;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 2px solid var(--gold-400);
+  background: var(--navy-800);
+  color: var(--sand-50);
 }
 
 .title {
   flex: 1;
   margin: 0;
-  font-size: 1rem;
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: 1.375rem;
+  line-height: 1.2;
+  color: var(--white);
 }
 
 .headerTools {
@@ -54,55 +91,95 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: var(--space-3);
+  font-size: 0.8125rem;
 }
 
 .headerButton {
+  min-height: 2.25rem;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--sand-200);
+  border-radius: var(--radius-pill);
   background: transparent;
-  color: #fff;
-  border: 1px solid #fff;
-  border-radius: 0.4rem;
-  padding: 0.15rem 0.6rem;
-  font-size: 0.8rem;
+  color: var(--sand-50);
+  font-size: 0.8125rem;
+}
+
+.headerButton:hover {
+  background: rgb(255 255 255 / 0.12);
 }
 
 .debugToggle {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
-  font-size: 0.8rem;
+  gap: var(--space-2);
+  min-height: 2.25rem;
+}
+
+.debugToggle input {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  accent-color: var(--gold-400);
 }
 
 .body {
   flex: 1;
   overflow-y: auto;
-  padding: 0.75rem;
+  padding: var(--space-4);
+  background: var(--bg);
 }
 
-.empty {
-  color: var(--muted);
+.welcome {
+  margin: 0 0 var(--space-2);
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: 1.5rem;
+  line-height: 1.2;
+  color: var(--heading);
+}
+
+.intro {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.9375rem;
+  line-height: 1.55;
 }
 
 .note {
-  font-size: 0.85rem;
+  margin: var(--space-4) 0 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--bg-alt);
+  font-size: 0.875rem;
 }
 
 .link {
-  background: none;
-  border: 0;
   padding: 0;
-  color: var(--accent);
+  border: 0;
+  background: none;
+  color: var(--heading);
   text-decoration: underline;
 }
 
-.visuallyHidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
+.footerNote {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  background: var(--bg-alt);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  text-align: center;
+}
+
+
+@media (min-width: 40rem) {
+  .bubble {
+    right: 1.25rem;
+  }
+
+  .panel {
+    right: 1.25rem;
+    width: min(26rem, calc(100vw - 2rem));
+  }
 }

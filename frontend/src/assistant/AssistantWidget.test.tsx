@@ -43,7 +43,7 @@ const reply = (text: string, extra: string[] = []) =>
 describe('opening and closing', () => {
   it('opens from the bubble, focuses the textarea and links bubble and panel', async () => {
     await openWidget();
-    const dialog = screen.getByRole('dialog', { name: 'Oases Airlines assistant' });
+    const dialog = screen.getByRole('dialog', { name: 'Oases assistant' });
     expect(dialog).toBeVisible();
     expect(textbox()).toHaveFocus();
     const bubble = screen.getByRole('button', { name: 'Open the Oases Airlines assistant' });
@@ -55,7 +55,8 @@ describe('opening and closing', () => {
     const user = userEvent.setup();
     render(<App />);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Ask the assistant' }));
+    // The header and the hero both have this button.
+    await user.click(screen.getAllByRole('button', { name: 'Ask the assistant' })[0]!);
     expect(screen.getByRole('dialog')).toBeVisible();
   });
 
@@ -638,5 +639,97 @@ describe('privacy', () => {
     expect(localStorage.length).toBe(1);
     expect(localStorage.key(0)).toBe(KEY);
     for (const spy of consoleSpies) expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe('redesigned widget (docs/ui.md section 13.7)', () => {
+  it('the closed bubble shows "Assistant" and keeps the longer accessible name', () => {
+    render(<App />);
+    const bubble = screen.getByRole('button', { name: 'Open the Oases Airlines assistant' });
+    expect(bubble).toHaveTextContent('Assistant');
+    expect(bubble).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('the empty state has the greeting, the intro, the starters and the footer note', async () => {
+    await openWidget();
+    const dialog = screen.getByRole('dialog', { name: 'Oases assistant' });
+    expect(within(dialog).getByText('How can I help?')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/Ask about flights, bookings, flight status or our policies\./),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        'Fictional demo. The assistant is an AI and can make mistakes. Please do not enter real personal information.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('says who spoke in a hidden prefix, outside the text that is announced', async () => {
+    mockFetch(reply('Hello there'));
+    const user = await openWidget();
+    await typeAndSend(user, 'Hi');
+    await findInList('Hello there');
+    const items = within(screen.getByRole('list', { name: 'Conversation' })).getAllByRole('listitem', {
+      name: '',
+    });
+    expect(items[0]).toHaveTextContent(/^You said: Hi$/);
+    expect(items[1]).toHaveTextContent(/^Assistant said: Hello there$/);
+    // The announcement is the reply only.
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Hello there');
+    expect(status.textContent).not.toContain('Assistant said:');
+    expect(items[1]!.querySelector('[data-message-text]')?.textContent).toBe('Hello there');
+  });
+
+  it('shows the Sources label above the chips and keeps the list name', async () => {
+    mockFetch(
+      sseResponse([
+        token('Answer'),
+        sources([{ source: 'baggage.md', title: 'Baggage', section: 'Cabin baggage' }]),
+        done(),
+      ]),
+    );
+    const user = await openWidget();
+    await typeAndSend(user, 'Bags?');
+    await findInList('Answer');
+    const chips = inList().getByRole('list', { name: 'Sources' });
+    expect(chips.previousElementSibling).toHaveTextContent('Sources');
+  });
+
+  it('shows "Working on it" with the dots before the first token', async () => {
+    mockFetch((signal) => sseResponse([], { stayOpen: true, signal }));
+    const user = await openWidget();
+    await typeAndSend(user, 'Hi');
+    await findInList(/Working on it/);
+    expect(screen.getByRole('status')).toHaveTextContent('Assistant is replying');
+  });
+
+  it('shows a 429 as a warning notice with the lead-in, the detail and the code', async () => {
+    mockFetch(
+      problemResponse(429, {
+        title: 'Too Many Requests',
+        status: 429,
+        detail: 'Too many requests from your network address. Please wait a few seconds and try again.',
+        instance: '/api/chat/stream',
+        code: 'RATE_LIMITED',
+        correlationId: 'corr-429',
+      }),
+    );
+    const user = await openWidget();
+    await typeAndSend(user, 'Hi');
+    await findInList('Too many requests');
+    const meta = inList().getByText('RATE_LIMITED corr-429');
+    expect(meta.parentElement?.className).toMatch(/warning/);
+    // No timer and nothing hidden: the user can type again at once.
+    await user.type(textbox(), 'again');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
+  it('shows "Connection problem" for a network failure and the generic 502', async () => {
+    mockFetch(new Response('<html>Bad Gateway</html>', { status: 502, headers: { 'Content-Type': 'text/html' } }));
+    const user = await openWidget();
+    await typeAndSend(user, 'Hi');
+    await findInList('Connection problem');
+    expect(inList().getByText('The assistant could not be reached (HTTP 502).')).toBeInTheDocument();
   });
 });

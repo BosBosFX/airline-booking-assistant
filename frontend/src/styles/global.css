@@ -1,17 +1,10 @@
+@import './fonts.css';
+@import './tokens.css';
+
 :root {
-  --ink: #1b2a38;
-  --muted: #4d5f6f;
-  --navy: #12304a;
-  --accent: #0b6f6a;
-  --accent-ink: #ffffff;
-  --paper: #ffffff;
-  --page: #f3f7fa;
-  --line: #c9d5df;
-  --danger-bg: #fdecea;
-  --danger-ink: #8a1c13;
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-  color: var(--ink);
-  background: var(--page);
+  font-family: var(--font-sans);
+  color: var(--text);
+  background: var(--bg);
 }
 
 *,
@@ -22,7 +15,15 @@
 
 body {
   margin: 0;
-  line-height: 1.5;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+/* Cormorant's default figures are old-style ("12" looks like "I2"); lining figures read as numbers. */
+h1,
+h2,
+h3 {
+  font-variant-numeric: lining-nums;
 }
 
 button,
@@ -40,10 +41,17 @@ button:disabled {
 }
 
 :focus-visible {
-  outline: 3px solid #1a73e8;
-  outline-offset: 2px;
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+/* Every animation is designed so that "none" is the correct static result. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

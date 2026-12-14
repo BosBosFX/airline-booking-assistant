@@ -5,16 +5,27 @@ import { Composer } from './Composer';
 import { MessageList } from './MessageList';
 import { QuickReplies } from './QuickReplies';
 import { showQuickReplies } from './quickReplies';
+import { SpeechIcon } from './SpeechIcon';
 import { StarterSuggestions } from './StarterSuggestions';
 import { useChat } from './useChat';
+import { LogoMark } from '../shared/Logo';
+import shared from '../shared/shared.module.css';
 import styles from './AssistantWidget.module.css';
+
+// A call to action on the page asks the widget to open, and may bring a text for the textarea.
+// The id changes on every request, so the same text works twice in a row.
+export interface Prefill {
+  id: number;
+  text?: string;
+}
 
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  prefill?: Prefill | null;
 }
 
-export function AssistantWidget({ open, onOpenChange }: Props) {
+export function AssistantWidget({ open, onOpenChange, prefill = null }: Props) {
   const chat = useChat();
   const { messages, status } = chat;
   const [draft, setDraft] = useState('');
@@ -26,6 +37,17 @@ export function AssistantWidget({ open, onOpenChange }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const announcerRef = useRef<HTMLParagraphElement>(null);
 
+  // A new prefill id replaces the draft while rendering (React's way to adjust state when a prop
+  // changes), so the textarea already holds the text when the effect below moves the cursor.
+  // Nothing is sent: the user can edit the text and press Send.
+  const [appliedPrefillId, setAppliedPrefillId] = useState(0);
+  if (prefill && prefill.id !== appliedPrefillId) {
+    setAppliedPrefillId(prefill.id);
+    if (prefill.text !== undefined) setDraft(prefill.text);
+  }
+  const prefillId = prefill?.id;
+  const prefillHasText = prefill?.text !== undefined;
+
   const last = messages.at(-1);
   const lastStatus = last?.role === 'assistant' ? last.status : undefined;
   const lastError = last?.error;
@@ -33,6 +55,16 @@ export function AssistantWidget({ open, onOpenChange }: Props) {
   useEffect(() => {
     if (open) textareaRef.current?.focus();
   }, [open]);
+
+  // Every call to action puts the cursor in the textarea, also when the panel is already open
+  // (the open effect above only runs when the panel opens).
+  useEffect(() => {
+    if (prefillId === undefined) return;
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    textarea.focus();
+    if (prefillHasText) textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+  }, [prefillId, prefillHasText]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -97,7 +129,8 @@ export function AssistantWidget({ open, onOpenChange }: Props) {
         aria-controls={panelId}
         onClick={() => onOpenChange(!open)}
       >
-        <span aria-hidden="true">Assistant</span>
+        <SpeechIcon className={styles.bubbleIcon} />
+        Assistant
       </button>
 
       {/* hidden (not unmounted) so a running reply is still there when the panel opens again. */}
@@ -110,8 +143,9 @@ export function AssistantWidget({ open, onOpenChange }: Props) {
         onKeyDown={onPanelKeyDown}
       >
         <header className={styles.header}>
+          <LogoMark tone="dark" size={24} />
           <h2 id={titleId} className={styles.title}>
-            Oases Airlines assistant
+            Oases assistant
           </h2>
           <button type="button" className={styles.headerButton} onClick={close}>
             Close
@@ -130,7 +164,11 @@ export function AssistantWidget({ open, onOpenChange }: Props) {
         <div ref={scrollRef} className={styles.body}>
           {messages.length === 0 ? (
             <div className={styles.empty}>
-              <p>Ask about flights, baggage rules, or a booking. This is a fictional demo.</p>
+              <p className={styles.welcome}>How can I help?</p>
+              <p className={styles.intro}>
+                Ask about flights, bookings, flight status or our policies. This is a fictional demo,
+                so please use made-up names and emails.
+              </p>
               {chat.restored && (
                 <p className={styles.note}>
                   Continuing your previous conversation (earlier messages are not shown).{' '}
@@ -147,7 +185,7 @@ export function AssistantWidget({ open, onOpenChange }: Props) {
           {showQuickReplies(messages, status) && <QuickReplies onPick={sendQuickReply} />}
         </div>
 
-        <p ref={announcerRef} className={styles.visuallyHidden} role="status" aria-live="polite" />
+        <p ref={announcerRef} className={shared.visuallyHidden} role="status" aria-live="polite" />
 
         <Composer
           value={draft}
@@ -157,6 +195,10 @@ export function AssistantWidget({ open, onOpenChange }: Props) {
           streaming={status === 'streaming'}
           textareaRef={textareaRef}
         />
+        <p className={styles.footerNote}>
+          Fictional demo. The assistant is an AI and can make mistakes. Please do not enter real
+          personal information.
+        </p>
       </section>
     </>
   );
