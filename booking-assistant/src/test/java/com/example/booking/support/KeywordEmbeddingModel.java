@@ -33,9 +33,19 @@ public class KeywordEmbeddingModel implements EmbeddingModel {
           List.of("fare", "saver", "flex", "business"),
           List.of("cutoff", "passengers per", "offer", "expire", "book"),
           // Contact and support. Not just "support": most documents say "customer support" in
-          // passing, which must not pull them towards this topic.
+          // passing, which must not pull them towards this topic. "first reply" belongs to the
+          // Response times section only: without it that section ties with two other chunks that
+          // have one contact keyword, and the database picks any of the tied chunks for the last
+          // top-k places.
           List.of(
-              "human", "person", "talk to", "speak to", "ticket", "support take", "working days"));
+              "human",
+              "person",
+              "talk to",
+              "speak to",
+              "ticket",
+              "support take",
+              "working days",
+              "first reply"));
 
   /** Topic dimensions are 0..15; the hashed fallback dimension is above them. */
   private static final int FIRST_HASH_DIMENSION = 16;
