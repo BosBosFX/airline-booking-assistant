@@ -35,7 +35,7 @@ class ToolExecutorTest {
     Sample sample =
         new Sample(
             new Money(new BigDecimal("2150.00"), "AED"),
-            OffsetDateTime.parse("2026-12-20T08:30:00+01:00"),
+            OffsetDateTime.parse("2026-12-20T14:30:00+04:00"),
             Instant.parse("2026-12-12T09:00:00Z"),
             null);
 
@@ -46,7 +46,7 @@ class ToolExecutorTest {
     assertThat(text(result))
         .isEqualTo(
             "{\"price\":{\"amount\":2150.00,\"currency\":\"AED\"},"
-                + "\"local\":\"2026-12-20T08:30:00+01:00\","
+                + "\"local\":\"2026-12-20T14:30:00+04:00\","
                 + "\"utc\":\"2026-12-12T09:00:00Z\",\"nothing\":null}");
   }
 

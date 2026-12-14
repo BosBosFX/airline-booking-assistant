@@ -160,7 +160,7 @@ public class FlightService {
     fares.incrementSeats(fareId, count);
   }
 
-  /** Local time of one airport as an ISO offset date-time, e.g. 2026-12-20T08:30:00+01:00. */
+  /** Local time of one airport as an ISO offset date-time, e.g. 2026-12-20T14:30:00+04:00. */
   public static OffsetDateTime localTime(Instant instant, ZoneId zone) {
     return instant.atZone(zone).toOffsetDateTime();
   }

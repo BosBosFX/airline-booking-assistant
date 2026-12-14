@@ -217,7 +217,7 @@ final class ConversationRunner {
     }
   }
 
-  /** 298 equals 298.00, so numbers are compared as numbers. */
+  /** 7100 equals 7100.00, so numbers are compared as numbers. */
   private static boolean sameValue(String actual, String expected) {
     try {
       return new BigDecimal(actual).compareTo(new BigDecimal(expected)) == 0;

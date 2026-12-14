@@ -26,7 +26,7 @@ public class FlightTools {
               + " Origin and destination are 3-letter airport codes, not city codes or names: map"
               + " the city the user names to its airport. Every Oases Airlines flight starts or"
               + " ends in Dubai (DXB): there is no flight between two other airports, so for such a"
-              + " trip search the two flights via DXB, which are two separate bookings. Returns up"
+              + " trip offer to search the two flights via DXB, which are two separate bookings. Returns up"
               + " to 10 flights, ordered by departure"
               + " time, with the fare classes that still have enough seats for the given number of"
               + " passengers, and the price per passenger and in total. Use this before"

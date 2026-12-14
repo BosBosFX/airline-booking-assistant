@@ -117,7 +117,7 @@ class McpContractTest extends PostgresIntegrationTest {
         .contains(
             "Oases Airlines",
             "starts or ends in Dubai (DXB)",
-            "two flights via DXB",
+            "offer to search the two flights via DXB",
             "two separate bookings");
     Map<String, Object> properties =
         (Map<String, Object>) toolNamed("search_flights").inputSchema().get("properties");
