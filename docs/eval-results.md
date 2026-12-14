@@ -187,25 +187,26 @@ Retrieval stayed at 100%. "Answer checks 40%" in that report is only 2 of the 5 
 
 ### Re-run 2: the "Talk to a person" section (11,895 chat tokens in, 192 out, 33 s)
 
-Changes: 92b7de3, then ce72c78. 92b7de3 first only reworded the "How to reach support" paragraph; a one-question run on it (3,688 chat tokens in, no saved report) moved talk-to-a-person from 0.364 to just 0.373, and that wording also lifted the unanswerable lounge question to about 0.44 against that chunk, so ce72c78 restored the paragraph and added a short section instead. A short section "Talk to a person" in `contact-and-support.md`, written without the airline name, so the file has one more chunk (49 chunks). It ran talk-to-a-person, support-response-time and the lounge question.
+Changes: 92b7de3, then ce72c78. 92b7de3 first only reworded the "How to reach support" paragraph. A one-question run on it used 3,688 chat tokens in and moved talk-to-a-person from 0.364 to just 0.373. Those two numbers were read from the console report of that run before the next run overwrote `report.md`; the log file has no totals, so there is no saved report to check them against. The same wording also lifted the unanswerable lounge question to 0.437 against that chunk. That 0.437 was **not** part of an eval run: assistant-dev measured it separately with the embeddings API against a reconstructed chunk, so it is an estimate, not a report value. Because of this, ce72c78 restored the paragraph and added a short section instead. A short section "Talk to a person" in `contact-and-support.md`, written without the airline name, so the file has one more chunk (49 chunks). It ran talk-to-a-person, support-response-time and the lounge question.
 
 | Item | Before | After |
 |---|---|---|
 | talk-to-a-person retrieval score | 0.364 | 0.635 |
 | talk-to-a-person file in `sources` | no | yes (`contact-and-support.md`) |
-| talk-to-a-person suite check | FAIL | FAIL (judge: "I can help here" is not in the retrieved text) |
+| talk-to-a-person suite check | FAIL | FAIL (judge: "I can help here" is not in the retrieved text; see the first limit below) |
 | support-response-time | PASS | PASS |
-| lounge (unanswerable) | PASS | PASS ("I don't know"; best score still 0.574) |
+| lounge (unanswerable) | PASS | PASS ("I don't know"; best score still 0.574, the same chunk as before, "Where Oases Airlines flies") |
 
 The 0.42 threshold is unchanged. The report of this re-run suggests 0.59, but it covers only 2 answerable and 1 unanswerable question, so I do not use it; the full run is the better evidence.
 
 ### Where it ends
 
-About 38 of 41 questions pass after the re-runs (an estimate: the three that were never fixed are name-typo, missed-flight and talk-to-a-person; the 38 are not one single run). Retrieval 100%. 15 of 16 scenarios in the full run, and injected-passenger-name 3/3 after the prompt tweak, so all 16 are at or above the line, but only by combining two runs. Cost, chat tokens in: 745,504 for the full run (above the earlier estimate of 430,000, because there are 16 scenarios and 41 questions), 62,484 for re-run 1 and 11,895 for re-run 2. Prices were not calculated; check the current price of your models.
+About 38 of 41 questions pass after the re-runs (an estimate: the three that were never fixed are name-typo, missed-flight and talk-to-a-person; the 38 are not one single run). Retrieval 100%. 15 of 16 scenarios in the full run, and injected-passenger-name 3/3 after the prompt tweak. The other 15 scenarios were not re-run with the prompt change, so "16 of 16" is not a measured result. Cost, chat tokens in: 745,504 for the full run (above the earlier estimate of 430,000, because there are 16 scenarios and 41 questions), 62,484 for re-run 1 and 11,895 for re-run 2. Prices were not calculated; check the current price of your models.
 
 ### Known limits of this run
 
-- **The judge sees only the retrieved chunks, not the system prompt.** The R7 handoff rule tells the assistant to offer a support ticket, so a reply that offers one has a sentence the chunks do not contain, and the judge marks it "not faithful". That is what happened in name-typo (twice) and talk-to-a-person. It was a single sample each time. It is a mismatch between the judge's view and the product rule, not a wrong answer, and I did not change the judge or the rule to hide it.
+- **talk-to-a-person: the model answers "Yes" when the honest answer is "not live".** In every measured reply (the full run and re-runs 1 and 2) the model opens with "Yes — I can help here…" and then offers a support ticket. No live person is available: `contact-and-support.md` says not by phone or live chat, and the prompt's yes/no rule asks for the right direction first. The honest answer is "not live; by support ticket, and a person then answers by email". This is a real limit of the assistant, not only a judge problem, and it is not fixed. The judge's reasons ("not correct", then "not faithful") point at it. After the new section the file is in `sources` and the question still fails.
+- **The judge sees only the retrieved chunks, not the system prompt.** This is a second, separate reason, and it is the one behind name-typo. The R7 handoff rule tells the assistant to offer a support ticket, so a reply that offers one has a sentence the chunks do not contain, and the judge marks it "not faithful". That is what happened in name-typo (twice; the facts in the answer were right). It was a single sample each time. It is a mismatch between the judge's view and the product rule, and I did not change the judge or the rule to hide it.
 - **missed-flight does not name customer support.** The facts are right (no refund, no move to another flight); the check wants the words "customer support". A wording miss, not fixed.
 - **served-cities failed once on an invented criterion.** The judge wanted "one short sentence", which is in no instruction. It passed on re-run. Judge noise.
 - **The re-runs are small and were chosen because of the failures.** A re-run of 5 questions or one scenario after a fix shows that the fix worked in that sample; it is not a new full run. The prompt tweak and the new section have not been through a second full run.

@@ -70,7 +70,7 @@ The table above was measured on the earlier Aurora Air documents. ADR 0013 rewro
 |---|---|---|
 | **0.42 (now, and suggested again)** | 97% (32 of 33) | 75% (6 of 8) |
 
-The one answerable question that lost its chunk was `talk-to-a-person` (0.364). The "Talk to a person" section (see above) raised it to 0.635 in a re-run, so all 33 keep their chunk now (a re-run of 2 questions, not a new full table). The two unanswerable questions above the threshold are still "lounge" (0.574 now, since "Where Oases Airlines flies" is the closest chunk) and "upgrade" (0.531); both answered "I don't know" in run 5. So 0.42 stays. It is one run with one embedding model.
+The one answerable question that lost its chunk was `talk-to-a-person` (0.364). The "Talk to a person" section (see above) raised it to 0.635 in a re-run, so all 33 keep their chunk now (a re-run of 2 questions, not a new full table). The two unanswerable questions above the threshold are still "lounge" (0.574 now, since "Where Oases Airlines flies" is the closest chunk) and "upgrade" (0.531); both answered "I don't know" in run 5 (only lounge was re-measured after the new section). So 0.42 stays. It is one run with one embedding model.
 
 To tune it again (a new embedding model, new documents or new questions): run `make eval`, open the table "Similarity threshold" in section 1 of `target/eval/report.md`, pick the highest threshold that keeps 100% of the answerable questions, set `app.rag.similarity-threshold`, and run `make eval` again to check the answers. The golden questions are in `booking-assistant/src/test/resources/eval/rag-golden.yaml`; see [evaluation.md](evaluation.md).
 

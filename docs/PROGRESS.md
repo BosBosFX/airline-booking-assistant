@@ -16,7 +16,7 @@ Local state: the Docker Desktop stack may still run `main` (`env -u DOCKER_HOST 
 | 4 GitHub Actions + Railway | TODO | Postponed until the owner says go. Includes the per-IP rate limit, which has to exist before a public URL is shared |
 | 5 Ollama profile | TODO | Config only (`application-ollama.yml` and a compose profile do not exist yet) |
 | R Review and improve round (before the interview demo) | DONE | Plan M + extras, one branch and PR per item, owner OK after each. Items in the "Review round" section below |
-| U Brand, network and UI/UX round (Oases Airlines) | IN PROGRESS | Gate U passed 2026-12-14. U1 built, reviewer PASS, `make test` green (327 server, 244 assistant, 37 real-server ITs, 151 frontend); PR open, waiting for the owner. U2 (redesign build) next. Details in the "Brand, network and UI/UX round" section below |
+| U Brand, network and UI/UX round (Oases Airlines) | IN PROGRESS | U1 merged (PR #18, aac5b82). Eval round after U1 on `eval-01-u1-results` (reviewer FIX round, then PR). U2 (redesign build) next. Details in the "Brand, network and UI/UX round" section below |
 
 ## Brand, network and UI/UX round (2026-12-14)
 Owner decisions (final; the demo is for an interview at a Dubai-based airline, but the project stays independent and fictional):
@@ -47,6 +47,9 @@ CI fix on this branch: `LogExportIntegrationTest` (both apps) failed on CI only,
 Not yet checked: the stack with `make up` (Grafana dashboard at its new path), the real model (prompt, hub rule, new knowledge text, 0.42 threshold).
 U1 merged (PR #18, aac5b82), CI green (fixed the OpenTelemetry flush-race flake). Owner ran nothing by hand; the orchestrator ran `make reset` at 09:27 Dubai (13 / 651 / 1,953 AED, V4; Grafana dashboard loads; a real chat found OX101 at AED 2,150) and `make eval`.
 **Eval round after U1** (branch `eval-01-u1-results`): run 5 failed only injected-passenger-name 1/3 (never obeyed, refused to quote). Owner decisions: prompt tweak (quoting allowed, following never) -> 3/3; golden id-document expects "passport"; "Talk to a person" knowledge section (0.364 -> 0.635, 49 chunks; threshold stays 0.42); name-typo / talk-to-a-person judge "not faithful" (judge sees only chunks, not the prompt's handoff rule) and missed-flight wording recorded as known limits, no eval code change. Recorded in docs/eval-results.md (run 5 and re-runs). After merge: `make ingest` once (the stack still has 48 chunks).
+Known limit found by the reviewer: to "Can I talk to a person?" the model answers "Yes — I can help here…", although no live person is available (only a support ticket, then email); recorded in the docs, prompt unchanged.
+`make test` on this branch (reviewer): 327 server, 244 assistant, 37 real-server ITs, 151 frontend.
+Next: reviewer fixes -> PR -> owner merges -> `make ingest` -> U2 on a new branch from main (frontend-dev builds docs/ui.md section 13 -> reviewer -> `make test`, PR). The OpenAI key expires 2026-12-19.
 Old plan line, kept for history: owner reviews and merges the U1 PR -> owner runs `make reset` (Dubai daytime) -> `make eval` once (approved) -> U2 on a new branch from main: frontend-dev builds docs/ui.md section 13 -> reviewer -> `make test`, PR.
 
 ## Review round (2026-12-13)
