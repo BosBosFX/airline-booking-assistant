@@ -15,4 +15,4 @@ Date: YYYY-MM-DD   Status: Accepted
 ## Alternatives (each one line, and why not)
 ## Consequences (trade-offs, what gets harder)
 ```
-Keep ADRs short (about one page; a design for a later phase may need two). Existing: 0001 to 0011 in docs/adr/ (separate MCP server, pgvector, two-step booking, model profiles, session memory, API-key auth, MCP-only server, JPA, same-turn confirmation guard, SPA frontend, outbox and Kafka (proposed)). The next one is 0012. A later change to an ADR goes in an "Addendum" section with a date (as in ADR 0003), not in a new file, unless the decision is replaced.
+Keep ADRs short (about one page; a design for a later phase may need two). Existing: 0001 to 0012 in docs/adr/ (separate MCP server, pgvector, two-step booking, model profiles, session memory, API-key auth, MCP-only server, JPA, same-turn confirmation guard, SPA frontend, outbox and Kafka (proposed), OpenTelemetry). The next one is 0013. A later change to an ADR goes in an "Addendum" section with a date (as in ADR 0003), not in a new file, unless the decision is replaced.

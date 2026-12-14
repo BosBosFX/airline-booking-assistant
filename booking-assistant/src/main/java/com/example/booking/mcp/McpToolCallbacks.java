@@ -2,6 +2,10 @@ package com.example.booking.mcp;
 
 import com.example.booking.error.BookingServiceUnavailableException;
 import com.example.booking.logging.CorrelationIdFilter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Arrays;
@@ -20,7 +24,7 @@ import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.definition.ToolDefinition;
 
 /**
- * The MCP tools as the ChatClient sees them: the client starter's provider, wrapped for six jobs.
+ * The MCP tools as the ChatClient sees them: the client starter's provider, wrapped for seven jobs.
  *
  * <ul>
  *   <li>Every tool call is logged as name, outcome and duration (never the arguments or result:
@@ -35,6 +39,8 @@ import org.springframework.ai.tool.definition.ToolDefinition;
  *       user's own messages (see {@link EmailGuard}): the model is told to ask the user for it.
  *   <li>A call that failed on the network is tried once more for the tools that are safe to repeat
  *       (see {@link #RETRIED_TOOLS}).
+ *   <li>Every call is also timed: the Micrometer timer {@code assistant.tool.calls} (tags tool,
+ *       outcome, retry), and the outcome goes on the current span, so a trace shows a refusal.
  * </ul>
  */
 public class McpToolCallbacks implements ToolCallbackProvider {
@@ -78,9 +84,16 @@ public class McpToolCallbacks implements ToolCallbackProvider {
   private static final long RETRY_PAUSE_MILLIS = 300;
 
   private final ToolCallbackProvider delegate;
+  private final MeterRegistry meterRegistry;
+  private final ObservationRegistry observationRegistry;
 
-  public McpToolCallbacks(ToolCallbackProvider delegate) {
+  public McpToolCallbacks(
+      ToolCallbackProvider delegate,
+      MeterRegistry meterRegistry,
+      ObservationRegistry observationRegistry) {
     this.delegate = delegate;
+    this.meterRegistry = meterRegistry;
+    this.observationRegistry = observationRegistry;
   }
 
   @Override
@@ -98,12 +111,17 @@ public class McpToolCallbacks implements ToolCallbackProvider {
     // One guard per request, shared by all the callbacks created for it.
     ConfirmationGuard guard = new ConfirmationGuard();
     return Arrays.stream(tools)
-        .map(tool -> new LoggedToolCallback(tool, correlationId, guard))
+        .map(tool ->
+            new LoggedToolCallback(tool, correlationId, guard, meterRegistry, observationRegistry))
         .toArray(ToolCallback[]::new);
   }
 
   private record LoggedToolCallback(
-      ToolCallback delegate, String correlationId, ConfirmationGuard guard)
+      ToolCallback delegate,
+      String correlationId,
+      ConfirmationGuard guard,
+      MeterRegistry meterRegistry,
+      ObservationRegistry observationRegistry)
       implements ToolCallback {
 
     @Override
@@ -193,12 +211,14 @@ public class McpToolCallbacks implements ToolCallbackProvider {
         outcome = outcomeOf(e);
         throw e;
       } finally {
+        Duration duration = Duration.ofNanos(System.nanoTime() - start);
         log.info(
             "tool={} outcome={} durationMs={}{}",
             getToolDefinition().name(),
             outcome,
-            Duration.ofNanos(System.nanoTime() - start).toMillis(),
+            duration.toMillis(),
             retried ? " retry=1" : "");
+        record(outcome, retried, duration);
         if (correlationId != null) {
           if (previousId == null) {
             MDC.remove(CorrelationIdFilter.MDC_KEY);
@@ -206,6 +226,25 @@ public class McpToolCallbacks implements ToolCallbackProvider {
             MDC.put(CorrelationIdFilter.MDC_KEY, previousId);
           }
         }
+      }
+    }
+
+    /**
+     * One timer sample per tool call (not per attempt). The tags are bounded: tool names come from
+     * the server, outcomes from its error codes plus a few constants, retry is true or false. The
+     * span gets the outcome as a high-cardinality key, so it never becomes a metric tag.
+     */
+    private void record(String outcome, boolean retried, Duration duration) {
+      String tool = getToolDefinition().name();
+      Timer.builder("assistant.tool.calls")
+          .tag("tool", tool)
+          .tag("outcome", outcome)
+          .tag("retry", String.valueOf(retried))
+          .register(meterRegistry)
+          .record(duration);
+      Observation current = observationRegistry.getCurrentObservation();
+      if (current != null) {
+        current.highCardinalityKeyValue("booking.tool.outcome", outcome);
       }
     }
   }

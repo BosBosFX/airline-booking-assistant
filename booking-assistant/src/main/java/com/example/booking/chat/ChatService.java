@@ -137,7 +137,10 @@ public class ChatService {
         .onErrorResume(failure -> Flux.just(errorEvent(failure, correlationId)));
   }
 
-  /** The text of one streamed piece; null for pieces without text (tool calls, empty pieces). */
+  /**
+   * The text of one streamed piece; null for pieces without text: tool calls, empty pieces, and the
+   * last chunk OpenAI adds for token usage, which has no choices at all.
+   */
   private static String pieceText(ChatClientResponse piece) {
     org.springframework.ai.chat.model.ChatResponse chatResponse = piece.chatResponse();
     if (chatResponse == null || chatResponse.getResult() == null) {

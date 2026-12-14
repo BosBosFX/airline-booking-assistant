@@ -4,6 +4,19 @@ spring:
   flyway:
     # Tests drop and re-create the schema before each test (see PostgresIntegrationTest).
     clean-disabled: false
+management:
+  tracing:
+    export:
+      otlp:
+        # Even a shell with OTEL_EXPORTER_OTLP_ENDPOINT set (Boot maps it) exports nothing from a
+        # test that turns tracing on with @AutoConfigureTracing.
+        enabled: false
+  logging:
+    export:
+      otlp:
+        # The same for log export: the log appender feeds the SDK, and this keeps the SDK from
+        # getting an OTLP exporter in a test.
+        enabled: false
 app:
   security:
     api-key: test-key

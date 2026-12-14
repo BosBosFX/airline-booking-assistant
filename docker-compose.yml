@@ -44,6 +44,11 @@ services:
       BOOKING_DB_USER: booking_app
       BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD:?Set BOOKING_DB_PASSWORD in .env}
       MCP_API_KEY: ${MCP_API_KEY:?Set MCP_API_KEY in .env}
+      # Telemetry (ADR 0012). Without an endpoint an app exports nothing; metrics are off by default.
+      # Boot adds /v1/traces and /v1/metrics. No depends_on on otel-lgtm: if it is slow or down, the
+      # app still starts and serves, and the exporters only log a warning.
+      MANAGEMENT_OPENTELEMETRY_OTLP_ENDPOINT: http://otel-lgtm:4318
+      MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "true"
     ports:
       # Only on the loopback interface, so the MCP Inspector on this machine can connect to
       # http://localhost:8081/mcp (send the X-API-Key header). Other machines cannot reach it.
@@ -67,6 +72,11 @@ services:
       ADMIN_API_KEY: ${ADMIN_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-5.4-mini}
+      # Telemetry (ADR 0012). Without an endpoint an app exports nothing; metrics are off by default.
+      # Boot adds /v1/traces and /v1/metrics. No depends_on on otel-lgtm: if it is slow or down, the
+      # app still starts and serves, and the exporters only log a warning.
+      MANAGEMENT_OPENTELEMETRY_OTLP_ENDPOINT: http://otel-lgtm:4318
+      MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "true"
     ports:
       # Loopback only: the chat has no login and spends the OpenAI key, and this port bypasses the
       # per-IP rate limit that nginx (the frontend service) applies, so other machines on the
@@ -114,6 +124,25 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
+  # Traces, metrics and a ready-made dashboard (ADR 0012, docs/architecture.md section 9). One image
+  # with the OpenTelemetry Collector, Prometheus, Tempo, Loki, Pyroscope and Grafana. Large: about
+  # 960 MB to pull (3.8 GB on disk) and, measured with a small data set, about 830 MiB of memory in
+  # use after warm-up (1.1 GiB peak at start-up); more data means more memory. The apps do not
+  # depend on it. Telemetry (metrics, traces and logs) lives in the container only: `make down`
+  # deletes it.
+  otel-lgtm:
+    image: grafana/otel-lgtm:0.43.0
+    environment:
+      # Open our dashboard on http://localhost:3001 instead of Grafana's welcome page.
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /otel-lgtm/grafana/conf/provisioning/dashboards/custom/aurora-booking.json
+    ports:
+      # Grafana only, on loopback only: the image gives anonymous visitors the Admin role. OTLP
+      # (4317 gRPC, 4318 HTTP) stays on the compose network; the apps reach it as otel-lgtm:4318.
+      - "127.0.0.1:3001:3000"
+    volumes:
+      - ./infra/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/custom.yaml:ro
+      - ./infra/grafana/aurora-booking.json:/otel-lgtm/grafana/conf/provisioning/dashboards/custom/aurora-booking.json:ro
 
   # Phase 5 (not built yet): an optional "ollama" profile with a local model server,
   # started with `docker compose --profile ollama up`.

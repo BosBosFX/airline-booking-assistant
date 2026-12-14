@@ -42,6 +42,29 @@ management:
     web:
       exposure:
         include: health
+  tracing:
+    sampling:
+      probability: 1.0 # demo: every request; a real deployment would sample a few percent
+  otlp:
+    metrics:
+      export:
+        enabled: false # compose sets MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED=true
+        step: 10s
+        base-time-unit: seconds
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+  # No OTLP endpoint here: without management.opentelemetry.otlp.endpoint Boot creates no span
+  # exporter, so tests and local runs export nothing. Compose sets
+  # MANAGEMENT_OPENTELEMETRY_OTLP_ENDPOINT. Never use management.tracing.export.enabled=false as
+  # the switch: it also turns trace propagation off.
+
+# SQL spans (datasource-micrometer): connections and queries only, never parameter values.
+jdbc:
+  includes: [CONNECTION, QUERY]
+  datasource-proxy:
+    include-parameter-values: false
 
 logging:
   structured:

@@ -10,6 +10,8 @@ import java.util.function.Function;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -17,6 +19,7 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import reactor.core.publisher.Flux;
+import reactor.core.scheduler.Schedulers;
 
 /**
  * A ChatModel that plays a script, so tests never call OpenAI. Each model call takes the next step:
@@ -31,6 +34,8 @@ public class ScriptedChatModel implements ChatModel {
   private final AtomicInteger streamChunksSent = new AtomicInteger();
   private final AtomicInteger streamsCancelled = new AtomicInteger();
   private volatile Duration streamChunkGap = Duration.ZERO;
+  private volatile boolean streamOnAnotherThread;
+  private volatile boolean streamEndsWithUsageChunk;
 
   public synchronized void reset() {
     script.clear();
@@ -38,6 +43,8 @@ public class ScriptedChatModel implements ChatModel {
     streamChunksSent.set(0);
     streamsCancelled.set(0);
     streamChunkGap = Duration.ZERO;
+    streamOnAnotherThread = false;
+    streamEndsWithUsageChunk = false;
   }
 
   public synchronized ScriptedChatModel thenReply(String text) {
@@ -78,6 +85,23 @@ public class ScriptedChatModel implements ChatModel {
     this.streamChunkGap = gap;
   }
 
+  /**
+   * Streams emit on another thread, like the OpenAI client, whose responses arrive on its own
+   * threads. Without this the whole stream runs on the request thread and a test cannot see whether
+   * the current span (a thread-local) follows the stream to other threads.
+   */
+  public void streamOnAnotherThread() {
+    this.streamOnAnotherThread = true;
+  }
+
+  /**
+   * Text streams end with one more chunk that has no choices and only token counts, like OpenAI's
+   * last chunk when it is asked for usage (gen_ai.client.token.usage).
+   */
+  public void streamEndsWithUsageChunk() {
+    this.streamEndsWithUsageChunk = true;
+  }
+
   /** Chunks of text that streams have emitted since the last {@link #reset()}. */
   public int streamChunksSent() {
     return streamChunksSent.get();
@@ -112,6 +136,11 @@ public class ScriptedChatModel implements ChatModel {
   /** Text arrives in word-sized chunks, like a real stream; a tool call arrives in one piece. */
   @Override
   public Flux<ChatResponse> stream(Prompt prompt) {
+    Flux<ChatResponse> chunks = streamOnThisThread(prompt);
+    return streamOnAnotherThread ? chunks.publishOn(Schedulers.boundedElastic()) : chunks;
+  }
+
+  private Flux<ChatResponse> streamOnThisThread(Prompt prompt) {
     return Flux.defer(() -> {
       ChatResponse full = call(prompt);
       AssistantMessage message = full.getResult().getOutput();
@@ -123,10 +152,12 @@ public class ScriptedChatModel implements ChatModel {
       if (!gap.isZero()) {
         chunks = chunks.delayElements(gap);
       }
-      return chunks
-          .doOnNext(chunk -> streamChunksSent.incrementAndGet())
-          .doOnCancel(streamsCancelled::incrementAndGet)
-          .map(chunk -> response(AssistantMessage.builder().content(chunk).build()));
+      Flux<ChatResponse> pieces =
+          chunks
+              .doOnNext(chunk -> streamChunksSent.incrementAndGet())
+              .doOnCancel(streamsCancelled::incrementAndGet)
+              .map(chunk -> response(AssistantMessage.builder().content(chunk).build()));
+      return streamEndsWithUsageChunk ? pieces.concatWith(Flux.just(usageOnlyChunk())) : pieces;
     });
   }
 
@@ -144,6 +175,11 @@ public class ScriptedChatModel implements ChatModel {
     }
     // The policy advisor appends its context to the user's text; the echo keeps only the question.
     return "Stub reply to: " + user.getText().split("\n\nPolicy context", 2)[0];
+  }
+
+  private static ChatResponse usageOnlyChunk() {
+    return new ChatResponse(
+        List.of(), ChatResponseMetadata.builder().usage(new DefaultUsage(12, 3, 15)).build());
   }
 
   private static ChatResponse response(AssistantMessage message) {

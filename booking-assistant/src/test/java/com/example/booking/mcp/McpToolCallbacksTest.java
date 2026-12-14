@@ -4,6 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.example.booking.error.BookingServiceUnavailableException;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
+import io.micrometer.observation.tck.TestObservationRegistry;
+import io.micrometer.observation.tck.TestObservationRegistryAssert;
 import java.net.ConnectException;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,6 +29,13 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 @ExtendWith(OutputCaptureExtension.class)
 class McpToolCallbacksTest {
 
+  /** A fresh registry per test: JUnit makes a new instance of this class for each one. */
+  private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+
+  private McpToolCallbacks wrap(ToolCallbackProvider delegate) {
+    return new McpToolCallbacks(delegate, meters, ObservationRegistry.NOOP);
+  }
+
   private static ToolCallback tool(String name, java.util.function.Function<String, String> body) {
     ToolDefinition definition =
         ToolDefinition.builder().name(name).description("d").inputSchema("{}").build();
@@ -43,7 +55,7 @@ class McpToolCallbacksTest {
   @Test
   void theWrappedToolsKeepTheirDefinitionAndResult() {
     ToolCallbackProvider provider =
-        new McpToolCallbacks(() -> new ToolCallback[] {tool("search_flights", in -> "result")});
+        wrap(() -> new ToolCallback[] {tool("search_flights", in -> "result")});
 
     ToolCallback[] tools = provider.getToolCallbacks();
 
@@ -56,7 +68,7 @@ class McpToolCallbacksTest {
   void aToolFailureIsRethrownUnchanged() {
     IllegalStateException failure = new IllegalStateException("boom");
     ToolCallbackProvider provider =
-        new McpToolCallbacks(() ->
+        wrap(() ->
             new ToolCallback[] {
               tool(
                   "confirm_booking",
@@ -72,7 +84,7 @@ class McpToolCallbacksTest {
   void failingToListTheToolsMeansTheBookingServiceIsUnavailable() {
     RuntimeException cause = new IllegalStateException("Connection refused");
     ToolCallbackProvider provider =
-        new McpToolCallbacks(() -> {
+        wrap(() -> {
           throw cause;
         });
 
@@ -85,7 +97,7 @@ class McpToolCallbacksTest {
   void aToolRunningOnAnotherThreadStillSeesTheCorrelationIdOfTheRequest() throws Exception {
     AtomicReference<String> seenByTool = new AtomicReference<>();
     ToolCallbackProvider provider =
-        new McpToolCallbacks(() ->
+        wrap(() ->
             new ToolCallback[] {
               tool(
                   "search_flights",
@@ -121,7 +133,7 @@ class McpToolCallbacksTest {
   void theRequestsIdWinsOverAnotherIdOnTheThreadAndThePreviousOneIsPutBack() {
     AtomicReference<String> seenByTool = new AtomicReference<>();
     ToolCallbackProvider provider =
-        new McpToolCallbacks(() ->
+        wrap(() ->
             new ToolCallback[] {
               tool(
                   "search_flights",
@@ -152,7 +164,7 @@ class McpToolCallbacksTest {
     String prepared =
         "[{\"type\":\"text\",\"text\":\"{\\\"confirmationToken\\\":\\\"tok-secret-1\\\"}\"}]";
     ToolCallbackProvider provider =
-        new McpToolCallbacks(() ->
+        wrap(() ->
             new ToolCallback[] {
               tool("prepare_booking", in -> prepared),
               tool(
@@ -188,7 +200,7 @@ class McpToolCallbacksTest {
       CapturedOutput output) {
     List<String> reachedTheServer = new ArrayList<>();
     ToolCallbackProvider provider =
-        new McpToolCallbacks(() ->
+        wrap(() ->
             new ToolCallback[] {
               tool(
                   "prepare_booking",
@@ -221,7 +233,7 @@ class McpToolCallbacksTest {
   @Test
   void prepareBookingWithoutAToolContextIsRefused() {
     ToolCallbackProvider provider =
-        new McpToolCallbacks(() -> new ToolCallback[] {tool("prepare_booking", in -> "prepared")});
+        wrap(() -> new ToolCallback[] {tool("prepare_booking", in -> "prepared")});
     ToolCallback prepare = provider.getToolCallbacks()[0];
     String input = "{\"email\":\"ada@example.com\"}";
 
@@ -260,8 +272,7 @@ class McpToolCallbacksTest {
             return "two-arguments";
           }
         };
-    ToolCallback wrapped =
-        new McpToolCallbacks(() -> new ToolCallback[] {recording}).getToolCallbacks()[0];
+    ToolCallback wrapped = wrap(() -> new ToolCallback[] {recording}).getToolCallbacks()[0];
 
     String result = wrapped.call("{}", userSaid("my secret words"));
 
@@ -275,7 +286,7 @@ class McpToolCallbacksTest {
     RuntimeException failure =
         new RuntimeException("Exception while tool calling", new ConnectException("refused"));
     ToolCallbackProvider provider =
-        new McpToolCallbacks(() ->
+        wrap(() ->
             new ToolCallback[] {
               tool(
                   "confirm_booking",
@@ -312,8 +323,7 @@ class McpToolCallbacksTest {
   void aDroppedConnectionIsRetriedOnceAndTheSecondResultIsReturned(CapturedOutput output) {
     AtomicInteger calls = new AtomicInteger();
     ToolCallback search =
-        new McpToolCallbacks(
-                () -> new ToolCallback[] {flaky("search_flights", calls, "flights", dropped())})
+        wrap(() -> new ToolCallback[] {flaky("search_flights", calls, "flights", dropped())})
             .getToolCallbacks()[0];
 
     assertThat(search.call("{}")).isEqualTo("flights");
@@ -327,7 +337,7 @@ class McpToolCallbacksTest {
   void aCallThatNeededNoRetryHasNoRetryInItsLogLine(CapturedOutput output) {
     // A tool name no other test uses: the captured output holds the log lines of the whole class.
     ToolCallback list =
-        new McpToolCallbacks(() -> new ToolCallback[] {tool("list_bookings_by_email", in -> "x")})
+        wrap(() -> new ToolCallback[] {tool("list_bookings_by_email", in -> "x")})
             .getToolCallbacks()[0];
 
     list.call("{}");
@@ -343,8 +353,7 @@ class McpToolCallbacksTest {
     RuntimeException first = dropped();
     RuntimeException second = dropped();
     ToolCallback confirm =
-        new McpToolCallbacks(
-                () -> new ToolCallback[] {flaky("confirm_booking", calls, "booked", first, second)})
+        wrap(() -> new ToolCallback[] {flaky("confirm_booking", calls, "booked", first, second)})
             .getToolCallbacks()[0];
 
     assertThatThrownBy(() -> confirm.call("{}"))
@@ -362,8 +371,7 @@ class McpToolCallbacksTest {
     AtomicInteger calls = new AtomicInteger();
     IllegalStateException toolError = new IllegalStateException("Error calling tool: [...]");
     ToolCallback confirm =
-        new McpToolCallbacks(
-                () -> new ToolCallback[] {flaky("confirm_booking", calls, "booked", toolError)})
+        wrap(() -> new ToolCallback[] {flaky("confirm_booking", calls, "booked", toolError)})
             .getToolCallbacks()[0];
 
     assertThatThrownBy(() -> confirm.call("{}")).isSameAs(toolError);
@@ -375,8 +383,7 @@ class McpToolCallbacksTest {
   void aTicketIsNeverRetriedBecauseItIsNotIdempotent(CapturedOutput output) {
     AtomicInteger calls = new AtomicInteger();
     ToolCallback ticket =
-        new McpToolCallbacks(
-                () -> new ToolCallback[] {flaky("create_support_ticket", calls, "T-1", dropped())})
+        wrap(() -> new ToolCallback[] {flaky("create_support_ticket", calls, "T-1", dropped())})
             .getToolCallbacks()[0];
     String input = "{\"email\":\"ada@example.com\"}";
 
@@ -394,7 +401,7 @@ class McpToolCallbacksTest {
   void aToolThatIsNotOnTheAllowListIsNotRetried() {
     AtomicInteger calls = new AtomicInteger();
     ToolCallback unknown =
-        new McpToolCallbacks(() -> new ToolCallback[] {flaky("added_later", calls, "x", dropped())})
+        wrap(() -> new ToolCallback[] {flaky("added_later", calls, "x", dropped())})
             .getToolCallbacks()[0];
 
     assertThatThrownBy(() -> unknown.call("{}"))
@@ -420,8 +427,7 @@ class McpToolCallbacksTest {
   void aRefusedCallIsNeverAttemptedAndSoNeverRetried() {
     AtomicInteger calls = new AtomicInteger();
     ToolCallback prepare =
-        new McpToolCallbacks(
-                () -> new ToolCallback[] {flaky("prepare_booking", calls, "prepared", dropped())})
+        wrap(() -> new ToolCallback[] {flaky("prepare_booking", calls, "prepared", dropped())})
             .getToolCallbacks()[0];
 
     String answer = prepare.call("{\"email\":\"made.up@example.com\"}", userSaid("hello"));
@@ -439,16 +445,16 @@ class McpToolCallbacksTest {
     String prepared =
         "[{\"type\":\"text\",\"text\":\"{\\\"confirmationToken\\\":\\\"tok-2\\\"}\"}]";
     ToolCallback[] request =
-        new McpToolCallbacks(() ->
-            new ToolCallback[] {
-              flaky("prepare_booking", prepareCalls, prepared, dropped()),
-              tool(
-                  "confirm_booking",
-                  in -> {
-                    reachedTheServer.add(in);
-                    return "booked";
-                  })
-            })
+        wrap(() ->
+                new ToolCallback[] {
+                  flaky("prepare_booking", prepareCalls, prepared, dropped()),
+                  tool(
+                      "confirm_booking",
+                      in -> {
+                        reachedTheServer.add(in);
+                        return "booked";
+                      })
+                })
             .getToolCallbacks();
 
     request[0].call("{\"email\":\"ada@example.com\"}", userSaid("ada@example.com"));
@@ -463,8 +469,7 @@ class McpToolCallbacksTest {
   void anInterruptDuringThePauseStopsTheRetryAndKeepsTheInterruptFlag() {
     AtomicInteger calls = new AtomicInteger();
     ToolCallback search =
-        new McpToolCallbacks(
-                () -> new ToolCallback[] {flaky("search_flights", calls, "flights", dropped())})
+        wrap(() -> new ToolCallback[] {flaky("search_flights", calls, "flights", dropped())})
             .getToolCallbacks()[0];
     Thread.currentThread().interrupt();
     try {
@@ -505,5 +510,141 @@ class McpToolCallbacksTest {
   void theOutcomeIsJustErrorWhenThereIsNoCode() {
     assertThat(McpToolCallbacks.outcomeOf(new RuntimeException("timeout"))).isEqualTo("error");
     assertThat(McpToolCallbacks.outcomeOf(new RuntimeException())).isEqualTo("error");
+  }
+
+  // The timer assistant.tool.calls: one sample per tool call, tagged like the log line.
+
+  /** The number of samples of assistant.tool.calls with exactly these tags. */
+  private long samples(String tool, String outcome, String retry) {
+    var timer =
+        meters
+            .find("assistant.tool.calls")
+            .tags("tool", tool, "outcome", outcome, "retry", retry)
+            .timer();
+    return timer == null ? 0 : timer.count();
+  }
+
+  private long allSamples() {
+    return meters.find("assistant.tool.calls").timers().stream().mapToLong(t -> t.count()).sum();
+  }
+
+  @Test
+  void aSuccessfulCallIsTimedWithOutcomeOkAndRetryFalse() {
+    ToolCallback search =
+        wrap(() -> new ToolCallback[] {tool("search_flights", in -> "result")})
+            .getToolCallbacks()[0];
+
+    search.call("{}");
+
+    assertThat(samples("search_flights", "ok", "false")).isEqualTo(1);
+    assertThat(allSamples()).isEqualTo(1);
+  }
+
+  @Test
+  void anEmailRefusalIsTimedWithItsCode() {
+    ToolCallback prepare =
+        wrap(() -> new ToolCallback[] {tool("prepare_booking", in -> "prepared")})
+            .getToolCallbacks()[0];
+
+    prepare.call("{\"email\":\"invented@example.com\"}", userSaid("hello"));
+
+    assertThat(samples("prepare_booking", "EMAIL_NOT_FROM_USER", "false")).isEqualTo(1);
+    assertThat(allSamples()).isEqualTo(1);
+  }
+
+  @Test
+  void aSameRequestConfirmationRefusalIsTimedWithItsCode() {
+    String prepared =
+        "[{\"type\":\"text\",\"text\":\"{\\\"confirmationToken\\\":\\\"tok-1\\\"}\"}]";
+    ToolCallback[] request =
+        wrap(() ->
+                new ToolCallback[] {
+                  tool("prepare_booking", in -> prepared), tool("confirm_booking", in -> "booked")
+                })
+            .getToolCallbacks();
+    request[0].call("{}");
+
+    request[1].call("{\"confirmationToken\":\"tok-1\"}");
+
+    assertThat(samples("confirm_booking", "USER_CONFIRMATION_REQUIRED", "false")).isEqualTo(1);
+  }
+
+  @Test
+  void aCallThatSucceedsOnTheSecondAttemptIsOneSampleWithRetryTrue() {
+    ToolCallback search =
+        wrap(() ->
+                new ToolCallback[] {
+                  flaky("search_flights", new AtomicInteger(), "flights", dropped())
+                })
+            .getToolCallbacks()[0];
+
+    search.call("{}");
+
+    assertThat(samples("search_flights", "ok", "true")).isEqualTo(1);
+    assertThat(allSamples()).isEqualTo(1);
+  }
+
+  @Test
+  void aCallThatFailsTwiceIsOneSampleUnavailableWithRetryTrue() {
+    ToolCallback search =
+        wrap(() ->
+                new ToolCallback[] {
+                  flaky("search_flights", new AtomicInteger(), "x", dropped(), dropped())
+                })
+            .getToolCallbacks()[0];
+
+    assertThatThrownBy(() -> search.call("{}"))
+        .isInstanceOf(BookingServiceUnavailableException.class);
+
+    assertThat(samples("search_flights", "UNAVAILABLE", "true")).isEqualTo(1);
+    assertThat(allSamples()).isEqualTo(1);
+  }
+
+  @Test
+  void aToolErrorFromTheServerIsTimedWithTheServersCodeAndRetryFalse() {
+    RuntimeException toolError =
+        new RuntimeException(
+            "Error calling tool: [TextContent[text={\"error\":{\"code\":\"TOKEN_EXPIRED\","
+                + "\"message\":\"The token has expired.\"}}]]");
+    ToolCallback confirm =
+        wrap(() ->
+                new ToolCallback[] {flaky("confirm_booking", new AtomicInteger(), "x", toolError)})
+            .getToolCallbacks()[0];
+
+    assertThatThrownBy(() -> confirm.call("{}")).isSameAs(toolError);
+
+    assertThat(samples("confirm_booking", "TOKEN_EXPIRED", "false")).isEqualTo(1);
+  }
+
+  @Test
+  void theOutcomeAlsoGoesOnTheCurrentObservationAsAHighCardinalityKeyOnly() {
+    TestObservationRegistry observations = TestObservationRegistry.create();
+    ToolCallback search =
+        new McpToolCallbacks(
+                () -> new ToolCallback[] {tool("search_flights", in -> "result")},
+                meters,
+                observations)
+            .getToolCallbacks()[0];
+    Observation toolSpan = Observation.start("spring.ai.tool", observations);
+
+    try (Observation.Scope ignored = toolSpan.openScope()) {
+      search.call("{}");
+    }
+    toolSpan.stop();
+
+    TestObservationRegistryAssert.assertThat(observations)
+        .hasObservationWithNameEqualTo("spring.ai.tool")
+        .that()
+        .hasHighCardinalityKeyValue("booking.tool.outcome", "ok")
+        .doesNotHaveLowCardinalityKeyValueWithKey("booking.tool.outcome");
+  }
+
+  @Test
+  void aCallWithoutACurrentObservationStillWorks() {
+    ToolCallback search =
+        wrap(() -> new ToolCallback[] {tool("search_flights", in -> "result")})
+            .getToolCallbacks()[0];
+
+    assertThat(search.call("{}")).isEqualTo("result");
   }
 }

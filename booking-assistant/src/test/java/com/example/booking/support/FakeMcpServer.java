@@ -23,7 +23,8 @@ import tools.jackson.databind.json.JsonMapper;
 public class FakeMcpServer implements AutoCloseable {
 
   /** What the assistant sent: the JSON-RPC method and the headers we care about. */
-  public record Received(String rpcMethod, String apiKey, String correlationId, String toolName) {}
+  public record Received(
+      String rpcMethod, String apiKey, String correlationId, String toolName, String traceparent) {}
 
   /**
    * A tool's answer: {@code text} is returned as the tool result, or as an error if {@code
@@ -121,7 +122,8 @@ public class FakeMcpServer implements AutoCloseable {
               method,
               apiKey,
               exchange.getRequestHeaders().getFirst("X-Correlation-Id"),
-              request.path("params").path("name").asString(null)));
+              request.path("params").path("name").asString(null),
+              exchange.getRequestHeaders().getFirst("traceparent")));
       if (method.equals("tools/call")
           && toolCallsToDrop.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
         // Closing the exchange before any response header makes the JDK server close the socket.

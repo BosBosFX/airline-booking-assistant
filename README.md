@@ -82,6 +82,7 @@ Then open http://localhost:3000 and click the "Ask" bubble. The ports are all pu
 | http://localhost:8081/mcp | The MCP server (MCP Inspector, needs `X-API-Key`) |
 | `localhost:5432` | Postgres, database `airline` (psql or a GUI tool such as DBeaver) |
 | http://localhost:5050 | pgAdmin, already connected to the `airline` database (no pgAdmin login; Postgres asks for `POSTGRES_PASSWORD`) |
+| http://localhost:3001 | Grafana (container `otel-lgtm`): the "Aurora Air assistant (demo)" dashboard, the traces and the logs. No login (anonymous admin, loopback only). See [Observability](#observability). The image is about 960 MB to pull (3.8 GB on disk) and the container used about 830 MiB after warm-up; telemetry is lost on `make down` |
 
 `make up` does not need Node: the frontend is built inside Docker. Node is only needed for `make test` and for local frontend work.
 
@@ -96,7 +97,7 @@ Two Docker engines on one machine (the author's laptop has Docker Desktop and th
 
 | Command | What it does |
 |---|---|
-| `make up` | Build the images (including the frontend), start Postgres, the MCP server, the assistant and the frontend |
+| `make up` | Build the images (including the frontend), start Postgres, the MCP server, the assistant, the frontend, pgAdmin and the Grafana container (`otel-lgtm`) |
 | `make ingest` | `POST /api/admin/ingest` with the admin key from `.env` (safe to repeat) |
 | `make logs` | Follow the logs of all services |
 | `make down` | Stop and remove the containers. The database volume is kept |
@@ -356,6 +357,40 @@ select aggregate_id, event_type, published_at from booking.outbox_event order by
 
 `published_at` stays empty. The same call can be made with the MCP Inspector (see above); the tool contract is in [docs/mcp-tools.md](docs/mcp-tools.md).
 
+## Observability
+
+`make up` also starts one container, `otel-lgtm` (Grafana with Tempo for traces, Prometheus for metrics and Loki for logs, in one image). Both apps send their traces, metrics and logs to it with OpenTelemetry. Open http://localhost:3001: there is no login, and the home page is the dashboard "Aurora Air assistant (demo)". The decision is [ADR 0012](docs/adr/0012-opentelemetry.md); the details are in [docs/architecture.md](docs/architecture.md) section 9.
+
+What you see:
+
+- **One trace per chat request**, across both apps: the HTTP request, the chat client, the vector search (with its embedding call), the model call (a `chat` span under the `call` or `stream` advisor span), each tool call, the MCP server's request and tool, and the SQL queries. In Grafana: Explore, choose Tempo, then open a trace from the "Recent chat traces" panel or search by trace id. The assistant passes the W3C `traceparent` header to the MCP server, so the server's spans are in the same trace.
+- **A dashboard** with five rows: Chat (requests per minute, latency p50 and p95, model call latency), Tokens (input and output), Tools (calls by outcome, guard refusals, retries, the server's view), Traces (recent traces, a how-to text, recent warnings and errors from Loki), and Basics (heap, CPU, SQL queries per second and SQL latency).
+- **Logs next to the traces.** The same log lines that go to the console (`make logs`, JSON with `traceId`, `spanId` and `correlationId`) are also sent to Loki. In Grafana, Explore, choose Loki:
+  - all lines of one request: `{service_name=~"booking-.*"} | correlationId="<id from the widget's debug toggle>"`
+  - all lines of one trace: `{service_name=~"booking-.*"} | trace_id="<trace id>"`
+  - only problems: `{service_name=~"booking-.*"} | severity_text=~"WARN|ERROR|FATAL"` (the dashboard has a panel with this query)
+
+  `service_name` is a label; `trace_id`, `span_id`, `correlationId` and `severity_text` are not, so they go after the `|` and not inside the `{}`.
+- **Trace and logs are linked both ways.** In a trace in Tempo, click a span, then the button "Related logs": it opens the Loki lines of that trace. In a Loki line, open the details and click the `trace_id` link: it opens the trace. The dashboard has a text panel that says this.
+
+Privacy rules (checked by tests that search every span and meter tag for probe values): no prompt or completion text, no tool arguments or results, no emails, names or tokens, no SQL parameter values (SQL appears with `?` placeholders), and the conversation id and the RAG search text (the user's message) are removed, because Spring AI records both by default. Health checks are not traced.
+
+Limits, honestly:
+
+- **Seen with a real model on two turns only.** On 2026-12-14 two real streamed chat turns (gpt-5.4-mini) were sent by hand on the running stack. They showed the chat trace (`execute_tool prepare_booking`, then `http post /mcp`, then `tool prepare_booking`), the chat and embedding spans, chat and model latency, the token series, the assistant's tool calls, the "Recent chat traces" panel and the assistant's log lines in Loki (with `trace_id` and `correlationId`). A scan of 50 recent traces and 60 Loki lines found no `@` and only the expected attribute keys. The HTTP, server tool, SQL, heap and CPU series and both Grafana links (log to trace, span to "Related logs") were also seen. **Not seen:** guard refusals (`EMAIL_NOT_FROM_USER`, `USER_CONFIRMATION_REQUIRED`) and retries on the dashboard. Two turns are not a measurement.
+- **The OpenAI streaming HTTP calls are not in the chat trace.** Spring AI 2.1 documents this. Each one shows in Tempo as its own one-span trace named `POST`. Our own spans are one trace per chat.
+- **The scheduled purge jobs are traced.** Each hourly run is a small trace of its own (`task expiredSessionPurger.purge` in the assistant, `task tokenPurgeJob.run` in the server) with `connection` and `query` spans, placeholders only. Only health-check SQL is dropped.
+- The propagator also forwards a caller's `baggage` header to the MCP server and to OpenAI (OQ-R9-2: strip trace headers at the edge later).
+- **Logs:** lines written very early in start-up (before the log exporter is connected) are only on the console. Exception messages and stack traces are exported as printed; our own lines hold no personal data, but the text of an exception from a third-party library is not scrubbed. Like the rest of the telemetry, logs in Loki are lost on `make down`.
+- Sampling is 100 percent, which is fine for a demo. There is no tail sampling (keeping only errors and slow traces). nginx and the browser are not traced; a trace starts at the assistant.
+- Telemetry is kept inside the container only: `make down` deletes it.
+- Size: about 960 MB to pull and 3.8 GB on disk. On Docker Desktop after warm-up (no model traffic, logs on) the stack used about 2.1 GiB, of which `otel-lgtm` about 830 MiB (about 1 GiB at its start-up peak). One snapshot on one machine, not a benchmark.
+- Grafana is an anonymous admin, which is why its port is on `127.0.0.1` only. Do not publish it.
+- Offline, Grafana tries to download plugins at start and logs errors; Grafana, Tempo and Prometheus still work. Adding `GF_PLUGINS_PREINSTALL_DISABLED=true` to the `otel-lgtm` service in `docker-compose.yml` stops that (not set).
+- After editing `infra/grafana/aurora-booking.json`, run `docker compose restart otel-lgtm` (this keeps the telemetry; `up --force-recreate` loses it).
+- An app started outside compose (`./mvnw spring-boot:run`) and the tests export nothing (traces, metrics or logs): the OTLP address is set only in `docker-compose.yml`.
+- The logback appender for OpenTelemetry is an `-alpha` artifact (`2.34.0-alpha`, its own naming); Spring Boot does not manage it, so it is a version pinned by hand in the root `pom.xml`.
+
 ## Run the tests
 
 ```bash
@@ -370,17 +405,19 @@ You need JDK 21, a Docker engine (Testcontainers starts `pgvector/pgvector:pg18`
 
 Node: the version is in `frontend/.nvmrc`. With nvm, run `nvm use` inside `frontend/` in your shell before `make test`. make uses the `npm` and `node` it finds on the PATH, does not load nvm, and stops early with a message if `node` is not v26. The stack itself (`make up`) does not need Node.
 
-What is covered: booking rules with a fixed clock, Postgres integration tests, concurrency tests (same token twice, last seat, two cancels), an MCP contract test, and end-to-end chat tests against the real MCP server (started from its jar). The frontend has Vitest and React Testing Library tests with a mocked `fetch` (SSE parser, Markdown rendering of hostile text, quick replies, starter suggestions, the widget); there is no browser end-to-end test. The last build without a key had 285 server tests, 199 assistant unit and integration tests (surefire), 36 real-server integration tests (failsafe) and 151 frontend tests in 7 files (a snapshot, not a promise). The R7 tests include a ticket and its outbox row in one transaction (a failing outbox write rolls the ticket back), the handoff against the real server, and the retry of a confirm whose answer was lost (still one booking). The real-server tests start the server with `-Duser.timezone=UTC`, because the seed uses the database's `CURRENT_DATE` and the tests count days in UTC (before this, they failed between 00:00 and 04:00 on a laptop at UTC+4; CI and Docker run in UTC and were never affected). See [docs/architecture.md](docs/architecture.md) section 10.
+What is covered: booking rules with a fixed clock, Postgres integration tests, concurrency tests (same token twice, last seat, two cancels), an MCP contract test, and end-to-end chat tests against the real MCP server (started from its jar). The frontend has Vitest and React Testing Library tests with a mocked `fetch` (SSE parser, Markdown rendering of hostile text, quick replies, starter suggestions, the widget); there is no browser end-to-end test. The last build without a key (the R9 branch) had 314 server tests, 244 assistant unit and integration tests (surefire), 37 real-server integration tests (failsafe) and, from the earlier build, 151 frontend tests in 7 files (a snapshot, not a promise). The R9 tests check that one chat is one trace across the two apps (including a real server in a second JVM that logs the same trace id), that no personal data or prompt text reaches a span or meter tag, that a log line of a request reaches the OpenTelemetry SDK with the trace id and the correlation id (and nothing else from the MDC), and that no test exports telemetry (the one test that sets an endpoint posts to a stub collector on a local port). The R7 tests include a ticket and its outbox row in one transaction (a failing outbox write rolls the ticket back), the handoff against the real server, and the retry of a confirm whose answer was lost (still one booking). The real-server tests start the server with `-Duser.timezone=UTC`, because the seed uses the database's `CURRENT_DATE` and the tests count days in UTC (before this, they failed between 00:00 and 04:00 on a laptop at UTC+4; CI and Docker run in UTC and were never affected). See [docs/architecture.md](docs/architecture.md) section 10.
 
 The nginx rate limit is covered by `make test-nginx` (also run by `make test`): the real config in a container in front of a fake assistant, about 8 seconds, needs Docker, curl and python3 but no key. The rest of the nginx config and the real browser behaviour (tokens arriving one by one, no CSP error in the console) are not covered by any automated test. They are checked by hand with `make up`.
 
 Real OpenAI behaviour is measured only by the opt-in evaluation, never by `make test`:
 
 ```bash
-make eval    # needs OPENAI_API_KEY in .env, costs money (about 430k chat tokens, about 5 minutes)
+make eval    # needs OPENAI_API_KEY in .env, costs money (about 430k chat tokens and 5 minutes, measured with 12 scenarios; more with 15)
 ```
 
 It checks retrieval, 40 golden questions (32 answerable, 8 unanswerable) and 15 conversation scenarios (3 runs each) with a real model and a judge model, and writes `booking-assistant/target/eval/report.md`. It is a measurement, not a CI gate. See [docs/evaluation.md](docs/evaluation.md) and the results in [docs/eval-results.md](docs/eval-results.md).
+
+**The current prompts and guards were not measured with the real model.** The review item that would run `make eval` once (R10) was skipped because the OpenAI account had too little credit. The last real run (run 4, 2026-12-12) is older than the untrusted-text rule (R5), the email guard (R6), the handoff rule (R7), the 8th tool and the 8th document, and the 3 newest scenarios and 2 newest golden questions never ran. The guards are proven in code with a scripted model; the prompt rules around them were checked by hand only. `make eval` is ready when there is budget.
 
 ### Continuous integration
 
@@ -396,7 +433,8 @@ booking-mcp-server/        MCP server: flight and booking packages, Flyway migra
 booking-assistant/         chat API, MCP client, RAG, Session Memory, prompts, knowledge/*.md
 frontend/                  React + TypeScript + Vite landing page and chat widget; nginx config and Dockerfile (own npm project, not a Maven module)
 infra/postgres/init/       one-time DB init: pgvector extension, two roles, two schemas
-docker-compose.yml         postgres, booking-mcp-server, booking-assistant, frontend
+infra/grafana/             the Grafana dashboard (JSON) and its provisioning file
+docker-compose.yml         postgres, booking-mcp-server, booking-assistant, frontend, pgadmin, otel-lgtm
 Makefile                   up, down, test, test-frontend, eval, logs, ingest, reset
 .env.example               names and placeholders for .env
 docs/                      architecture, contracts, ADRs, evaluation, demo script, interview notes
@@ -414,9 +452,9 @@ Both apps use the package root `com.example.booking`, organised by feature (`fli
 | [docs/api/assistant-openapi.yaml](docs/api/assistant-openapi.yaml) | Reference contract of the assistant API (not served by the app) |
 | [docs/rag.md](docs/rag.md) | How the policy documents are ingested and retrieved |
 | [docs/evaluation.md](docs/evaluation.md) | The opt-in evaluation with a real model: what it measures and how to run it |
-| [docs/eval-results.md](docs/eval-results.md) | Results of four evaluation runs and what each change fixed |
+| [docs/eval-results.md](docs/eval-results.md) | Results of four evaluation runs (the last one on 2026-12-12) and what each change fixed |
 | [docs/db-schema.md](docs/db-schema.md) | Tables of both schemas |
-| [docs/adr/](docs/adr/) | Decisions 0001 to 0011 (0011, outbox and Kafka, is only Proposed) |
+| [docs/adr/](docs/adr/) | Decisions 0001 to 0012 (0011, outbox and Kafka, is only Proposed; 0012 is OpenTelemetry) |
 | [docs/demo-script.md](docs/demo-script.md) | A 7-minute live demo and what to do if it fails |
 | [docs/interview-notes.md](docs/interview-notes.md) | Design choices, trade-offs and honest limitations |
 | [docs/PROGRESS.md](docs/PROGRESS.md) | Phases, decisions and log |
@@ -426,7 +464,7 @@ Both apps use the package root `com.example.booking`, organised by feature (`fli
 Short list. The full list is in [docs/interview-notes.md](docs/interview-notes.md).
 
 - The user's "yes" is checked by structure (a new message is required), not by language. The model still decides whether a message means yes. Consent is partly enforced by the prompt.
-- The model can try to invent a contact email that the user never gave (2 of 12 runs of one evaluation scenario, over four evaluations). Code now refuses `prepare_booking` and `create_support_ticket` unless the email is in one of the user's own messages (`EMAIL_NOT_FROM_USER`). The match is a substring, so a part of an address the user typed passes; it proves the user typed the address, not that it is theirs; and how a real model reacts to the refusal is not measured until the next `make eval`. The booking summary still shows the email and the assistant asks the user to check it. Nothing is booked before the user's yes.
+- The model can try to invent a contact email that the user never gave (2 of 12 runs of one evaluation scenario, over four evaluations). Code now refuses `prepare_booking` and `create_support_ticket` unless the email is in one of the user's own messages (`EMAIL_NOT_FROM_USER`). The match is a substring, so a part of an address the user typed passes; it proves the user typed the address, not that it is theirs; and how a real model reacts to the refusal is not measured with the real model (the last real evaluation predates the guard; see [Run the tests](#run-the-tests)). The booking summary still shows the email and the assistant asks the user to check it. Nothing is booked before the user's yes.
 - There is no user login. nginx limits the chat per IP address (see [Rate limit](#rate-limit)), but the assistant's own port 8080 has no limit, and the real client IP behind a proxy (Railway) is not restored yet. The UI on port 3000 and the API on 8080 are published on loopback only for these reasons. Do not expose this to the internet as it is.
 - nginx looks up the name `booking-assistant` once, when it starts. After `docker compose restart booking-assistant`, also restart the frontend (`docker compose restart frontend`), or the page may get 502 because the assistant has a new address.
 - Through nginx only `/api/chat`, `/api/chat/stream` and `/api/health` are reachable. `/api/admin/ingest` gives 404 on port 3000; `make ingest` calls the assistant on port 8080 directly.
@@ -436,7 +474,7 @@ Short list. The full list is in [docs/interview-notes.md](docs/interview-notes.m
 - Data retention depends on two purge jobs that run every hour. Conversations (messages, emails, tool results) are deleted 7 days after the first message; the 7 days are fixed and a later message does not extend them. Spring AI does not check the expiry when it loads a session, so an expired conversation can still be replayed for up to one hour until the job runs. Confirmation tokens are deleted 24 hours after they expire, and after that a repeat `confirm_booking` or `cancel_booking` with the old token gets `TOKEN_INVALID`. Bookings and passengers are kept. Details: [docs/architecture.md](docs/architecture.md), section "Retention (purge jobs)".
 - Confirmation tokens do not hold seats, so a confirm can fail with `NOT_ENOUGH_SEATS`.
 - Retry: when a tool call fails on the network (an I/O error or a timeout), the assistant tries it once more after 300 ms, but only for the 7 original tools. `create_support_ticket` is never retried, because a lost answer would then give a second ticket. A second failure is the same 503. A retry that reaches a server still working on the first attempt is covered by the server's row lock and idempotent confirm (tested on the server), but not by an assistant test; the stream path with a retry has no test of its own. A timed-out call can now take up to about 60 s before the 503.
-- Handoff: consent for a ticket is prompt-only, there is no duplicate check, and nothing reads the outbox (no relay, no Kafka, no helpdesk). Tickets and outbox rows hold an email and free text and are never purged; their retention is not decided. A real model's behaviour with the handoff rules is not measured yet (review item R10).
+- Handoff: consent for a ticket is prompt-only, there is no duplicate check, and nothing reads the outbox (no relay, no Kafka, no helpdesk). Tickets and outbox rows hold an email and free text and are never purged; their retention is not decided. A real model's behaviour with the handoff rules was never measured: the handoff scenario has not run against the real model (the evaluation run was skipped for lack of OpenAI credit).
 - The demo data ages: it is relative to the day the database was created.
 
 ## Roadmap

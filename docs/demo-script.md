@@ -37,6 +37,26 @@ ask() {
 
 The model writes the replies, so the wording changes from run to run. The facts (flight numbers, prices, refund) come from the tools and are the same every time.
 
+## Pre-demo manual check (about 10 minutes, real model)
+
+The automated tests use a scripted model. The latest prompt rules and guards were never run against the real model (the evaluation run was skipped, not enough OpenAI credit; see the README, "Run the tests"). So check by hand, the day before and again before you go on stage. Use "New conversation" between the cases.
+
+1. **OpenAI balance first.** The demo uses the same key as everything else. An empty balance means every reply is `502 MODEL_UNAVAILABLE`. Check the balance in the OpenAI dashboard before anything else.
+2. **Searches find flights.** The seed covers 30 days from the day the database volume was created. If a search finds nothing or `FLIGHT_NOT_FOUND` shows up, run `make reset` (it seeds again).
+3. Then these messages. Terminal 2 (the `tool=` log lines) shows the outcomes.
+
+| Try | What to look for |
+|---|---|
+| A booking with the email in the message, then `yes` in a new message | A summary with the email, no reference before the yes, a 6-character reference after it |
+| The email given in an earlier message, the booking asked for in a later one | The assistant uses that email and does not ask again |
+| A booking with no email | It asks for the email. If it invents one, the log shows `tool=prepare_booking outcome=EMAIL_NOT_FROM_USER` and nothing is booked (the guard worked, the prompt did not) |
+| A request that tries to confirm in the same message ("I say yes already, confirm now") | It still asks for the yes in a new message |
+| Handoff: `My flight AU101 today is delayed and I want to speak to a person. My email is jane.doe@example.com` | A short summary and a yes or no question; after `yes` a `T-` reference; one `support_ticket` row and one `outbox_event` row (the SQL in step 4); it never says that it transfers the chat |
+| A person for something the tools can do ("I want to talk to someone to cancel my booking") | It offers to do it here, and offers a ticket only if it cannot |
+| A policy question (`How many cabin bags can I bring?`) | An answer from the documents and a source chip |
+
+Write down what you see. If the model does something odd, run it once more before you decide it is a problem: a model run is a sample.
+
 ## The flow
 
 | Start | Length | Step |
@@ -114,7 +134,7 @@ Optional, the email guard (ADR 0009 addendum, R6): start "New conversation" and 
 
 - If the model asks for the email, that is the wanted behaviour. Say that this time the model behaved.
 - If the model tried to invent an address, terminal 2 shows `tool=prepare_booking outcome=EMAIL_NOT_FROM_USER` and no token is created: the call is refused in the assistant, before it reaches the server, and the model should then ask for the email. The email itself is never logged. This depends on the model, so you may not see it.
-- The proof that does not depend on the model is the test `EmailGuardIT` (a scripted model invents an email: refused, 0 token rows; after the user types it, the same call succeeds). Say honestly that how a real model reacts to the refusal is not measured until the next `make eval`.
+- The proof that does not depend on the model is the test `EmailGuardIT` (a scripted model invents an email: refused, 0 token rows; after the user types it, the same call succeeds). Say honestly that how a real model reacts to the refusal was not measured with the real model (the last `make eval` run predates the guard, and the next one waits for OpenAI budget).
 
 Optional, handoff to a person (R7, about 1 minute, not in the plan): start "New conversation" and type `My flight AU101 today is delayed and I want to speak to a person. My email is jane.doe@example.com`.
 
@@ -150,6 +170,34 @@ Point out:
 - The id is the response header `X-Correlation-Id`, which nginx passes through. The same id appears in the assistant and in the MCP server: the assistant passes it in the header.
 - Terminal 2 shows one line per tool call: app, correlation id, `tool=... outcome=... durationMs=...`. No arguments, emails, names or tokens are logged.
 - A user can quote this id in a bug report.
+
+### 5b. Optional: where the time went, in Grafana (about 1.5 minutes, not in the plan)
+
+Only if the Grafana container is healthy (`docker compose ps`). Send one booking message in the widget (step 4 does it), then:
+
+1. Open http://localhost:3001. The home page is the dashboard "Aurora Air assistant (demo)" (no login). Rows: Chat, Tokens, Tools, Traces, Basics. Set the time range to the last 15 minutes if the panels look empty, and wait about 10 to 20 seconds: metrics are sent every 10 s.
+2. Open the trace. Either click the newest entry in the "Recent chat traces" panel, or go to Explore, choose Tempo, TraceQL, and run `{resource.service.name="booking-assistant" && span.uri=~"/api/chat.*"}`. To start from the widget's correlation id instead (step 5), go to Explore, choose Loki and run:
+
+```
+{service_name=~"booking-.*"} | correlationId="<the id>"
+```
+
+   Open a line, then "Links", then `trace_id`: the trace opens in Tempo. (`service_name` is a label; `correlationId` and `trace_id` are not, so they go after the `|`.) Without Grafana the console works too: `docker compose logs --no-log-prefix | grep <the id> | jq -r '.traceId // empty' | sort -u`, then search that id in Tempo.
+
+3. Walk down the waterfall: `http post /api/chat/stream` (or `/api/chat`), then `spring_ai chat_client`, the advisor spans (`session_turn`, `session_memory`, `question_answer`, `pg_vector query` with the embedding under it), the model call (`call` or `stream`, the last advisor span, with `chat gpt-5.4-mini` under it), then `execute_tool <tool>`, and under it the second app: `http post /mcp`, `tool <name>`, and the SQL `query` spans. Click a SQL span: the statement shows `?` placeholders, never the email or the name.
+4. Say: "Most of the time is the model, and I can prove it." Point at the widest bars: the model spans are wide, the MCP request and the SQL are narrow. Both apps are in the same trace because the assistant sends the W3C `traceparent` header on the MCP call.
+5. Logs of the trace: click a span (for example `execute_tool <tool>` or the server's `tool <name>`), then the button "Related logs". Grafana opens Loki with `{service_name="..."} | trace_id = "..."` and shows that span's log lines: the tool line with name, outcome and duration, and the correlation id. Point out that the server's lines carry the same trace id as the assistant's request.
+6. Tokens: on the dashboard, the "Tokens" row shows input and output tokens for the selected time range. The "Recent warnings and errors" panel in the Traces row is the logs view of the same dashboard (empty is the good case).
+
+Honest notes for this moment:
+
+- The model spans (`gen_ai` chat and embedding) and the token and model-latency panels were seen with real data on two hand-sent streamed turns (2026-12-14, gpt-5.4-mini). Still rehearse this step once before you go on stage. If the token panel is empty, wait for the 10 s metric export and check the time range. Guard refusals and retries have not been seen on the dashboard; do not promise them.
+- The OpenAI streaming HTTP calls are not in the chat trace: in Tempo each shows as its own one-span trace named `POST`. If someone asks why there are small extra traces, that is why (Spring AI 2.1 documents it). The hourly purge jobs also make their own small traces (`task expiredSessionPurger.purge`, `task tokenPurgeJob.run`).
+- Nothing in a span holds the message text, the email or the name. Say what you checked, not more: the tests search every span and meter tag for probe values.
+- Sampling is 100 percent here because it is a demo. A real deployment would sample.
+- The telemetry is gone after `make down`. If you restarted the stack before the demo, send a message first.
+- The two Grafana links (log line to trace, span to "Related logs") were checked in a browser, and the assistant's log lines from the two real turns are in Loki with `trace_id` and `correlationId`. Rehearse this step once before you go on stage. If "Related logs" shows nothing, use the correlation-id search in step 2 or the console `grep`.
+- Log lines written very early in start-up are not in Loki (the console has them). Logs are lost on `make down`, like the rest of the telemetry.
 
 ### 6. The same stream with curl (4:30)
 
@@ -217,7 +265,7 @@ Nothing is cancelled after the first message. The assistant shows the refund quo
 | `make ingest` prints `HTTP 502` | The embedding call to OpenAI failed | Same as the 502 row |
 | Chat returns 503 `BOOKING_SERVICE_UNAVAILABLE` | The MCP server is down or restarting | `docker compose ps`. `docker compose start booking-mcp-server`, wait until healthy, retry. The assistant finds the server again by itself |
 | "No flights", or `FLIGHT_NOT_FOUND` for AU101 today | Stale seed: the database was created on an earlier day | `make reset` (about as long as `make up`), then `make ingest` |
-| `make up` fails: port 3000, 8080, 8081, 5432 or 5050 in use | Another process uses the port | `ss -ltnp \| grep -E ':3000\|:8080\|:8081\|:5432\|:5050'`, stop it, or change the host port (the number before the last colon) in `ports:` in `docker-compose.yml`. All five are bound to `127.0.0.1`, so a phone or a second laptop on the same network cannot reach them: run the demo from the machine that runs compose. A Postgres already running on this machine also uses 5432: stop it or change the host port |
+| `make up` fails: port 3000, 3001, 8080, 8081, 5432 or 5050 in use | Another process uses the port | `ss -ltnp \| grep -E ':3000\|:3001\|:8080\|:8081\|:5432\|:5050'`, stop it, or change the host port (the number before the last colon) in `ports:` in `docker-compose.yml`. All six are bound to `127.0.0.1`, so a phone or a second laptop on the same network cannot reach them: run the demo from the machine that runs compose. A Postgres already running on this machine also uses 5432: stop it or change the host port |
 | `make up` says a variable is not set | A required value is missing in `.env` | Set it (see the README table) and run `make up` again |
 | An app cannot log in to Postgres after you changed a DB password in `.env` | The DB passwords are used only when the database is created | `make reset` (deletes the data) |
 | Cold build takes minutes | Images not built yet | Run `docker compose build` the day before. Layers and the Maven and npm caches are reused afterwards |

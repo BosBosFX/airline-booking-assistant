@@ -35,7 +35,7 @@ Required sections and content:
 
 Must not contain: a real phone number, postal address, URL or email address (not even an `example.com` one: the model would copy it), the name of a real airline, or anything that sounds like a promise (compensation amounts, guaranteed times).
 
-Status: the file exists; the counts (8 documents, 48 chunks) are in this file, the README, the demo script and `docs/api/assistant-openapi.yaml`; the ingestion test counts 8 documents. Two questions for it are in `booking-assistant/src/test/resources/eval/rag-golden.yaml` (`talk-to-a-person`, `support-response-time`), so the golden set is now 32 answerable and 8 unanswerable questions. They have **not** been run against a real model yet; that is review item R10. The threshold (0.42) was tuned before this document existed and is not changed without a `make eval` run.
+Status: the file exists; the counts (8 documents, 48 chunks) are in this file, the README, the demo script and `docs/api/assistant-openapi.yaml`; the ingestion test counts 8 documents. Two questions for it are in `booking-assistant/src/test/resources/eval/rag-golden.yaml` (`talk-to-a-person`, `support-response-time`), so the golden set is now 32 answerable and 8 unanswerable questions. They have **not** been run against a real model: the evaluation run (review item R10) was skipped because the OpenAI account had too little credit. The threshold (0.42) was tuned before this document existed and is not changed without a `make eval` run.
 
 ## Running it
 
