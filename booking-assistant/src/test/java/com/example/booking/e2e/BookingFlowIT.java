@@ -14,11 +14,11 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
 /**
- * The demo flow of the project brief, end to end: search, prepare, the user says yes, confirm, look
- * the booking up, cancel in two calls. The chat model is scripted, everything else is real: the
- * assistant, its Session Memory in Postgres, the MCP client, the HTTP hop, the real
- * booking-mcp-server and its schema. The model's tool calls copy tokens and references out of the
- * earlier tool results, as a real model would.
+ * The main booking flow, end to end: search, prepare, the user says yes, confirm, look the booking
+ * up, cancel in two calls. The chat model is scripted, everything else is real: the assistant, its
+ * Session Memory in Postgres, the MCP client, the HTTP hop, the real booking-mcp-server and its
+ * schema. The model's tool calls copy tokens and references out of the earlier tool results, as a
+ * real model would.
  */
 class BookingFlowIT extends RealMcpServerTestBase {
 

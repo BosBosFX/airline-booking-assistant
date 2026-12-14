@@ -650,12 +650,14 @@ No map is drawn: the destinations are cards from data, so there is no geography 
 8. **Check by hand with `make up`** and say in the worker report what was only checked this way: the page at 320, 390, 768, 1024 and 1440 px; keyboard only through the whole page and the widget; 200% zoom; reduced motion on (hero and panel appear at once, nothing is invisible); Windows high-contrast or the browser's forced-colours emulation; a 429 (send eight messages quickly) shows the warning notice; the browser console shows no CSP error.
 9. **Content is a promise.** Do not add copy for a feature that is not in the truth check of 13.5. If a capability changes (a new tool), the designer updates this section first.
 
-### 13.12 Open questions
+### 13.12 Design questions (resolved in U2)
 
-1. **Typefaces.** Cormorant Garamond plus Inter, six committed files (about 150 KB). OK, or should the page use no font files (Georgia and the system sans only, zero assets, less distinctive)?
-2. **Airline code on the page.** The design shows no 2-letter code anywhere (the brand is the name Oases Airlines). Flight numbers with the code only appear in chat. Do you want the code in the footer (for example "Airline code OX, fictional")?
-3. **Arabic.** The page is English only. An Arabic version needs right-to-left layout and an Arabic typeface; it is out of this round. Wanted later?
-4. **Repository link.** The demo notice has no link to the source code because the repository was private when the page was designed. Add one now that it is public?
-5. **Unread dot** on the bubble when a reply finishes while the panel is closed (13.7, optional). Build it, or leave it out?
-6. **Hero and starter text "tomorrow".** It needs a Dubai-London flight every day in the U1 seed. If the architect cannot guarantee that, the text drops "tomorrow" and the assistant asks for the date. Your preference?
-7. **Logo.** A sun over two dune curves. It is generic and drawn by us, but nobody can prove it resembles no existing mark; do you accept it, or should the brand be a wordmark only?
+The design was accepted with the designer's defaults:
+
+1. **Typefaces:** Cormorant Garamond plus Inter, self-hosted (six files, about 150 KB, OFL).
+2. **Airline code on the page:** not shown. The brand is the name Oases Airlines; flight numbers with the fictional code `OX` appear only in chat.
+3. **Arabic:** English only. An Arabic version would need a right-to-left layout and an Arabic typeface.
+4. **Repository link:** none on the page.
+5. **Unread dot** on the bubble: not built.
+6. **"Tomorrow" in the hero and starter text:** kept; the seed has a Dubai-London flight every day.
+7. **Logo:** the sun over two dune curves, an original generic drawing.

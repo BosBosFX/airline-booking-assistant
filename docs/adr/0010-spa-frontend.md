@@ -2,7 +2,7 @@
 Date: 2026-12-12   Status: Accepted (Phase 3b). Updated the same day: CORS removed and the Markdown subset decided (see the Decision below).
 
 ## Context
-The assistant should be testable in a browser, not only with curl. The brief left the UI out of the MVP but asked for an API that "a light SPA (chat widget ...) can be added next" to. The browser has two problems with today's API: `GET /api/chat/stream?message=...` puts the user's text in the URL (access logs, browser history), and a page on another origin needs CORS. The booking REST API is still deferred (ADR 0007), so the page cannot have a booking form.
+The assistant should be testable in a browser, not only with curl. The original scope left the UI out of the MVP but asked for an API that "a light SPA (chat widget ...) can be added next" to. The browser has two problems with today's API: `GET /api/chat/stream?message=...` puts the user's text in the URL (access logs, browser history), and a page on another origin needs CORS. The booking REST API is still deferred (ADR 0007), so the page cannot have a booking form.
 
 ## Decision
 - **A separate SPA** in a top-level `frontend/` folder (not a Maven module): React + TypeScript (strict) + Vite, plain CSS modules, no UI kit, Vitest + React Testing Library, no browser E2E test. One landing page for the fictional carrier (first named Aurora Air, now Oases Airlines, see the addendum) with the assistant as a floating widget. Contract: docs/ui.md.

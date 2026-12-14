@@ -56,7 +56,7 @@ Exact versions only (`save-exact`), `package-lock.json` committed. Frontend rule
 ## Commands
 ```
 export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64   # your JDK 21 path, for example this one on Ubuntu (needed if the default java is not 21)
-export DOCKER_HOST=unix:///var/run/docker.sock        # for tests and eval (Testcontainers). The active Docker Desktop context is often stopped; the system engine works. The compose stack may run on Docker Desktop instead: env -u DOCKER_HOST DOCKER_CONTEXT=desktop-linux make up (DOCKER_HOST overrides DOCKER_CONTEXT; see README)
+export DOCKER_HOST=unix:///var/run/docker.sock        # for tests and eval (Testcontainers). If Docker Desktop is installed but its engine is stopped, point Testcontainers at the system engine. To run the compose stack on Docker Desktop instead: env -u DOCKER_HOST DOCKER_CONTEXT=desktop-linux make up (DOCKER_HOST overrides DOCKER_CONTEXT; see README)
 ./mvnw verify                          # format check + build + all tests except the opt-in eval (needs Docker for Testcontainers)
 ./mvnw spotless:apply                  # format
 ./mvnw -pl booking-mcp-server spring-boot:run

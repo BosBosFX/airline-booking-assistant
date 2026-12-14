@@ -13,5 +13,5 @@ Deliver contracts that workers can build against without guessing:
 - OpenAPI contract (docs/api/assistant-openapi.yaml) for the assistant's three endpoints (a reference file, not served; no Swagger UI). The MCP server has no REST API.
 - ADRs in docs/adr/ using the conventional-commits-and-adr skill.
 
-Rules: the simplest design that meets the brief; each choice gets a one-line trade-off. Verify every library API against official docs for the pinned versions. List open questions explicitly; never decide scope, cost or tooling silently.
+Rules: the simplest design that meets the requirements in docs/; each choice gets a one-line trade-off. Verify every library API against official docs for the pinned versions. List open questions explicitly; never decide scope, cost or tooling silently.
 Report: files written, decisions made, open questions.
