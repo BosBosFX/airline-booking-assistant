@@ -300,7 +300,7 @@ final class EvalResults {
                   pct(suggestion.answerableKept()),
                   pct(suggestion.unanswerableDropped())));
       md.append(
-              "\nThe suggestion is for the owner to decide; the application config is unchanged. ")
+              "\nThe suggestion is for a maintainer to decide; the application config is unchanged. ")
           .append("Also look at the unanswerable scores in the table: a question about a topic ")
           .append("that is in no document can still score above a low threshold.\n");
     }
