@@ -27,7 +27,7 @@ So a "yes" is not checked here. That is the point of ADR 0009: the server enforc
 - The stack is running: `make up` (the MCP server is published on `127.0.0.1:8081` only).
 - Node for the Inspector: 22.23.4 or newer 22, 24.22.1 or newer 24, or 26.12.1 or newer (Node 26.15 from `frontend/.nvmrc` works). `make up` itself does not need Node.
 - `MCP_API_KEY` in `.env`.
-- `jq` for the curl examples. A Postgres client for the DB checks: pgAdmin on http://localhost:5050 (no pgAdmin login; Postgres asks for `POSTGRES_PASSWORD`) or `docker compose exec postgres psql -U postgres -d airline`.
+- `jq` for the curl examples. A Postgres client for the DB checks: pgAdmin on http://localhost:5050 (no pgAdmin login; Postgres asks for `POSTGRES_PASSWORD`) or `docker compose exec postgres psql -U postgres -d airline` (with the Docker Desktop prefix below if your stack runs there).
 - No OpenAI key is needed for any of this. Only `make reset` at the end uses it (for the ingest).
 
 ## 2. Start
@@ -37,18 +37,18 @@ make up
 make inspector        # web UI, already connected; the key is read from .env and not printed
 ```
 
-Open the URL in the banner. It is http://localhost:6274 with a random API token in the query string, so use the banner URL, not the bare address. The Inspector version is `INSPECTOR_VERSION` (2.19.0).
+Open the URL in the banner. It is http://127.0.0.1:6274 with a random API token in the query string, so use the banner URL, not the bare address. The Inspector also uses port 6275 (its sandbox); free both if a start fails with a port clash. The Inspector version is `INSPECTOR_VERSION` (2.19.0).
 
 Command line, no browser:
 
 ```bash
 make mcp-tools                                   # the tool names
-make mcp-call TOOL=search_flights ARGS='origin=DXB destination=LHR date=2026-12-15'
+make mcp-call TOOL=search_flights ARGS="origin=DXB destination=LHR date=$(TZ=Asia/Dubai date -d tomorrow +%F)"   # any future date
 make mcp-logs                                    # follow the server's tool-call lines (second terminal)
 make mcp-smoke                                   # read-only checks of the running stack
 ```
 
-`MCP_URL` (default `http://127.0.0.1:8081/mcp`) can be overridden: `make mcp-tools MCP_URL=...`. If the stack runs on Docker Desktop, prefix the log target like the other compose targets: `env -u DOCKER_HOST DOCKER_CONTEXT=desktop-linux make mcp-logs` (see the README).
+`MCP_URL` (default `http://127.0.0.1:8081/mcp`) can be overridden: `make mcp-tools MCP_URL=...`. If the stack runs on Docker Desktop, prefix the compose commands (`make mcp-logs`, `docker compose exec postgres ...`) with `env -u DOCKER_HOST DOCKER_CONTEXT=desktop-linux` (see the README).
 
 **Manual connection** (if you start the Inspector yourself with `npx @modelcontextprotocol/inspector@2.19.0`):
 
@@ -69,7 +69,7 @@ Two cases write no `tool=` line: a 401 (rejected by the API-key filter before an
 
 **Grafana** (http://localhost:3001, no login), dashboard "Oases Airlines assistant (demo)":
 
-- Row Tools, panel "Server tool calls by tool and outcome, selected time range": the count per tool and outcome. Set the time range to cover your test, for example the last 15 minutes.
+- Row Tools, panel "Server tool calls by tool and outcome, selected time range": the count per tool and outcome. Set the time range to cover your test, for example the last 15 minutes. The panel uses `increase()`, which needs two samples of a series, so the first calls of a tool/outcome pair after a server start can be missing. For exact totals, open Explore, choose Prometheus and query `sum by (tool, outcome) (mcp_tool_calls_seconds_count{service_name="booking-mcp-server"})`.
 - To open the trace of one call, copy the `traceId` from the log line. In Explore choose Tempo and paste it as a trace id. Without a trace id, search `{ resource.service.name = "booking-mcp-server" }`. The panel "Recent chat traces" shows chat requests only, not Inspector calls. The trace has the HTTP request, the tool span and the SQL queries.
 - The same lines are in Loki: `{service_name="booking-mcp-server"} | trace_id="<traceId>"`.
 
@@ -80,8 +80,8 @@ Two cases write no `tool=` line: a 401 (rejected by the API-key filter before an
 Shell setup once per terminal. Dates are the origin's local date, so Dubai time:
 
 ```bash
-TOMORROW=$(TZ=Asia/Dubai date -d tomorrow +%F)
-YESTERDAY=$(TZ=Asia/Dubai date -d yesterday +%F)
+TOMORROW=$(TZ=Asia/Dubai date -d tomorrow +%F)     # macOS: TZ=Asia/Dubai date -v+1d +%F
+YESTERDAY=$(TZ=Asia/Dubai date -d yesterday +%F)   # macOS: TZ=Asia/Dubai date -v-1d +%F
 ```
 
 "Today" from Dubai is often empty in the afternoon (a flight must leave more than 2 hours from now), so searches use tomorrow. The flights to JFK, SYD and JNB fly every other day only.
@@ -210,7 +210,7 @@ make mcp-call TOOL=get_booking ARGS="reference=K7Q2ZP email=wrong@example.com"  
 make mcp-call TOOL=create_support_ticket ARGS="category=BOGUS email=a@example.com summary=x" # rejected by the SDK
 ```
 
-Expect: `AIRPORT_NOT_SERVED` lists the 13 served codes. For each server error the result has `isError: true` and `{"error": {"code": ..., "message": ...}}`, and the log line shows the code as `outcome`. The last call is refused by the MCP SDK for the unknown enum value, as plain text, and writes no `tool=` line. A wrong last name is not an error (see c). Also try `NOT_ENOUGH_SEATS`: prepare `OX101` Economy Saver two days after the seed day (sold out), or Business with 2 passengers three days after (one seat left).
+Expect: `AIRPORT_NOT_SERVED` lists the 13 served codes. For each server error the result has `isError: true` and `{"error": {"code": ..., "message": ...}}`, and the log line shows the code as `outcome`. With `make mcp-call`, a tool error first shows one line from the Inspector itself on stderr, `{"error":{"code":"tool_is_error",...}}` (exit 5, which the target treats as success). The server's code is in the JSON printed below it. The last call is refused by the MCP SDK for the unknown enum value, as plain text, and writes no `tool=` line. A wrong last name is not an error (see c). Also try `NOT_ENOUGH_SEATS`: prepare `OX101` Economy Saver two days after the seed day (sold out), or Business with 2 passengers three days after (one seat left).
 
 ## 5. Clean up
 

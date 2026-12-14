@@ -81,7 +81,7 @@ INSPECTOR := npx -y @modelcontextprotocol/inspector@$(INSPECTOR_VERSION)
 READ_MCP_KEY = key=$$(grep '^MCP_API_KEY=' .env | cut -d= -f2-); test -n "$$key" || { echo "MCP_API_KEY is empty or missing in .env"; exit 1; }
 
 # Printed when the Inspector CLI fails for a reason other than a tool error. It prints its own message on stderr.
-MCP_FAILED = echo "The Inspector CLI exited with $$rc. Exit 3 (auth_required) usually means the server answered 401: is MCP_API_KEY in .env the key of the running stack?" >&2
+MCP_FAILED = echo "The Inspector CLI exited with $$rc (3: the server answered 401, check MCP_API_KEY in .env; 4: the server is unreachable, is the stack up?)" >&2
 
 .PHONY: inspector mcp-tools mcp-call mcp-logs mcp-smoke check-inspector-node
 
