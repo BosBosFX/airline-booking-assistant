@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/BosBosFX/airline-booking-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/BosBosFX/airline-booking-assistant/actions/workflows/ci.yml)
 
-Independent demo project, not affiliated with any airline.
+Independent demo project, not affiliated with any airline. Not production software.
 
 **Oases Airlines (OX)** is a made-up airline with a hub in Dubai (DXB) and fares in AED. Every flight, price, policy and person in this repo is fictional, and `OX` is used only as a fictional code (ADR 0013). Airports and cities are real; the schedule and the fares are invented. This is an MVP demo, not production software. It has no real users.
 
@@ -25,6 +25,25 @@ It is two Spring Boot apps, one Postgres and a small web page (React behind ngin
 | `booking-assistant` | Chat API, conversation memory, RAG, MCP client | Public app, port 8080. Compose publishes it on `127.0.0.1` only (no login, and no rate limit on this port: the limit is in nginx) |
 | `booking-mcp-server` | Owns flights and bookings, applies the booking rules, stores support tickets, exposes 8 MCP tools. MCP only: no REST API, no Swagger | Private network, needs an `X-API-Key` header |
 | Postgres 18 + pgvector | One database `airline`, schema `booking` and schema `assistant`, one DB user per app | Published on `127.0.0.1:5432` only (local tools) |
+
+## Try it in 2 minutes
+
+You need Docker with Compose, an OpenAI API key and `make`. (The first build takes several minutes; later starts are much faster.)
+
+```bash
+cp .env.example .env
+# Edit .env: set POSTGRES_PASSWORD, BOOKING_DB_PASSWORD, ASSISTANT_DB_PASSWORD,
+# MCP_API_KEY, ADMIN_API_KEY and OPENAI_API_KEY.
+make up
+```
+
+Open http://localhost:3000, click the "Assistant" bubble (bottom right) and try:
+
+1. `Find flights from Dubai to London tomorrow`
+2. `How many cabin bags can I bring?`
+3. `Show my bookings. My email is jane.doe@example.com and my last name is Doe.`
+
+When you are done: `make down`. More detail is in [Quick start](#quick-start).
 
 ## Architecture
 
@@ -88,12 +107,12 @@ Then open http://localhost:3000 and click the "Assistant" bubble (bottom right).
 
 `make up` does not need Node: the frontend is built inside Docker. Node is only needed for `make test` and for local frontend work.
 
-On the author's laptop a warm `make up` took about 35 seconds and the first build several minutes. These are not benchmarks.
+On one developer laptop a warm `make up` took about 35 seconds and the first build several minutes. These are not benchmarks.
 
-Two Docker engines on one machine (the author's laptop has Docker Desktop and the system engine): they are separate, and each has its own containers and volumes.
+Two Docker engines on one machine (for example Docker Desktop next to the system engine): they are separate, and each has its own containers and volumes.
 
-- The stack (`make up`, `logs`, `down`, `reset`) runs on the engine the `docker` CLI points to. On the author's laptop: `env -u DOCKER_HOST DOCKER_CONTEXT=desktop-linux make up`. `DOCKER_HOST` overrides `DOCKER_CONTEXT`, so keep it unset for these commands. Use the same `env -u DOCKER_HOST DOCKER_CONTEXT=desktop-linux` prefix for `make logs`, `make down` and `make reset`, and for the `docker compose` commands in the [demo script](docs/demo-script.md).
-- The tests and `make eval` use Testcontainers, which follows `DOCKER_HOST`. On the author's laptop that is the system engine: `export DOCKER_HOST=unix:///var/run/docker.sock` (the Docker Desktop one is often stopped). See [Run the tests](#run-the-tests).
+- The stack (`make up`, `logs`, `down`, `reset`) runs on the engine the `docker` CLI points to. To use Docker Desktop: `env -u DOCKER_HOST DOCKER_CONTEXT=desktop-linux make up`. `DOCKER_HOST` overrides `DOCKER_CONTEXT`, so keep it unset for these commands. Use the same `env -u DOCKER_HOST DOCKER_CONTEXT=desktop-linux` prefix for `make logs`, `make down` and `make reset`, and for any `docker compose` command.
+- The tests and `make eval` use Testcontainers, which follows `DOCKER_HOST`. To use the system engine: `export DOCKER_HOST=unix:///var/run/docker.sock` (the Docker Desktop engine may be stopped). See [Run the tests](#run-the-tests).
 - The frontend needs none of this: the stack builds it in Docker, and the Node requirement (below) is about your shell, not about an engine. Only the Maven tests need `DOCKER_HOST`.
 - With a single engine you need none of this.
 
@@ -114,8 +133,8 @@ Good to know:
 
 - Values in `.env` must not contain spaces, quotes or `#`. `make ingest` reads `ADMIN_API_KEY` with `grep`.
 - The two DB passwords are used once, when the database is created. After changing them, run `make reset` (this deletes the data).
-- The demo data is created relative to the day the database was created (flights from today to +30 days). Run `make reset` before a demo.
-- "Today" is the UTC date, for the seed and for the assistant's prompt. Between 00:00 and 04:00 Dubai time that is still yesterday in Dubai, so a search from Dubai for "today" fails. Run the demo and `make reset` during Dubai daytime (ADR 0013, item 9).
+- The demo data is created relative to the day the database was created (flights from today to +30 days). Run `make reset` when the data has aged.
+- "Today" is the UTC date, for the seed and for the assistant's prompt. Between 00:00 and 04:00 Dubai time that is still yesterday in Dubai, so a search from Dubai for "today" fails. Run `make reset` and try the stack during Dubai daytime (ADR 0013, item 9).
 - After pulling the Oases Airlines change (ADR 0013), run `make reset` once: the new migration `V4` deletes the old Aurora Air seed (and every booking in schema `booking`), and the reset also empties the conversations and the vector store.
 - After changing `.env` for a running stack, run `make up` again so the containers get the new values.
 - To look at the database, connect to `localhost:5432`, database `airline`, as `booking_app` or `assistant_app` (each sees its own schema) or as `postgres` (everything), with the passwords from `.env`. Without a local client: `docker compose exec postgres psql -U postgres -d airline`, or pgAdmin on http://localhost:5050. pgAdmin needs about 30 seconds after its first start before the page loads; open the server "Oases Airlines (airline)" and enter `POSTGRES_PASSWORD` from `.env` (tick "Save Password" to keep it in the pgAdmin volume).
@@ -350,7 +369,7 @@ There is no live chat with an agent. A handoff is a **support ticket**: when the
 
 - The ticket is a row in `booking.support_ticket`. In the same transaction the server writes a `support_ticket.created` row to `booking.outbox_event` (a transactional outbox). Nothing reads that table yet: no relay, no Kafka, no helpdesk. That is a plan, see [ADR 0011](docs/adr/0011-outbox-and-kafka.md) (Proposed).
 - The contact email must appear in one of the user's own messages, or the assistant refuses the call (`EmailGuard`, same check as for `prepare_booking`).
-- The user's yes is **not** enforced by a token like a booking is: it is only in the prompt. A ticket moves no money, so this was an owner decision. The worst case is an unwanted ticket.
+- The user's yes is **not** enforced by a token like a booking is: it is only in the prompt. A ticket moves no money, so this is a deliberate choice. The worst case is an unwanted ticket.
 - There is no duplicate check: two identical requests make two tickets.
 - To see it, ask the assistant for a person with an email in the message, answer yes to the summary, then in pgAdmin (http://localhost:5050):
 
@@ -405,7 +424,7 @@ make test-nginx                            # only the nginx rate limit (needs Do
 ./mvnw spotless:apply                      # fix formatting
 ```
 
-You need JDK 21, a Docker engine (Testcontainers starts `pgvector/pgvector:pg18`) and, for `make test` and `make test-frontend`, Node 26.15.0. If your default `java` is not 21, set `JAVA_HOME` first. If you have two Docker engines, Testcontainers uses the one in `DOCKER_HOST` (see Quick start); on the author's laptop that is `export DOCKER_HOST=unix:///var/run/docker.sock`. You do not need an OpenAI key: the tests use a scripted stub model and a stub embedding model, and no test in `make test` calls a real model.
+You need JDK 21, a Docker engine (Testcontainers starts `pgvector/pgvector:pg18`) and, for `make test` and `make test-frontend`, Node 26.15.0. If your default `java` is not 21, set `JAVA_HOME` first. If you have two Docker engines, Testcontainers uses the one in `DOCKER_HOST` (see Quick start); to use the system engine, run `export DOCKER_HOST=unix:///var/run/docker.sock`. You do not need an OpenAI key: the tests use a scripted stub model and a stub embedding model, and no test in `make test` calls a real model.
 
 Node: the version is in `frontend/.nvmrc`. With nvm, run `nvm use` inside `frontend/` in your shell before `make test`. make uses the `npm` and `node` it finds on the PATH, does not load nvm, and stops early with a message if `node` is not v26. The stack itself (`make up`) does not need Node.
 
@@ -441,7 +460,7 @@ infra/grafana/             the Grafana dashboard (JSON) and its provisioning fil
 docker-compose.yml         postgres, booking-mcp-server, booking-assistant, frontend, pgadmin, otel-lgtm
 Makefile                   up, down, test, test-frontend, eval, logs, ingest, reset
 .env.example               names and placeholders for .env
-docs/                      architecture, contracts, ADRs, evaluation, demo script, interview notes
+docs/                      architecture, contracts, ADRs, evaluation
 ```
 
 Both apps use the package root `com.example.booking`, organised by feature (`flight`, `booking`, `chat`, `knowledge`, `mcp`, ...) and not by layer.
@@ -459,13 +478,14 @@ Both apps use the package root `com.example.booking`, organised by feature (`fli
 | [docs/eval-results.md](docs/eval-results.md) | Results of five evaluation runs (runs 1 to 4 on 2026-12-12 with the earlier Aurora Air data; run 5 on 2026-12-14 is the first on the Oases Airlines data, with two re-runs) and what each change fixed |
 | [docs/db-schema.md](docs/db-schema.md) | Tables of both schemas |
 | [docs/adr/](docs/adr/) | Decisions 0001 to 0013 (0011, outbox and Kafka, is only Proposed; 0012 is OpenTelemetry; 0013 is the Oases Airlines brand and Dubai network) |
-| [docs/demo-script.md](docs/demo-script.md) | A 7-minute live demo and what to do if it fails |
-| [docs/interview-notes.md](docs/interview-notes.md) | Design choices, trade-offs and honest limitations |
-| [docs/PROGRESS.md](docs/PROGRESS.md) | Phases, decisions and log |
+| [CHANGELOG.md](CHANGELOG.md) | What each round of work added, newest first |
+| [LICENSE](LICENSE) | MIT |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to build, test and propose a change |
+| [SECURITY.md](SECURITY.md) | How to report a vulnerability |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Community rules |
+| [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) | Licenses of third-party parts (fonts) |
 
 ## Known limits
-
-Short list. The full list is in [docs/interview-notes.md](docs/interview-notes.md).
 
 - The user's "yes" is checked by structure (a new message is required), not by language. The model still decides whether a message means yes. Consent is partly enforced by the prompt.
 - The model can try to invent a contact email that the user never gave (2 of 12 runs of one evaluation scenario, over four evaluations). Code now refuses `prepare_booking` and `create_support_ticket` unless the email is in one of the user's own messages (`EMAIL_NOT_FROM_USER`). The match is a substring, so a part of an address the user typed passes; it proves the user typed the address, not that it is theirs; and how a real model reacts to the refusal is only thinly measured: run 5 (2026-12-14) ran with the guard and the three runs of the missing-email scenario made no booking with an invented address, but that is 3 conversations, and the report does not show a refusal (see [Run the tests](#run-the-tests)). The booking summary still shows the email and the assistant asks the user to check it. Nothing is booked before the user's yes.
@@ -479,17 +499,27 @@ Short list. The full list is in [docs/interview-notes.md](docs/interview-notes.m
 - Confirmation tokens do not hold seats, so a confirm can fail with `NOT_ENOUGH_SEATS`.
 - Retry: when a tool call fails on the network (an I/O error or a timeout), the assistant tries it once more after 300 ms, but only for the 7 original tools. `create_support_ticket` is never retried, because a lost answer would then give a second ticket. A second failure is the same 503. A retry that reaches a server still working on the first attempt is covered by the server's row lock and idempotent confirm (tested on the server), but not by an assistant test; the stream path with a retry has no test of its own. A timed-out call can now take up to about 60 s before the 503.
 - Handoff: consent for a ticket is prompt-only, there is no duplicate check, and nothing reads the outbox (no relay, no Kafka, no helpdesk). Tickets and outbox rows hold an email and free text and are never purged; their retention is not decided. The handoff scenario `handoff-ticket` passed 3/3 with the real model in run 5 (a sample, 2026-12-14), but the judge marks the ticket offer in policy answers "not faithful" because it does not see the system prompt (see [docs/eval-results.md](docs/eval-results.md)).
-- The demo data ages: it is relative to the day the database was created. "Today" is the UTC date, so demo during Dubai daytime (see "Good to know").
+- The demo data ages: it is relative to the day the database was created. "Today" is the UTC date, so run the stack during Dubai daytime (see "Good to know").
 - The Dubai network is simple on purpose: one flight per route and direction per day, no connections in one booking, no aircraft types, one price per route band and fare class. A different date or route has no different price.
 - `OX` is a fictional code. IATA may assign it to a real airline at any time, so the "fictional" label, not the code, carries the disclaimer.
+- The two apps share one API key (`MCP_API_KEY`): no per-caller identity, no `Origin` check, manual rotation. This is acceptable only because the MCP server stays on a private network.
+- The assistant reads the MCP tool list on its first request and keeps it. If the server changes its tools, restart the assistant.
+- Ingestion cleanup is partial: a knowledge file that is deleted keeps its old chunks until someone clears the table. Embedding runs inside the ingest transaction, which is fine for a few dozen chunks and not for a large corpus.
+- The default build never calls a real model (tests use a scripted stub), so real model behaviour is measured only by the opt-in `make eval`, as a small sample (see [Run the tests](#run-the-tests)).
+- The web page is a thin client: no booking form, no payment and no user account. Nothing here has been run under load or by real users.
 
-## Roadmap
+## Possible next steps
 
-- Done and merged: MCP server (with the JPA refactor), assistant (chat, SSE, Session Memory, RAG), Docker Compose, README, demo script. The opt-in evaluation with a real model (`make eval`) is done and merged (PR #4).
-- On the `phase-3b-spa` branch: the web UI (landing page and chat widget behind nginx) and `POST /api/chat/stream`.
-- Phase 4 (postponed until the owner says go): a deploy to Railway. The per-IP rate limit is in nginx already; the real client IP behind Railway's proxy has to be restored before any public URL is shared.
-- Phase 5: an Ollama profile (open-weight model, config only), with honest measurements.
+Development is paused and nothing is planned. If it continues, these are the candidates:
+
+- **Railway deploy** (Phase 4). The per-IP rate limit is in nginx already; the real client IP behind Railway's proxy has to be restored before any public URL is shared.
+- **Ollama profile** (Phase 5): an open-weight model, config only, with honest measurements. An `ollama` profile does not exist yet.
+- **Outbox relay and Kafka** (Phase K): the support-ticket outbox rows are written but not read yet. The design is [ADR 0011](docs/adr/0011-outbox-and-kafka.md) (Proposed).
 
 ## Disclaimer
 
-Independent demo project, not affiliated with any airline. All airline names, flights, prices, policies and people are fictional. Example emails use `example.com`. This software is a demo and makes no claim of production use.
+Independent demo project, not affiliated with any airline. Not production software. All airline names, flights, prices, policies and people are fictional. Example emails use `example.com`. This software is a demo and makes no claim of production use.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Third-party licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) (includes the OFL fonts).

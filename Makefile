@@ -1,7 +1,7 @@
-# Demo commands. `make help` lists them. Needs Docker with the compose plugin and a .env file.
+# Commands for the whole stack. `make help` lists them. Needs Docker with the compose plugin and a .env file.
 #
 # `make test` and `make eval` run ./mvnw, which needs JDK 21 and a Docker engine for Testcontainers.
-# If your shell defaults differ (the case on the author's laptop), set them first:
+# If your shell defaults differ, set them first:
 #   export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
 #   export DOCKER_HOST=unix:///var/run/docker.sock
 #

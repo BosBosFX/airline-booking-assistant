@@ -9,12 +9,12 @@ Two Spring Boot apps in one Maven multi-module repo, a frontend SPA, plus Postgr
 - One Postgres with schema per app (`booking`, `assistant`) and a separate DB user per app.
 - Package root `com.example.booking`. Fictional carrier **Oases Airlines (OX, fictional code)**, hub Dubai (DXB), fares in AED. Repo name `airline-booking-assistant`.
 
-The owner must be able to explain every line in a live interview. **Simple beats clever.**
+Every line should be easy to explain to a new contributor. **Simple beats clever.**
 
 ## Pinned stack (verified on Maven Central, 2026-12-12)
 | Item | Version |
 |---|---|
-| Java | 21 (owner's choice; local JDK at /usr/lib/jvm/java-21-openjdk-amd64; Spring AI 2.1 / MCP SDK 2.2 are Java 17 bytecode) |
+| Java | 21 (local JDK, for example /usr/lib/jvm/java-21-openjdk-amd64; Spring AI 2.1 / MCP SDK 2.2 are Java 17 bytecode) |
 | Spring Boot | 4.2.0 (Jackson 3, modular starters, e.g. `spring-boot-starter-flyway`, `spring-boot-starter-webmvc`) |
 | Spring AI BOM | 2.1.0 (built against Boot 4.2.0; MCP Java SDK 2.2.0) |
 | Testcontainers | 2.0.5 (managed by Boot) |
@@ -55,7 +55,7 @@ Exact versions only (`save-exact`), `package-lock.json` committed. Frontend rule
 
 ## Commands
 ```
-export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64   # system default java is 17
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64   # your JDK 21 path, for example this one on Ubuntu (needed if the default java is not 21)
 export DOCKER_HOST=unix:///var/run/docker.sock        # for tests and eval (Testcontainers). The active Docker Desktop context is often stopped; the system engine works. The compose stack may run on Docker Desktop instead: env -u DOCKER_HOST DOCKER_CONTEXT=desktop-linux make up (DOCKER_HOST overrides DOCKER_CONTEXT; see README)
 ./mvnw verify                          # format check + build + all tests except the opt-in eval (needs Docker for Testcontainers)
 ./mvnw spotless:apply                  # format
@@ -64,16 +64,13 @@ cd frontend && npm ci && npm run dev   # http://localhost:5173, /api proxied to 
 cd frontend && npm run lint && npm run typecheck && npm test && npm run build
 make test                              # ./mvnw verify + the frontend lint, typecheck, tests and build
 make up | down | test | logs | ingest | reset   # make up: UI on http://localhost:3000, assistant on :8080
-make eval                              # opt-in real-model evaluation: needs OPENAI_API_KEY in .env, costs money (~430k chat tokens, ~5 min), judge gpt-5.4; see docs/evaluation.md
+make eval                              # opt-in real-model evaluation: needs OPENAI_API_KEY in .env, costs money (~745k chat tokens, ~7.5 min in run 5), judge gpt-5.4; see docs/evaluation.md
 ```
 
-## Resuming in a new session
-When the owner says "continue" (or similar): read docs/project-brief.md (original scope), then docs/PROGRESS.md (decisions that override the brief, the current phase, what's next), then act as the master orchestrator from the current phase. Check `git status` and `git log` for uncommitted or partial worker output first. Owner decisions recorded in PROGRESS.md are final; do not re-ask them.
-
 ## Workflow (orchestrator + workers)
-- The master session plans, delegates to `.claude/agents/*` and integrates. Workers build against approved contracts in `docs/` only.
-- Phases and gates are tracked in `docs/PROGRESS.md`. Update it at the end of every task.
+- The master session plans, delegates to `.claude/agents/*` and integrates. Workers build against the contracts in `docs/` only.
+- Add an entry to `CHANGELOG.md` for a user-visible change.
 - Every worker reports: files changed, how to run, what is untested.
 
-## Definition of done (every phase)
-`make test` is green (`./mvnw verify` plus the frontend checks); it runs from a clean clone with the documented commands; docs are updated; no secrets are committed; the reviewer signs off; PROGRESS.md is updated.
+## Definition of done
+`make test` is green (`./mvnw verify` plus the frontend checks); it runs from a clean clone with the documented commands; docs are updated; no secrets are committed; the reviewer signs off; `CHANGELOG.md` has an entry for a user-visible change.
