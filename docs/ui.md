@@ -2,7 +2,7 @@
 
 Status: contract for Phase 3b (ADR 0010). The SPA is a thin client of `POST /api/chat/stream` (docs/api/assistant-openapi.yaml). Every booking rule, including the two-step confirmation and the same-request guard (ADR 0009), stays on the server; the browser never re-implements or skips one.
 
-**Revision 2026-12-14 (round U2, brand Oases Airlines).** Sections 1 to 12 keep the behaviour contract (API, streaming, parsing, quick replies, errors, debug, storage, accessibility rules, nginx, tests). The look, the page content and the widget design are redesigned in **section 13**, which wins over sections 1 to 12 wherever they disagree on appearance or copy. Places in sections 1 to 12 that changed are marked "Revised 2026-12-14". The brand is **Oases Airlines**; the airline code is written `<CODE>` until the U1 data contract fixes it.
+**Revision 2026-12-14 (round U2, brand Oases Airlines).** Sections 1 to 12 keep the behaviour contract (API, streaming, parsing, quick replies, errors, debug, storage, accessibility rules, nginx, tests). The look, the page content and the widget design are redesigned in **section 13**, which wins over sections 1 to 12 wherever they disagree on appearance or copy. Places in sections 1 to 12 that changed are marked "Revised 2026-12-14". The brand is **Oases Airlines**; the airline code is `OX` (fictional, ADR 0013); the page itself shows no code.
 
 ## 1. Page
 
@@ -138,9 +138,9 @@ The texts, fixed in `starters.ts`. Revised 2026-12-14 for the Oases network (Dub
 
 | Text | What it shows | Why it works with the seed data |
 |---|---|---|
-| `Find flights from Dubai to London tomorrow` | `search_flights`, then the two-step booking with the Yes/No quick replies | The Dubai-London route must have a flight with seats on the day after the seed day, and the system prompt turns a city into its airport (London is LHR). If the U1 schedule does not fly Dubai-London every day, swap the city for one that does or drop "tomorrow" (the assistant then asks for the date). Before U1: the old text was `Find flights from Amsterdam to London tomorrow`. |
+| `Find flights from Dubai to London tomorrow` | `search_flights`, then the two-step booking with the Yes/No quick replies | OX101 DXB-LHR flies every day (ADR 0013, docs/db-schema.md section 3), and the system prompt turns a city into its airport (London is LHR). On a database seeded today, tomorrow's OX101 has free seats in all three fares. On a database seeded the day before, "tomorrow" is the seed's day +2, where the Economy Saver is sold out on purpose (a demo case), so the search shows Flex and Business only: run `make reset` before a demo. Before U1: the old text was `Find flights from Amsterdam to London tomorrow`. |
 | `How many cabin bags can I bring?` | RAG answer with a source chip | Answered by `baggage.md`, section "Cabin baggage". The same question is used by `RetrievalIntegrationTest` and `ChatStreamSourcesIntegrationTest` (stub models); with the real embedding model, the close golden questions `cabin-bag-weight` and `business-cabin-bags` (rag-golden.yaml) keep their `baggage.md` chunk at the 0.42 threshold (eval-results.md: every answerable question kept). The wording does not depend on the network. This exact wording has not been run against the real model. |
-| `Show my bookings. My email is jane.doe@example.com and my last name is Doe.` | `list_bookings_by_email` with both facts it requires | Use the demo account of the U1 seed (a customer with at least one booking). Keep `jane.doe@example.com` and `Doe` only if the new seed keeps that account. The email and name are the fictional demo account, not user data. |
+| `Show my bookings. My email is jane.doe@example.com and my last name is Doe.` | `list_bookings_by_email` with both facts it requires | The demo account of the seed: `jane.doe@example.com`, last name Doe, has two bookings (K7Q2ZP and P9X3LM); the U1 seed keeps this account. The email and name are the fictional demo account, not user data. |
 
 Like the rest of the seed, the dates age: run `make reset` before a demo. A starter is only a prompt; if the data has aged, the assistant says there are no flights, which is still a correct answer.
 
@@ -221,7 +221,7 @@ Scripts in `package.json`: `dev` (`vite`), `build` (`vite build`), `lint` (`esli
 
 ## 13. Design: Oases Airlines (revision 2026-12-14, round U2)
 
-Written by the ui-ux-designer; frontend-dev builds it. It replaces the look of the Aurora placeholder and wins over sections 1 to 12 on appearance and copy. It changes no API, streaming, parsing, quick-reply, storage or nginx rule. All colours, sizes and copy below are decisions; nothing is left to guess. A value written `<CODE>` is the fictional 2-letter airline code from the U1 contract; the page copy needs none (section 13.5), so it appears here only as a reminder for flight numbers in chat examples.
+Written by the ui-ux-designer; frontend-dev builds it. It replaces the look of the Aurora placeholder and wins over sections 1 to 12 on appearance and copy. It changes no API, streaming, parsing, quick-reply, storage or nginx rule. All colours, sizes and copy below are decisions; nothing is left to guess. The fictional 2-letter airline code is `OX` (ADR 0013); the page copy needs none (section 13.5), so it matters here only for flight numbers in chat examples.
 
 ### 13.1 Intent
 
@@ -647,7 +647,7 @@ No map is drawn: the destinations are cards from data, so there is no geography 
 ### 13.12 Open questions for the owner
 
 1. **Typefaces.** Cormorant Garamond plus Inter, six committed files (about 150 KB). OK, or should the page use no font files (Georgia and the system sans only, zero assets, less distinctive)?
-2. **Airline code on the page.** The design shows no 2-letter code anywhere (the brand is the name Oases Airlines). Flight numbers with the code only appear in chat. Do you want the code in the footer (for example "Airline code <CODE>, fictional")?
+2. **Airline code on the page.** The design shows no 2-letter code anywhere (the brand is the name Oases Airlines). Flight numbers with the code only appear in chat. Do you want the code in the footer (for example "Airline code OX, fictional")?
 3. **Arabic.** The page is English only. An Arabic version needs right-to-left layout and an Arabic typeface; it is out of this round. Wanted later?
 4. **Repository link.** The demo notice has no link to the source code because the repository is private. Add one when it becomes public?
 5. **Unread dot** on the bubble when a reply finishes while the panel is closed (13.7, optional). Build it, or leave it out?

@@ -1,6 +1,6 @@
 # Evaluation results
 
-Note: these results predate the rename to Oases Airlines (ADR 0013). They were measured with the earlier fictional carrier Aurora Air (AU, Amsterdam hub, EUR) and its flights, prices and documents, which are kept below as history. They have not been repeated on the Oases Airlines data.
+Note: these results predate the rename to Oases Airlines (ADR 0013). They were measured with the earlier fictional carrier Aurora Air (AU, Amsterdam hub, EUR) and its flights, prices and documents, which are kept below as history. They have not been repeated on the Oases Airlines data. The current datasets are 41 golden questions (33 answerable + 8 unanswerable) and 16 scenarios (U1 added the question `served-cities` and the scenario `spoke-to-spoke-via-dubai`); the scenario `cancel-flex-refund-298` below is now called `cancel-flex-refund-7100`. Old names, prices and counts below are not rewritten.
 
 Independent demo project with a fictional airline. These are the results of four runs of the opt-in evaluation suite (see [evaluation.md](evaluation.md) for what it measures and how it works). They are samples from a real model on fictional data, from one day (2026-12-12). They are not a benchmark and not production numbers.
 
