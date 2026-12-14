@@ -1,5 +1,8 @@
 package com.example.booking.support;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
 import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.data.SpanData;
@@ -8,7 +11,9 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -49,11 +54,19 @@ public abstract class TracedIntegrationTest extends McpBackedIntegrationTest {
 
   private final HttpClient http = HttpClient.newHttpClient();
 
+  /**
+   * Server spans of the requests sent since the last reset, by span name, e.g. "http post
+   * /api/chat".
+   */
+  private final Map<String, Integer> requestSpansSent = new HashMap<>();
+
   @AfterEach
   void forgetSpans() {
-    // The batch processor exports late: flush first, or an old span lands after the reset.
-    tracerProvider.forceFlush().join(10, TimeUnit.SECONDS);
+    // Wait for the server span of every request first, or one that ends late (the stream's) lands
+    // after the reset and leaks into the next test.
+    exportedSpans();
     spans.reset();
+    requestSpansSent.clear();
   }
 
   /** POST /api/chat; returns the HTTP status. Extra headers come as name, value pairs. */
@@ -71,6 +84,7 @@ public abstract class TracedIntegrationTest extends McpBackedIntegrationTest {
   private HttpResponse<String> send(
       String path, String conversationId, String message, String... headers)
       throws IOException, InterruptedException {
+    requestSpansSent.merge("http post " + path, 1, Integer::sum);
     HttpRequest.Builder request =
         HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
             .header("Content-Type", "application/json")
@@ -89,9 +103,22 @@ public abstract class TracedIntegrationTest extends McpBackedIntegrationTest {
         .statusCode();
   }
 
-  /** Spans end on other threads, possibly after the response; force the batch out, then read. */
+  /**
+   * Spans end on other threads, possibly after the response: the stream's server span is ended by
+   * the async listener when the client already has the whole body. Wait until the server span of
+   * every request sent is exported, then read.
+   */
   protected List<SpanData> exportedSpans() {
-    tracerProvider.forceFlush().join(10, TimeUnit.SECONDS);
+    await()
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> {
+          tracerProvider.forceFlush().join(10, TimeUnit.SECONDS);
+          List<SpanData> exported = new ArrayList<>(spans.getFinishedSpanItems());
+          requestSpansSent.forEach((name, sent) ->
+              assertThat(exported.stream().filter(span -> span.getName().equals(name)))
+                  .as("exported spans named %s", name)
+                  .hasSize(sent));
+        });
     return new ArrayList<>(spans.getFinishedSpanItems());
   }
 

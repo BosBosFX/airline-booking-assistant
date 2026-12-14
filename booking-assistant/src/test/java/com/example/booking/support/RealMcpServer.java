@@ -56,8 +56,9 @@ public final class RealMcpServer implements AutoCloseable {
     try {
       Files.createDirectories(logFile.getParent());
       Path java = Path.of(System.getProperty("java.home"), "bin", "java");
-      // The two management flags keep the child's OTLP exporters off, whatever OTEL_* variables
-      // the developer's shell has (Boot maps OTEL_EXPORTER_OTLP_ENDPOINT). Propagation stays on,
+      // The three management flags keep the child's OTLP exporters (spans, metrics, logs) off,
+      // whatever OTEL_* variables the developer's shell has (Boot maps OTEL_EXPORTER_OTLP_ENDPOINT
+      // and MANAGEMENT_OPENTELEMETRY_OTLP_ENDPOINT also counts). Propagation stays on,
       // so the server still continues the trace it receives and logs its traceId.
       //
       // UTC like the containers: the seed dates flights from CURRENT_DATE, and the JDBC driver sets
@@ -71,7 +72,8 @@ public final class RealMcpServer implements AutoCloseable {
                   "-jar",
                   jar.toString(),
                   "--management.tracing.export.otlp.enabled=false",
-                  "--management.otlp.metrics.export.enabled=false")
+                  "--management.otlp.metrics.export.enabled=false",
+                  "--management.logging.export.otlp.enabled=false")
               .redirectErrorStream(true)
               .redirectOutput(logFile.toFile());
       // Same variable names as the deployed server (see its application.yml and .env.example).

@@ -24,9 +24,14 @@ import org.springframework.test.annotation.DirtiesContext;
 
 /**
  * Log lines written inside a traced request reach the OpenTelemetry SDK with the request's trace id
- * and the correlation id. The Logback appender is one per JVM and the last context to start owns
- * it, so this class has a context of its own (a different {@code @Import}), closed after the class:
- * no other cached context can take the appender between the start and the tests.
+ * and the correlation id.
+ *
+ * <p>Every Spring context adds its own appender to the one root logger of the JVM, and each line
+ * goes to the SDK of every context that is still alive. Boot resets Logback (all appenders are
+ * detached) when a context starts after another one has closed, because closing calls the logging
+ * system's cleanUp. A context cached from an earlier class can therefore have lost its appender.
+ * This class has a context of its own (its own {@code @Import}), started just before its tests and
+ * closed after the class by {@code @DirtiesContext}, so its appender is there for every test.
  */
 @Import(LogExportIntegrationTest.InMemoryLogExporterConfig.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
