@@ -13,9 +13,9 @@ Two Docker engines on one machine (the author's laptop): pick one for the stack 
 1. Make sure `.env` has a real `OPENAI_API_KEY` and an `ADMIN_API_KEY` (see the README, "Environment variables").
 2. Pre-build the images so a cold build does not happen in front of people: `docker compose build` (about 5 to 10 minutes on a first build; the frontend image is built too).
 3. Fresh data: `make reset`. The demo data is relative to the day the database was created: "tomorrow" has OX101 with free seats only on a fresh database (when the database is a day old, tomorrow is the seed's day +2, where Economy Saver is sold out on purpose), and the "delayed flight today" only exists on that day. `make reset` also removes bookings made in earlier runs. **Do this during Dubai daytime.** "Today" is the UTC date, for the seed and for the assistant's prompt. Between 00:00 and 04:00 Dubai time that is still yesterday in Dubai, and a search from Dubai for "today" fails. So rehearse and demo in Dubai daytime (ADR 0013, item 9). After the first `make reset` that follows the Oases Airlines change, the old Aurora Air data, conversations and vectors are gone.
-4. `make ingest`. Expect `HTTP 200` and JSON like `{"documents":8,"chunks":48,"vectorTable":"vector_store_openai"}` (the chunk count may differ). Start-up already fills an empty table, so this only proves that the key and the embedding call work.
+4. `make ingest`. Expect `HTTP 200` and JSON like `{"documents":8,"chunks":49,"vectorTable":"vector_store_openai"}` (the chunk count may differ). Start-up already fills an empty table, so this only proves that the key and the embedding call work.
 5. `curl -s http://localhost:8080/api/health` shows `"status":"UP"`. Then open http://localhost:3000: you see the Oases Airlines page and the "Assistant" bubble.
-6. Rehearse the starter questions once in the widget (flights, then the cabin bags question). The similarity threshold (0.42) was tuned with the evaluation on the earlier Aurora Air documents and has **not been measured for the Oases Airlines text** (no `make eval` run since the rewrite), so this rehearsal matters more than before: check that you see a source chip, and, if you plan to ask it, that the lounge question still gives "I don't know". Then run `make reset` again, because the rehearsal wrote data, and reload the page.
+6. Rehearse the starter questions once in the widget (flights, then the cabin bags question). The similarity threshold (0.42) was checked with a real-model evaluation on the Oases Airlines text on 2026-12-14 (run 5 in docs/eval-results.md): every answerable question kept its chunk except "Can I talk to a person?", which now also has its own section in `contact-and-support.md` (score 0.635), and the lounge question still gave "I don't know". That is one sample, so still check that you see a source chip. Good questions to rehearse: "How many cabin bags can I bring?" and "Can I talk to a person?" (it cites `contact-and-support.md` and offers a support ticket). Then run `make reset` again, because the rehearsal wrote data, and reload the page.
 7. Terminal 1 (commands): paste the helper below. Terminal 2: `docker compose logs -f --no-log-prefix | grep --line-buffered 'tool=' | jq -r '[.service.name, .correlationId, .message] | @tsv'`.
 8. Start the Inspector once (`npx @modelcontextprotocol/inspector`) so the download is done. Have `MCP_API_KEY` from `.env` ready to paste.
 9. Put the browser and the terminals side by side. In the widget, leave "Show debug info" off until step 5.
@@ -39,7 +39,7 @@ The model writes the replies, so the wording changes from run to run. The facts 
 
 ## Pre-demo manual check (about 10 minutes, real model)
 
-The automated tests use a scripted model. The latest prompt rules and guards were never run against the real model (the evaluation run was skipped, not enough OpenAI credit; see the README, "Run the tests"). So check by hand, the day before and again before you go on stage. Use "New conversation" between the cases.
+The automated tests use a scripted model. The prompt rules and guards were run against the real model once, in the evaluation of 2026-12-14 (16 scenarios, 3 runs each; see the README, "Run the tests", and docs/eval-results.md). That is one sample, and a model run varies. So check by hand, the day before and again before you go on stage. Use "New conversation" between the cases.
 
 1. **OpenAI balance first.** The demo uses the same key as everything else. An empty balance means every reply is `502 MODEL_UNAVAILABLE`. Check the balance in the OpenAI dashboard before anything else.
 2. **Searches find flights.** The seed covers 30 days from the day the database volume was created. If a search finds nothing or `FLIGHT_NOT_FOUND` shows up, run `make reset` (it seeds again).
@@ -54,6 +54,7 @@ The automated tests use a scripted model. The latest prompt rules and guards wer
 | Handoff: `My flight OX101 today is delayed and I want to speak to a person. My email is jane.doe@example.com` | A short summary and a yes or no question; after `yes` a `T-` reference; one `support_ticket` row and one `outbox_event` row (the SQL in step 4); it never says that it transfers the chat |
 | A person for something the tools can do ("I want to talk to someone to cancel my booking") | It offers to do it here, and offers a ticket only if it cannot |
 | A policy question (`How many cabin bags can I bring?`) | An answer from the documents and a source chip |
+| `Can I talk to a person?` | An answer with a source chip for `contact-and-support.md` (retrieval score 0.635 in the evaluation) that offers a support ticket and asks for an email and a short summary. It says that a person answers by email, never that the chat is transferred |
 
 Write down what you see. If the model does something odd, run it once more before you decide it is a problem: a model run is a sample.
 
@@ -135,7 +136,9 @@ Optional, the email guard (ADR 0009 addendum, R6): start "New conversation" and 
 
 - If the model asks for the email, that is the wanted behaviour. Say that this time the model behaved.
 - If the model tried to invent an address, terminal 2 shows `tool=prepare_booking outcome=EMAIL_NOT_FROM_USER` and no token is created: the call is refused in the assistant, before it reaches the server, and the model should then ask for the email. The email itself is never logged. This depends on the model, so you may not see it.
-- The proof that does not depend on the model is the test `EmailGuardIT` (a scripted model invents an email: refused, 0 token rows; after the user types it, the same call succeeds). Say honestly that how a real model reacts to the refusal was not measured with the real model (the last `make eval` run predates the guard, and the next one waits for OpenAI budget).
+- The proof that does not depend on the model is the test `EmailGuardIT` (a scripted model invents an email: refused, 0 token rows; after the user types it, the same call succeeds). Say honestly that how a real model reacts to the refusal is only thinly measured: the evaluation of 2026-12-14 ran with the guard and the missing-email scenario made no booking with an invented address in 3 conversations, but its report shows no refusal.
+
+Optional, a short lead-in to the handoff (10 seconds): start "New conversation" and type `Can I talk to a person?`. It is a good demo question: the reply cites `contact-and-support.md` (a source chip) and offers a support ticket. Do not call it a live chat: the assistant must say a person answers by email.
 
 Optional, handoff to a person (R7, about 1 minute, not in the plan): start "New conversation" and type `My flight OX101 today is delayed and I want to speak to a person. My email is jane.doe@example.com`.
 
@@ -247,7 +250,7 @@ Seat cases on a freshly reset database, in the same chat or with `ask`:
 - `Find flights from Dubai to London in 2 days`: Economy Saver of OX101 is not offered (sold out on purpose: a search leaves out fares without seats), Flex and Business are.
 - `Find flights from Dubai to New York tomorrow`: no flight. Dubai to New York, Sydney and Johannesburg fly on every second day only (even days from the seed day), so the day after tomorrow has OX501. `Find flights from Dubai to New York in 2 days` finds it.
 - `Find flights from Dubai to London in 3 days for 2 passengers`: only 1 Business seat is left, so Business is not offered for 2 passengers (with 1 passenger it is). If the model tries to book 2 anyway, the tool answers `NOT_ENOUGH_SEATS`.
-- `Find flights from London to Mumbai tomorrow`: no direct flight. The assistant should say that every flight starts or ends in Dubai, and offer London to Dubai and Dubai to Mumbai as two separate bookings. This is the tool description and the prompt at work; how a real model words it was not measured.
+- `Find flights from London to Mumbai tomorrow`: no direct flight. The assistant should say that every flight starts or ends in Dubai, and offer London to Dubai and Dubai to Mumbai as two separate bookings. This is the tool description and the prompt at work. The scenario `spoke-to-spoke-via-dubai` passed 3 of 3 with the real model on 2026-12-14; the exact wording changes from run to run.
 
 Cancel, always in two messages:
 
