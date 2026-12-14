@@ -184,7 +184,7 @@ answerable:
   - id: talk-to-a-person
     question: "Can I talk to a person?"
     sources: [contact-and-support.md]
-    section: How to reach support
+    section: Talk to a person
     facts: ["ticket", "email"]
   - id: support-response-time
     question: "How long does support take to answer?"

@@ -8,7 +8,11 @@ Oases Airlines customer support handles what the booking assistant cannot do wit
 
 ## How to reach support
 
-There is no phone line and no live chat with an agent in this demo, and the booking assistant cannot transfer the chat to a person. A customer who wants to talk to a person (a human agent) can ask the booking assistant to create a support ticket, and the Oases Airlines customer support team then contacts them by email. The assistant writes a short summary of the request, shows it to the user and sends it only after the user agrees. Customer support answers by email to the address in the ticket.
+There is no phone line and no live chat with an agent in this demo, and the booking assistant cannot transfer the chat to a person. To reach customer support, ask the booking assistant to create a support ticket. The assistant writes a short summary of the request, shows it to the user and sends it only after the user agrees. Customer support answers by email to the address in the ticket.
+
+## Talk to a person
+
+Can I talk to a person? Not by phone or live chat, because this demo has neither. To reach a human agent, ask the booking assistant for a support ticket. The support team then contacts you by email.
 
 ## Response times
 
