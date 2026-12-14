@@ -1,6 +1,6 @@
 # MCP tools (booking-mcp-server)
 
-The contract for the 8 tools. Names are fixed. Descriptions are written for the LLM and go verbatim into `@McpTool(description = ...)` and `@McpToolParam(description = ...)`. The first 7 were approved at Gate 0; `create_support_ticket` was added in review item R7 (owner decision, 2026-12-14).
+The contract for the 8 tools. Names are fixed. Descriptions are written for the LLM and go verbatim into `@McpTool(description = ...)` and `@McpToolParam(description = ...)`. The first 7 are the original contract; `create_support_ticket` was added in review item R7 (2026-12-14).
 
 - Endpoint: `POST /mcp`, protocol STATELESS (streamable HTTP without a session), header `X-API-Key` required.
 - Implementation: `@McpTool` methods in `FlightTools` / `BookingTools` / `SupportTools` call the service through `ToolExecutor`, which maps results and errors and logs `tool`, `outcome` and `durationMs`.
@@ -96,7 +96,7 @@ These codes are shared with the assistant's `ProblemDetail.code` where they over
 
 Not a server rule: this is what the assistant's tool wrapper (`McpToolCallbacks`) does. When a tool call fails with an I/O error (an `IOException` or `TimeoutException` in the cause chain, the existing `isConnectionFailure` check), the wrapper waits about 300 ms and calls the tool **once more**. If the second attempt also fails, the request ends with the same 503 `BOOKING_SERVICE_UNAVAILABLE` as before; the model never sees an I/O failure. A tool error that the server returns on purpose (`isError: true`, any code above) is never retried.
 
-- Retried: the 7 tools from Gate 0. The read tools change nothing. A second `prepare_booking` (or first-call `cancel_booking`) only issues a second token, which holds no seats and expires after 10 minutes. `confirm_booking` and `cancel_booking` with a token are idempotent by token, and the server locks the token row (`ConfirmationTokenRepository.findForUpdateByToken`, `PESSIMISTIC_WRITE`), so a retry that overlaps a first attempt still running waits for it and returns the same booking or cancellation.
+- Retried: the 7 original tools. The read tools change nothing. A second `prepare_booking` (or first-call `cancel_booking`) only issues a second token, which holds no seats and expires after 10 minutes. `confirm_booking` and `cancel_booking` with a token are idempotent by token, and the server locks the token row (`ConfirmationTokenRepository.findForUpdateByToken`, `PESSIMISTIC_WRITE`), so a retry that overlaps a first attempt still running waits for it and returns the same booking or cancellation.
 - **Not retried: `create_support_ticket`.** It is not idempotent: if the first attempt reached the server and only the answer was lost, a retry would create a second ticket.
 - The guards (`EmailGuard`, `ConfirmationGuard`) run once, before the first attempt; a retry does not run them again.
 - The wrapper's log line gets `retry=1` when a second attempt ran (details in architecture.md section 7, "Timeouts and retries").
@@ -221,7 +221,7 @@ Example error (right reference, wrong email: the answer is the same for a wrong 
 
 ## 4. list_bookings_by_email
 
-Owner decision (2026-12-12): email **and** the last name of a passenger on the booking are both required (two-fact proof). This is a demo-level rule, not authentication: whoever knows a customer's email and a passenger's last name gets the references, and with a reference and the email can call `get_booking` and `cancel_booking`. The server limits no attempts. See "Known limits" in architecture.md.
+Decision (2026-12-12): email **and** the last name of a passenger on the booking are both required (two-fact proof). This is a demo-level rule, not authentication: whoever knows a customer's email and a passenger's last name gets the references, and with a reference and the email can call `get_booking` and `cancel_booking`. The server limits no attempts. See "Known limits" in architecture.md.
 
 Annotations: `readOnlyHint=true, idempotentHint=true, openWorldHint=false`.
 
@@ -388,11 +388,11 @@ Example error, the first call (no token) on a booking that is already cancelled 
 {"error": {"code": "BOOKING_ALREADY_CANCELLED", "message": "This booking is already cancelled."}}
 ```
 
-Why one tool with two calls: the tool list was fixed at Gate 0, and it mirrors prepare/confirm (summary, yes, action with a token) without a separate `prepare_cancel` tool. (The list changed once since, by owner decision: `create_support_ticket` in R7.)
+Why one tool with two calls: the original tool list was fixed early, and it mirrors prepare/confirm (summary, yes, action with a token) without a separate `prepare_cancel` tool. (The list changed once since: `create_support_ticket` in R7.)
 
 ## 8. create_support_ticket
 
-Added in review item R7 (owner decision, 2026-12-14). A **handoff is a ticket, not a live transfer**: the tool stores the request, and a person from the (fictional) support team answers by email later. Nobody joins the chat. Implementation: `SupportTools` (package `support`) calls `SupportTicketService.createTicket`, which inserts the `support_ticket` row and an `outbox_event` row in one transaction (docs/db-schema.md, V3).
+Added in review item R7 (2026-12-14). A **handoff is a ticket, not a live transfer**: the tool stores the request, and a person from the (fictional) support team answers by email later. Nobody joins the chat. Implementation: `SupportTools` (package `support`) calls `SupportTicketService.createTicket`, which inserts the `support_ticket` row and an `outbox_event` row in one transaction (docs/db-schema.md, V3).
 
 Annotations: `readOnlyHint=false, destructiveHint=false, idempotentHint=false, openWorldHint=false`.
 
@@ -442,7 +442,7 @@ Example error, `{"category":"COMPLAINT","email":"jane.doe@example.com","summary"
 {"error": {"code": "VALIDATION_ERROR", "message": "summary is required"}}
 ```
 
-**Consent is prompt-enforced (owner decision).** There is no token and no `ConfirmationGuard` check: a ticket moves no money and changes no booking, so the two-step token pattern of ADR 0003 is not used. The description and the system prompt (architecture.md section 5, rule 10) tell the model to show the summary and wait for an explicit yes in a later message. Code does not stop a model that calls the tool in the same turn; the worst case is an unwanted ticket, which staff close.
+**Consent is prompt-enforced (by design).** There is no token and no `ConfirmationGuard` check: a ticket moves no money and changes no booking, so the two-step token pattern of ADR 0003 is not used. The description and the system prompt (architecture.md section 5, rule 10) tell the model to show the summary and wait for an explicit yes in a later message. Code does not stop a model that calls the tool in the same turn; the worst case is an unwanted ticket, which staff close.
 
 **What the assistant adds around this tool:**
 - `EmailGuard` (ADR 0009 addendum) applies to it as to `prepare_booking`: the `email` must appear in one of the user's own messages, otherwise `EMAIL_NOT_FROM_USER` and no call to the server. (`EmailGuard` checks the set `prepare_booking`, `create_support_ticket`.)

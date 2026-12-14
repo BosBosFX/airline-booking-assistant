@@ -1,5 +1,5 @@
 # 0011. Transactional outbox now, Kafka later
-Date: 2026-12-14   Status: **Proposed (Phase K, after the demo).** Only the outbox table is built now (R7, V3); everything about the relay, Kafka and consumers below is a plan, not code.
+Date: 2026-12-14   Status: **Proposed (Phase K, not started).** Only the outbox table is built now (R7, V3); everything about the relay, Kafka and consumers below is a plan, not code.
 
 ## Context
 Since R7, `create_support_ticket` stores a `support_ticket` row and, in the same transaction, an `outbox_event` row (`support_ticket.created`, payload v1, docs/db-schema.md). Nothing reads the outbox yet. Later consumers would be: a **helpdesk-service** that owns the ticket lifecycle (queue, assign, notes, resolve; its own schema), **notifications** (emails to the user), **analytics/audit**, and a **back-office dashboard** (a staff SPA with OIDC login, for example Keycloak, roles `AGENT` and `SUPERVISOR`) on the helpdesk REST API. Status changes (`ticket.status-changed`) flow back to booking-mcp-server, so the assistant can answer "what is the status of T-4KX9QP?" with a future tool. booking-mcp-server must not call each of these services directly: that couples it to their uptime and grows with every new consumer.
@@ -21,7 +21,7 @@ Since R7, `create_support_ticket` stores a `support_ticket` row and, in the same
 - **Send to Kafka in the request, no outbox:** the dual-write problem above; one lost or phantom event per crash.
 - **CDC (Debezium reading the Postgres WAL) instead of the polling relay:** no polling query and lower latency; the scale option. Needs Kafka Connect, a replication slot and a connector to run and explain. Polling is enough for tickets.
 - **Thin events** (only `eventId` and `ticketReference`; consumers call back for details): no PII in Kafka, but every consumer needs a read API on booking-mcp-server (which is MCP-only, ADR 0007) and an auth scheme for it, and loses the data if the ticket is later deleted.
-- **RabbitMQ:** simpler for work queues, but no replayable log for analytics and audit; Kafka and RabbitMQ were both on the review-round skip list, and this ADR keeps Kafka for after the demo.
+- **RabbitMQ:** simpler for work queues, but no replayable log for analytics and audit; neither broker is built now, and this ADR keeps Kafka for a later phase.
 - **Spring Modulith event publication registry:** an outbox inside one application; our consumers are other services, so we would still need the external part.
 - **Kafka transactions / EOS:** see Decision 9.
 
@@ -43,7 +43,7 @@ Consumer lag per group; age of the oldest unpublished outbox row (`now() - min(c
 - Duplicates are normal (at-least-once), so every consumer needs the `processed_event` table and must be tested for a replay.
 - Events arrive later than the commit (one poll interval plus the send): fine for email and helpdesk queues, not for anything the user waits on in the chat.
 - PII travels in events and sits in Kafka until retention ends; deleting one person's data from a log is not possible before retention, which is why retention stays short.
-- Two more things to run (broker, relay) and to explain in an interview; that is why it is Phase K and not part of the demo.
+- Two more things to run (broker, relay) and to run and to explain; that is why it is Phase K and not part of the current build.
 
 ## Not decided yet
 - **Versions:** Kafka, the Kafka image, Spring for Apache Kafka (Spring Boot 4.2.0 manages one; check), and any Debezium or registry version. Check Maven Central and the Kafka releases page when Phase K starts. Nothing is pinned by this ADR (the version names above only say which docs were read on 2026-12-14).

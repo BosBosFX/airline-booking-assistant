@@ -99,7 +99,7 @@ When the body ends without `done` or `error`, the message gets status `error` wi
 
 User messages are shown as typed: plain text with `white-space: pre-wrap`, no Markdown.
 
-Assistant text is untrusted model output. `MessageText` renders it as a small Markdown subset with `react-markdown` (owner answer OQ-3b-4, ADR 0010):
+Assistant text is untrusted model output. `MessageText` renders it as a small Markdown subset with `react-markdown` (decision, Phase 3b, ADR 0010):
 
 ```tsx
 import Markdown from 'react-markdown';
@@ -138,17 +138,17 @@ The rule reads the raw `message.text` (the Markdown source), not the rendered ou
 
 ### Starter suggestions (empty widget)
 
-When the message list is empty, the widget shows three suggestions under the heading "Try asking" (owner answer OQ-3b-5). Each is a real `<button type="button">` whose label is the full text below, in a `<ul>`. A click **replaces** the textarea's text with that text and moves focus to the textarea, with the cursor at the end. It never sends: the user can edit (for example the date) and then presses Send or Enter.
+When the message list is empty, the widget shows three suggestions under the heading "Try asking" (decision, Phase 3b). Each is a real `<button type="button">` whose label is the full text below, in a `<ul>`. A click **replaces** the textarea's text with that text and moves focus to the textarea, with the cursor at the end. It never sends: the user can edit (for example the date) and then presses Send or Enter.
 
 The texts, fixed in `starters.ts`. Revised 2026-12-14 for the Oases network (Dubai hub); the first and third text depend on the U1 seed, so frontend-dev checks them against the U1 data contract before building (the rule in the last column):
 
 | Text | What it shows | Why it works with the seed data |
 |---|---|---|
-| `Find flights from Dubai to London tomorrow` | `search_flights`, then the two-step booking with the Yes/No quick replies | OX101 DXB-LHR flies every day (ADR 0013, docs/db-schema.md section 3), and the system prompt turns a city into its airport (London is LHR). On a database seeded today, tomorrow's OX101 has free seats in all three fares. On a database seeded the day before, "tomorrow" is the seed's day +2, where the Economy Saver is sold out on purpose (a demo case), so the search shows Flex and Business only: run `make reset` before a demo. Before U1: the old text was `Find flights from Amsterdam to London tomorrow`. |
+| `Find flights from Dubai to London tomorrow` | `search_flights`, then the two-step booking with the Yes/No quick replies | OX101 DXB-LHR flies every day (ADR 0013, docs/db-schema.md section 3), and the system prompt turns a city into its airport (London is LHR). On a database seeded today, tomorrow's OX101 has free seats in all three fares. On a database seeded the day before, "tomorrow" is the seed's day +2, where the Economy Saver is sold out on purpose (a demo case), so the search shows Flex and Business only: run `make reset` to re-seed. Before U1: the old text was `Find flights from Amsterdam to London tomorrow`. |
 | `How many cabin bags can I bring?` | RAG answer with a source chip | Answered by `baggage.md`, section "Cabin baggage". The same question is used by `RetrievalIntegrationTest` and `ChatStreamSourcesIntegrationTest` (stub models); with the real embedding model, the close golden questions `cabin-bag-weight` and `business-cabin-bags` (rag-golden.yaml) keep their `baggage.md` chunk at the 0.42 threshold (eval-results.md: every answerable question kept). The wording does not depend on the network. This exact wording has not been run against the real model. |
 | `Show my bookings. My email is jane.doe@example.com and my last name is Doe.` | `list_bookings_by_email` with both facts it requires | The demo account of the seed: `jane.doe@example.com`, last name Doe, has two bookings (K7Q2ZP and P9X3LM); the U1 seed keeps this account. The email and name are the fictional demo account, not user data. |
 
-Like the rest of the seed, the dates age: run `make reset` before a demo. A starter is only a prompt; if the data has aged, the assistant says there are no flights, which is still a correct answer.
+Like the rest of the seed, the dates age: run `make reset` to re-seed. A starter is only a prompt; if the data has aged, the assistant says there are no flights, which is still a correct answer.
 
 When they show: exactly when the message list is empty. That covers a fresh widget, the state after "New conversation", and a reload with a stored id; in the last case they appear below the "Continuing your previous conversation" note (section 8), and both stay until the first message. An empty list means no request is in flight (`newConversation()` aborts first), so the buttons are never shown while streaming. They disappear as soon as a message is in the list, and come back only when the list is empty again.
 
@@ -231,7 +231,7 @@ Written by the ui-ux-designer; frontend-dev builds it. It replaces the look of t
 
 ### 13.1 Intent
 
-Premium Gulf, warm (owner decision). In words the owner can say in an interview: deep navy and warm sand, one gold accent used sparingly, a lot of empty space, an elegant serif for headings and a clean sans for everything else, and motion that is only a short fade or lift. It does not look like any real airline: no red, no calligraphy, no falcon, oryx, palm or other animal or plant mark, no slogan, no photography. The brand mark is a gold sun over a dune line, drawn by us (section 13.9).
+Premium Gulf, warm. In one sentence: deep navy and warm sand, one gold accent used sparingly, a lot of empty space, an elegant serif for headings and a clean sans for everything else, and motion that is only a short fade or lift. It does not look like any real airline: no red, no calligraphy, no falcon, oryx, palm or other animal or plant mark, no slogan, no photography. The brand mark is a gold sun over a dune line, drawn by us (section 13.9).
 
 Rules that keep it simple: plain CSS with CSS modules, design tokens as CSS custom properties in one file (`src/styles/tokens.css`, imported by `global.css`), no UI kit, no icon font, no animation library, no new npm dependency. The only new files that are not code are two typefaces (section 13.4) and SVG drawings.
 
@@ -386,7 +386,7 @@ Not subject to a ratio, and not relied on: `--sand-200` and `--sand-300` hairlin
 | Headings, logo wordmark | **Cormorant Garamond** (Cormorant Project Authors, 2015) | SIL Open Font License 1.1, no Reserved Font Name (checked in github.com/google/fonts, `ofl/cormorantgaramond/OFL.txt`) | 500 normal, 600 normal, 500 italic |
 | Everything else | **Inter** (The Inter Project Authors, 2020) | SIL Open Font License 1.1, no Reserved Font Name (checked in github.com/google/fonts, `ofl/inter/OFL.txt`) | 400, 500, 600 normal |
 
-The OFL permits using, embedding and redistributing the fonts, also self-hosted, when each distributed copy carries the licence text. One sentence for the interview: two free, openly licensed typefaces served from our own origin, so there is no request to Google and the CSP stays `'self'`.
+The OFL permits using, embedding and redistributing the fonts, also self-hosted, when each distributed copy carries the licence text. In one sentence: two free, openly licensed typefaces served from our own origin, so there is no request to Google and the CSP stays `'self'`.
 
 How to get the files (frontend-dev, once, then commit): the Fontsource project republishes the Google Fonts files unchanged as per-weight latin woff2, with this URL pattern (checked 2026-12-14, `api.fontsource.org`; versions Cormorant Garamond 5.3.1, Inter 5.3.2):
 
@@ -411,7 +411,7 @@ Put them in `frontend/public/fonts/` (`cormorant-garamond-500.woff2`, `cormorant
 }
 ```
 
-The latin subset has no arrow glyph (U+2192): never type `→` in copy; use the SVG chevron (section 13.9). Add `<link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/cormorant-garamond-600.woff2">` and the same for `inter-400.woff2` in `index.html` (the two faces used above the fold). If a font fails to load, the fallback stacks above keep the page fully usable. **Fallback if the owner wants no font files at all:** delete the `@font-face` rules and the files; the stacks then use Georgia and the system sans, and nothing else changes.
+The latin subset has no arrow glyph (U+2192): never type `→` in copy; use the SVG chevron (section 13.9). Add `<link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/cormorant-garamond-600.woff2">` and the same for `inter-400.woff2` in `index.html` (the two faces used above the fold). If a font fails to load, the fallback stacks above keep the page fully usable. **Fallback if no font files are wanted at all:** delete the `@font-face` rules and the files; the stacks then use Georgia and the system sans, and nothing else changes.
 
 ### 13.5 Page: sections in order, with the exact copy
 
@@ -580,7 +580,7 @@ Container padding is `--gutter` everywhere. Touch targets: page buttons are at l
 
 ### 13.9 Pictures: pure CSS and SVG that we draw
 
-No stock photography (owner decision; also nothing to license or to look like a real airline). Everything below is our own drawing, inline SVG or a small `.svg` file, `aria-hidden="true"` and `focusable="false"` where inline, and allowed by the CSP (`img-src 'self' data:`, and Vite inlines small SVG files as `data:` URLs). One sentence for the interview: shapes we draw ourselves cost no licence, no request and no accessibility work, and a sun over dunes is generic enough to resemble no airline mark.
+No stock photography (by design; also nothing to license or to look like a real airline). Everything below is our own drawing, inline SVG or a small `.svg` file, `aria-hidden="true"` and `focusable="false"` where inline, and allowed by the CSP (`img-src 'self' data:`, and Vite inlines small SVG files as `data:` URLs). In one sentence: shapes we draw ourselves cost no licence, no request and no accessibility work, and a sun over dunes is generic enough to resemble no airline mark.
 
 In the inline SVGs below, set colours through CSS classes in the module file (`.sun { fill: var(--logo-sun); }`, `.dune { stroke: var(--logo-dune); }`) rather than `var()` inside a presentation attribute, which older engines ignore; the attributes shown are the geometry.
 
@@ -650,12 +650,12 @@ No map is drawn: the destinations are cards from data, so there is no geography 
 8. **Check by hand with `make up`** and say in the worker report what was only checked this way: the page at 320, 390, 768, 1024 and 1440 px; keyboard only through the whole page and the widget; 200% zoom; reduced motion on (hero and panel appear at once, nothing is invisible); Windows high-contrast or the browser's forced-colours emulation; a 429 (send eight messages quickly) shows the warning notice; the browser console shows no CSP error.
 9. **Content is a promise.** Do not add copy for a feature that is not in the truth check of 13.5. If a capability changes (a new tool), the designer updates this section first.
 
-### 13.12 Open questions for the owner
+### 13.12 Open questions
 
 1. **Typefaces.** Cormorant Garamond plus Inter, six committed files (about 150 KB). OK, or should the page use no font files (Georgia and the system sans only, zero assets, less distinctive)?
 2. **Airline code on the page.** The design shows no 2-letter code anywhere (the brand is the name Oases Airlines). Flight numbers with the code only appear in chat. Do you want the code in the footer (for example "Airline code OX, fictional")?
 3. **Arabic.** The page is English only. An Arabic version needs right-to-left layout and an Arabic typeface; it is out of this round. Wanted later?
-4. **Repository link.** The demo notice has no link to the source code because the repository is private. Add one when it becomes public?
+4. **Repository link.** The demo notice has no link to the source code because the repository was private when the page was designed. Add one now that it is public?
 5. **Unread dot** on the bubble when a reply finishes while the panel is closed (13.7, optional). Build it, or leave it out?
 6. **Hero and starter text "tomorrow".** It needs a Dubai-London flight every day in the U1 seed. If the architect cannot guarantee that, the text drops "tomorrow" and the assistant asks for the date. Your preference?
 7. **Logo.** A sun over two dune curves. It is generic and drawn by us, but nobody can prove it resembles no existing mark; do you accept it, or should the brand be a wordmark only?

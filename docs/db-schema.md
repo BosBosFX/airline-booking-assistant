@@ -281,7 +281,7 @@ Fictional carrier **Oases Airlines (OX)**, hub Dubai (DXB), fares in AED. Real a
 
 Flyway runs a Postgres migration in one transaction; `TRUNCATE` and `ALTER TABLE` are transactional in Postgres, so a failure leaves the old seed in place.
 
-1. **Delete everything in schema `booking`, fresh start (owner decision; no conversion):**
+1. **Delete everything in schema `booking`, fresh start (by design; no conversion):**
    `TRUNCATE outbox_event, support_ticket, confirmation_token, passenger, booking, fare, flight, airport RESTART IDENTITY;`
    All tables that reference each other are in the one statement, so no `CASCADE` is needed. `RESTART IDENTITY` restarts the identity columns (new ids start at 1). Tickets and outbox rows go too: they are demo data that names the old flights.
 2. **Flight-number rule:** `ALTER TABLE flight DROP CONSTRAINT flight_flight_number_check;` then `ALTER TABLE flight ADD CONSTRAINT flight_flight_number_check CHECK (flight_number ~ '^OX[0-9]{1,4}$');`. `flight_flight_number_check` is the name Postgres gave V1's unnamed column check (`<table>_<column>_check`); check it once with `\d booking.flight` before writing the file. Use plain `DROP CONSTRAINT` (no `IF EXISTS`), so a wrong name fails loudly.
@@ -293,7 +293,7 @@ Flyway runs a Postgres migration in one transaction; `TRUNCATE` and `ALTER TABLE
 - **Day offsets 0 to 30**, counted in the **origin airport's local date**, from `CURRENT_DATE` of the migration session. Departure = `((CURRENT_DATE + day_offset) + local_time) AT TIME ZONE origin.time_zone`; arrival = departure + `make_interval(mins => block_minutes)`. Postgres applies the zone rules, so DST in London, Paris, Frankfurt, Cairo (Egypt has DST again since 2023), New York and Sydney is handled. Dubai, Riyadh, India, Bangkok, Singapore and Johannesburg have no DST.
 - **Which days.** Each schedule row has `days` = `'DAILY'` (every offset 0..30), `'EVEN'` (0, 2, ..., 30: 16 flights) or `'ODD'` (1, 3, ..., 29: 15 flights). Rows are expanded with `CROSS JOIN generate_series(0, 30) AS d(day_offset)` and a `WHERE` on `days` and `d.day_offset % 2`. One flight per flight number and day.
 - **`CURRENT_DATE`** is the session's date: UTC in compose, CI and the real-server ITs (`RealMcpServer` starts the child JVM with `-Duser.timezone=UTC`); the laptop zone for the server's own Testcontainers tests, which read the seed day back from the data (below), so they do not care. A `make reset` run between 00:00 and 04:00 Dubai time seeds "today" as the UTC date, which is the day before in Dubai (ADR 0013, item 9).
-- The data ages as days pass: re-seed before a demo (`make reset`). No top-up job.
+- The data ages as days pass: re-seed when the data has aged (`make reset`). No top-up job.
 
 Reference SQL for the flights (the data-engineer may format it differently, the result must be the same):
 
@@ -434,4 +434,4 @@ References, people and emails are unchanged from V2, so `list_bookings_by_email`
 
 ### Schema `assistant` after the switch (no migration there)
 
-The assistant schema needs no migration, but two kinds of data name the old carrier: the vector store (chunks of the old knowledge documents) and the session tables (old conversations about AU flights, which the model would replay). The owner runs `make reset` once after the merge: it drops the database volume, so both schemas are recreated, V1 to V4 run, and the start-up ingestion fills the empty vector table with the new documents. Without a reset (for example on Railway later): run `make ingest` (it replaces each file's chunks) and either wait for the session purge (7 days) or delete `assistant.ai_session` rows by hand (events and index rows cascade).
+The assistant schema needs no migration, but two kinds of data name the old carrier: the vector store (chunks of the old knowledge documents) and the session tables (old conversations about AU flights, which the model would replay). Run `make reset` once after upgrading: it drops the database volume, so both schemas are recreated, V1 to V4 run, and the start-up ingestion fills the empty vector table with the new documents. Without a reset (for example on Railway later): run `make ingest` (it replaces each file's chunks) and either wait for the session purge (7 days) or delete `assistant.ai_session` rows by hand (events and index rows cascade).
