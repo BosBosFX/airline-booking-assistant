@@ -12,7 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Creates support tickets. A handoff is a ticket, not a live transfer: a person answers by email
- * later. There is no duplicate check (owner decision): a model that calls this twice makes two
+ * later. There is no duplicate check (a design decision): a model that calls this twice makes two
  * tickets, and staff merge them. Entities stay in this class; the tool gets a record.
  */
 @Service

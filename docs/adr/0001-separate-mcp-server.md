@@ -5,7 +5,7 @@ Date: 2026-12-12   Status: Accepted
 The assistant needs flight search, booking and cancel actions. Booking rules (seats, tokens, idempotency) must be testable without an LLM. The demo should show MCP as a real boundary, not only in-process `@Tool` methods.
 
 ## Decision
-Two Spring Boot apps. `booking-mcp-server` owns the `booking` schema and all booking rules (one service layer) and exposes them as MCP tools (7 at Gate 0; 8 since R7, which added `create_support_ticket`). `booking-assistant` owns chat, memory and RAG, and reaches booking data only through its MCP client.
+Two Spring Boot apps. `booking-mcp-server` owns the `booking` schema and all booking rules (one service layer) and exposes them as MCP tools (7 at first; 8 since R7, which added `create_support_ticket`). `booking-assistant` owns chat, memory and RAG, and reaches booking data only through its MCP client.
 
 ## Alternatives
 - One app with local `@Tool` methods: simpler to run, but there is no protocol boundary to show and the rules get mixed with chat code.

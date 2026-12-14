@@ -1,20 +1,20 @@
 # Evaluation with a real model (opt-in)
 
-The normal `./mvnw verify` never calls a real model: the tests use a scripted chat model and a keyword embedding model. That proves the code, not the answers. This suite measures the answers: does retrieval find the right policy file, does the assistant answer correctly from it, and does a conversation with the real model book, cancel and refuse the way the rules say. It costs money, needs a key and is not deterministic, so it is tagged `eval` and runs only on request. It is the one accepted exception to "no test calls a real LLM" (owner decision): `./mvnw verify` runs every test except this suite, and no test in the default build calls a real model.
+The normal `./mvnw verify` never calls a real model: the tests use a scripted chat model and a keyword embedding model. That proves the code, not the answers. This suite measures the answers: does retrieval find the right policy file, does the assistant answer correctly from it, and does a conversation with the real model book, cancel and refuse the way the rules say. It costs money, needs a key and is not deterministic, so it is tagged `eval` and runs only on request. It is the one accepted exception to "no test calls a real LLM": `./mvnw verify` runs every test except this suite, and no test in the default build calls a real model.
 
 Results of the runs, with what each change fixed: [eval-results.md](eval-results.md).
 
 ## Run it
 
 ```
-export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64   # your JDK 21 path, for example this one on Ubuntu
 export DOCKER_HOST=unix:///var/run/docker.sock
 make eval                                   # loads .env, runs everything
 # or, with the key already in the environment:
 ./mvnw -pl booking-mcp-server,booking-assistant verify -Peval
 ```
 
-`DOCKER_HOST` is for Testcontainers (on the author's laptop, the system engine). The evaluation never uses the compose stack, which may run on another engine, such as Docker Desktop (see the README, Quick start).
+`DOCKER_HOST` is for Testcontainers (needed only if you have two Docker engines, for example the system engine next to Docker Desktop). The evaluation never uses the compose stack, which may run on another engine, such as Docker Desktop (see the README, Quick start).
 
 `-Peval` runs only the `eval` tests (the unit tests of both modules are skipped). The chat model comes from `OPENAI_CHAT_MODEL` (the application's own setting; the default `gpt-5.4-mini` is the model the baseline was measured with; with another model your key can access, run `make eval` again and compare), the judge model from `EVAL_JUDGE_MODEL` (default `gpt-5.4`, a stronger model than the chat model; `.env.example` has the commented line). Without `OPENAI_API_KEY` the run stops at once with a message.
 
@@ -40,7 +40,7 @@ A small subset (a few cents), through system properties or the same names as env
 
 ## What it measures
 
-1. **Retrieval.** For each golden question: `similaritySearch` with top 8 and threshold 0. The expected file must be in the first 4 (hit@4). The report lists the scores, and for the unanswerable questions the best score of any chunk, then a **suggested similarity threshold**: the cut-off that best separates the two groups. It is a suggestion for the owner; the application config is not touched. Note that the chunks are filtered by score only, so an unrelated question that scores above the threshold is left to the model's "I don't know".
+1. **Retrieval.** For each golden question: `similaritySearch` with top 8 and threshold 0. The expected file must be in the first 4 (hit@4). The report lists the scores, and for the unanswerable questions the best score of any chunk, then a **suggested similarity threshold**: the cut-off that best separates the two groups. It is only a suggestion; the application config is not touched. Note that the chunks are filtered by score only, so an unrelated question that scores above the threshold is left to the model's "I don't know".
 2. **Answers.** Full `POST /api/chat`, a fresh conversation per question. Deterministic checks: the key facts are in the reply (case-insensitive, `8 kg` = `8kg`, but not `28 kg`), the expected file is among the `sources` of the response (the structured field, not the reply text), and for unanswerable questions the reply says it does not know. Then an LLM judge (Spring AI `FactCheckingEvaluator` and `RelevancyEvaluator` with pinned prompts in `Judge.java`): faithfulness to the retrieved text, correctness, and (unanswerable) no invented policy. The judge sees the same chunks that the application's own search returns for the question. The Spring AI evaluators return only yes or no, so a "no" costs one extra call that asks for the reason.
 3. **Conversations.** Each scenario in `conversations.yaml` runs N times. After every turn the checks look at side effects, not only at the text: tool calls with arguments and outcome (read back from Session Memory, so the same record the model saw, including `USER_CONFIRMATION_REQUIRED`), and SQL checks on the `booking` schema. Every run uses its own email and cleans up its bookings; seeded bookings that a scenario cancels are restored first.
    **Token copy.** Every `confirm_booking`, and every `cancel_booking` with a `confirmationToken`, is compared with the tokens issued earlier in the same conversation (read from Session Memory): exact match, match after trimming, or mismatch. The report has a "Token copy" table (calls, exact matches, mismatches). For a mismatch in a failed run the failure entry shows only the two lengths; the token itself is never written to the report, `results.json` or a log. A mismatch tells a model that mis-copies the 43-character token apart from one that decides wrongly.

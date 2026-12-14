@@ -2,7 +2,7 @@
 Date: 2026-12-12   Status: Accepted (replaces the `JdbcClient` choice in architecture.md section 6)
 
 ## Context
-Phase 1 used `JdbcClient` with hand-written SQL and internal row records. The owner wants Spring Data JPA (Hibernate) because it is the industry default and is expected in interviews. Phase 1 also coupled the features: `booking.BookingRepository` built its SQL from `flight.FlightRepository`'s column list and row mapper, and `BookingServiceTest` mocked `FlightRepository`. Flyway V1/V2 are applied and must not change. The concurrency guarantees (no oversell, single-use tokens, one cancel) must stay.
+Phase 1 used `JdbcClient` with hand-written SQL and internal row records. Spring Data JPA (Hibernate) was chosen because it is the industry default and what most Spring developers know. Phase 1 also coupled the features: `booking.BookingRepository` built its SQL from `flight.FlightRepository`'s column list and row mapper, and `BookingServiceTest` mocked `FlightRepository`. Flyway V1/V2 are applied and must not change. The concurrency guarantees (no oversell, single-use tokens, one cancel) must stay.
 
 ## Decision
 - `spring-boot-starter-data-jpa` (Hibernate 7.4 and Spring Data JPA 4.2, managed by Boot 4.2.0). Flyway still owns the schema: `spring.jpa.hibernate.ddl-auto=none`. `spring.jpa.open-in-view=false`.
@@ -18,13 +18,13 @@ Phase 1 used `JdbcClient` with hand-written SQL and internal row records. The ow
   - Services are `@Transactional(readOnly = true)` at class level; write methods are `@Transactional`.
 
 ## Alternatives
-- Keep `JdbcClient`: explicit SQL and no hidden behavior. The owner rejected it because JPA is the expected default.
+- Keep `JdbcClient`: explicit SQL and no hidden behavior. Rejected because JPA is the expected default.
 - Spring Data JDBC: a middle ground, but less common and still a new set of rules to learn.
 - Optimistic locking (`@Version`): needs a new column, a new migration and retry handling.
 - `ddl-auto=validate`: the schema uses `char(n)`, `smallint` and `jsonb`, so the entities would need extra type hints. The Testcontainers tests catch drift instead.
 
 ## Consequences
-- Less mapping code, but the persistence context adds rules that the owner must be able to explain:
+- Less mapping code, but the persistence context adds rules that every maintainer must know:
   - A locked read must be the **first** load of that row in the transaction. Hibernate returns an entity that is already loaded without refreshing it, so a second cancel could see a stale `CONFIRMED`.
   - The bulk seat update bypasses loaded `Fare` objects, so their `seatsAvailable` is stale. `Fare` has no setters, so it is never dirty and never writes that stale value back.
   - Locked reads need a write transaction. Postgres rejects `FOR UPDATE` in a `READ ONLY` transaction.

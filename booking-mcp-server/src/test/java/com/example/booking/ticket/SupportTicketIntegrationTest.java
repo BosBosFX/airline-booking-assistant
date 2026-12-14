@@ -139,7 +139,7 @@ class SupportTicketIntegrationTest extends PostgresIntegrationTest {
 
   @Test
   void twoTicketsForTheSameRequestAreBothCreated() {
-    // Owner decision: no duplicate guard; staff merge duplicates.
+    // By design: no duplicate guard; staff merge duplicates.
     service.createTicket(TicketCategory.OTHER, "jane.doe@example.com", SUMMARY, null, null);
     service.createTicket(TicketCategory.OTHER, "jane.doe@example.com", SUMMARY, null, null);
 

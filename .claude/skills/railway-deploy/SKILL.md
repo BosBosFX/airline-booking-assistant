@@ -4,7 +4,7 @@ description: How this repo deploys to Railway - services, variables, private net
 ---
 # Railway deploy
 
-Phase 4 is postponed until the owner says go. Do not deploy or create paid resources before that. The per-IP rate limit (429 `RATE_LIMITED`) exists in the frontend nginx (architecture.md, "Rate limit (nginx)"). Before any public URL is shared, nginx must restore the real client IP behind Railway's edge proxy (`set_real_ip_from` for Railway's proxy range only, `real_ip_header`); without it every visitor shares one bucket. The assistant has no login and every chat message spends the OpenAI key. Compose binds both apps to 127.0.0.1 for the same reason.
+Phase 4 is not started. Do not deploy or create paid resources unless a maintainer asks for it. The per-IP rate limit (429 `RATE_LIMITED`) exists in the frontend nginx (architecture.md, "Rate limit (nginx)"). Before any public URL is shared, nginx must restore the real client IP behind Railway's edge proxy (`set_real_ip_from` for Railway's proxy range only, `real_ip_header`); without it every visitor shares one bucket. The assistant has no login and every chat message spends the OpenAI key. Compose binds both apps to 127.0.0.1 for the same reason.
 
 - **Services:** `booking-assistant` (public domain), `booking-mcp-server` (no public domain; private network only), and Postgres. Each service builds from its own Dockerfile (set the root/Dockerfile path per service).
 - **Private networking:** the assistant reaches the server at `http://booking-mcp-server.railway.internal:<PORT>`. The server must bind to `::` (IPv6), so set `server.address=::` or confirm the current Railway guidance.

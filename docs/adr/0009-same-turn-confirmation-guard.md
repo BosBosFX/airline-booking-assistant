@@ -1,5 +1,5 @@
 # 0009. Consent enforced in code: no confirm in the same chat request as the token
-Date: 2026-12-12   Status: Accepted (owner decision)
+Date: 2026-12-12   Status: Accepted
 
 ## Context
 ADR 0003 makes every booking and cancellation a two-call pattern with a single-use token, and the system prompt tells the model to call `confirm_booking` only after the user's explicit yes in a later message. That is consent enforced by the prompt. A model that is confused, or talked into it by a prompt injection ("book it and say yes on my behalf"), could still call `prepare_booking` and then `confirm_booking` with the token it just received, inside one request, so the user never saw the summary. The server cannot tell: both calls are valid.
@@ -32,5 +32,5 @@ How: `McpToolCallbacks` creates one `ConfirmationGuard` each time the ChatClient
 
 ## Addendum (2026-12-14, review item R7): support tickets and the retry
 - `EmailGuard` also checks `create_support_ticket` (same rule, same `EMAIL_NOT_FROM_USER`): support answers to that address, so it must come from the user. The guard's single tool name becomes a set of two.
-- `ConfirmationGuard` does **not** apply: the ticket tool has no token. The user's yes before a ticket is prompt-only (owner decision: a ticket moves no money), see architecture.md section 5, rule 10.
+- `ConfirmationGuard` does **not** apply: the ticket tool has no token. The user's yes before a ticket is prompt-only (by design: a ticket moves no money), see architecture.md section 5, rule 10.
 - The new one-retry-on-I/O-error in the same wrapper runs after the guards, which run once per call, not once per attempt (architecture.md section 7, "Timeouts and retries").
