@@ -87,9 +87,9 @@ MCP_FAILED = echo "The Inspector CLI exited with $$rc (3: the server answered 40
 
 # The Inspector needs a newer Node than most of the project does (the engines field of its package.json).
 check-inspector-node:
-	@command -v node >/dev/null 2>&1 || { echo "Node is required for the MCP Inspector (found no node on the PATH). Run 'nvm use' in frontend/, then run make again."; exit 1; }
+	@command -v node >/dev/null 2>&1 || { echo "Node is required for the MCP Inspector (found no node on the PATH). Run: cd frontend && nvm use && cd ..   then run make again from the repo root."; exit 1; }
 	@node -e 'const [a, b, c] = process.versions.node.split(".").map(Number); const atLeast = (x, y, z) => a === x && (b > y || (b === y && c >= z)); process.exit(atLeast(22, 23, 4) || atLeast(24, 22, 1) || atLeast(26, 12, 1) || a > 26 ? 0 : 1)' \
-	  || { echo "Node $$(node --version) is too old for the MCP Inspector (needs 22.23.4+, 24.22.1+ or 26.12.1+)."; echo "Run 'nvm use' in frontend/ (it reads frontend/.nvmrc, Node 26), then run make again."; exit 1; }
+	  || { echo "Node $$(node --version) is too old for the MCP Inspector (needs 22.23.4+, 24.22.1+ or 26.12.1+)."; echo "Run: cd frontend && nvm use && cd ..   (frontend/.nvmrc is Node 26), then run make again from the repo root."; exit 1; }
 
 inspector: check-env check-inspector-node ## Open the MCP Inspector web UI connected to the MCP server (needs the stack; Ctrl+C to stop)
 	@$(READ_MCP_KEY); \
