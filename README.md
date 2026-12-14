@@ -1,6 +1,8 @@
 # Airline booking assistant (demo)
 
-[![CI](https://github.com/BosBosFX/airline-booking-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/BosBosFX/airline-booking-assistant/actions/workflows/ci.yml)
+[![CI](https://github.com/BosBosFX/airline-booking-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/BosBosFX/airline-booking-assistant/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE) ![Java 21](https://img.shields.io/badge/Java-21-blue) ![Spring Boot 4.2](https://img.shields.io/badge/Spring%20Boot-4.2-brightgreen) ![Spring AI 2.1](https://img.shields.io/badge/Spring%20AI-2.1-brightgreen) ![MCP](https://img.shields.io/badge/MCP-server%20and%20client-purple) ![pgvector](https://img.shields.io/badge/pgvector-RAG-blue)
+
+A Spring AI chat assistant that searches flights, answers policy questions with sources (pgvector RAG) and books in two steps through a separate MCP server. Docker Compose, OpenTelemetry and Grafana included.
 
 Independent demo project, not affiliated with any airline. Not production software.
 
@@ -152,7 +154,7 @@ Compose reads `.env`. `.env.example` lists every name with placeholders. Never c
 | `ADMIN_API_KEY` | for `make ingest` | Value of the `X-Admin-Key` header for `POST /api/admin/ingest`. If empty, that endpoint always answers 401 |
 | `OPENAI_API_KEY` | for chat and ingest | Without a real key chat and ingest answer 502 |
 | `OPENAI_CHAT_MODEL` | no | Default `gpt-5.4-mini`, the model the evaluation ran with. Use any chat model your key can access (a model your key cannot use gives a 502), then run `make eval` |
-| `SPRING_PROFILES_ACTIVE` | no | Default `openai`. An `ollama` profile does not exist yet (Phase 5) |
+| `SPRING_PROFILES_ACTIVE` | no | Default `openai`. An `ollama` profile does not exist yet |
 | `EVAL_JUDGE_MODEL` | no | Only for `make eval`: the model that judges the answers. Default `gpt-5.4`. Not used by compose; `.env.example` has it commented out |
 
 These are only for running an app outside compose, for example `./mvnw -pl booking-mcp-server spring-boot:run` against a Postgres on your machine: `BOOKING_DB_URL`, `BOOKING_DB_USER`, `ASSISTANT_DB_URL`, `ASSISTANT_DB_USER`, `MCP_SERVER_URL`, `PORT`. Compose sets its own values for them. The purge jobs (see "Known limits") have defaults and need nothing in `.env`; `app.session.purge.enabled` and `app.tokens.purge.enabled` switch them off, and as environment variables that is `APP_SESSION_PURGE_ENABLED=false` and `APP_TOKENS_PURGE_ENABLED=false`. They work when you start an app yourself (`./mvnw spring-boot:run`, `java -jar`); `docker-compose.yml` does not pass them to the containers, so with `make up` they have no effect unless you add them to the service's `environment`. The frontend container gets `ASSISTANT_URL` (the assistant's address, for nginx) from `docker-compose.yml`; there is nothing to set in `.env` for it.
@@ -255,7 +257,7 @@ curl -N -X POST http://localhost:8080/api/chat/stream \
   -d "{\"conversationId\":\"$CID\",\"message\":\"How many cabin bags can I bring?\"}"
 ```
 
-A `GET` on this path gets 405 (the old GET was removed in Phase 3b).
+A `GET` on this path gets 405 (the old GET was removed).
 
 You get many `token` events (pieces of text), then one `sources` event, then one `done` event with the `conversationId`. The `sources` event carries the same list as `sources` in `POST /api/chat` (a JSON array, `[]` when no document was used):
 
@@ -341,7 +343,7 @@ The `correlationId` of a 429 is made by nginx: the request never reached the ass
 
 Limits, honestly:
 - The limit counts the address nginx sees. With `make up`, every browser tab and curl on your machine arrives through the Docker bridge as one address, so they share one allowance (your curl loop uses up the widget's allowance too). That is fine for a demo. Behind a NAT, many people would share one allowance.
-- nginx does not trust `X-Forwarded-For` or `X-Real-IP` (anyone can forge them). Before a public deploy (Phase 4), nginx must be told to restore the real client address from Railway's edge proxy (`set_real_ip_from` for Railway's range only, and `real_ip_header`). That is not done yet.
+- nginx does not trust `X-Forwarded-For` or `X-Real-IP` (anyone can forge them). Before a public deploy, nginx must be told to restore the real client address from Railway's edge proxy (`set_real_ip_from` for Railway's range only, and `real_ip_header`). That is not done yet.
 - The counters live in one nginx process: several nginx replicas would each allow the full rate. There are no accounts, so there is no per-user limit.
 - The assistant's own port, `127.0.0.1:8080` (curl examples, `make ingest`), bypasses nginx and has no limit. It is loopback only; on Railway the assistant becomes private.
 - `make test-nginx` (also part of `make test`) checks all of this against the real config in a container, with a fake assistant and no OpenAI key.
@@ -403,7 +405,7 @@ Limits, honestly:
 - **Seen with a real model on two turns only.** On 2026-12-14 two real streamed chat turns (gpt-5.4-mini) were sent by hand on the running stack. They showed the chat trace (`execute_tool prepare_booking`, then `http post /mcp`, then `tool prepare_booking`), the chat and embedding spans, chat and model latency, the token series, the assistant's tool calls, the "Recent chat traces" panel and the assistant's log lines in Loki (with `trace_id` and `correlationId`). A scan of 50 recent traces and 60 Loki lines found no `@` and only the expected attribute keys. The HTTP, server tool, SQL, heap and CPU series and both Grafana links (log to trace, span to "Related logs") were also seen. **Not seen:** guard refusals (`EMAIL_NOT_FROM_USER`, `USER_CONFIRMATION_REQUIRED`) and retries on the dashboard. Two turns are not a measurement.
 - **The OpenAI streaming HTTP calls are not in the chat trace.** Spring AI 2.1 documents this. Each one shows in Tempo as its own one-span trace named `POST`. Our own spans are one trace per chat.
 - **The scheduled purge jobs are traced.** Each hourly run is a small trace of its own (`task expiredSessionPurger.purge` in the assistant, `task tokenPurgeJob.run` in the server) with `connection` and `query` spans, placeholders only. Only health-check SQL is dropped.
-- The propagator also forwards a caller's `baggage` header to the MCP server and to OpenAI (OQ-R9-2: strip trace headers at the edge later).
+- The propagator also forwards a caller's `baggage` header to the MCP server and to OpenAI (strip trace headers at the edge later).
 - **Logs:** lines written very early in start-up (before the log exporter is connected) are only on the console. Exception messages and stack traces are exported as printed; our own lines hold no personal data, but the text of an exception from a third-party library is not scrubbed. Like the rest of the telemetry, logs in Loki are lost on `make down`.
 - Sampling is 100 percent, which is fine for a demo. There is no tail sampling (keeping only errors and slow traces). nginx and the browser are not traced; a trace starts at the assistant.
 - Telemetry is kept inside the container only: `make down` deletes it.
@@ -428,7 +430,7 @@ You need JDK 21, a Docker engine (Testcontainers starts `pgvector/pgvector:pg18`
 
 Node: the version is in `frontend/.nvmrc`. With nvm, run `nvm use` inside `frontend/` in your shell before `make test`. make uses the `npm` and `node` it finds on the PATH, does not load nvm, and stops early with a message if `node` is not v26. The stack itself (`make up`) does not need Node.
 
-What is covered: booking rules with a fixed clock, Postgres integration tests, concurrency tests (same token twice, last seat, two cancels), an MCP contract test, and end-to-end chat tests against the real MCP server (started from its jar). The frontend has Vitest and React Testing Library tests with a mocked `fetch` (SSE parser, Markdown rendering of hostile text, quick replies, starter suggestions, the widget); there is no browser end-to-end test. The last clean-clone `make test` (2026-12-14) had 327 server tests, 244 assistant unit tests (surefire), 37 real-server integration tests (failsafe) and 196 frontend tests in 10 files (a snapshot, not a promise). The R9 tests check that one chat is one trace across the two apps (including a real server in a second JVM that logs the same trace id), that no personal data or prompt text reaches a span or meter tag, that a log line of a request reaches the OpenTelemetry SDK with the trace id and the correlation id (and nothing else from the MDC), and that no test exports telemetry (the one test that sets an endpoint posts to a stub collector on a local port). The R7 tests include a ticket and its outbox row in one transaction (a failing outbox write rolls the ticket back), the handoff against the real server, and the retry of a confirm whose answer was lost (still one booking). The real-server tests start the server with `-Duser.timezone=UTC`, because the seed uses the database's `CURRENT_DATE` and the tests count days in UTC (before this, they failed between 00:00 and 04:00 on a laptop at UTC+4; CI and Docker run in UTC and were never affected). See [docs/architecture.md](docs/architecture.md) section 10.
+What is covered: booking rules with a fixed clock, Postgres integration tests, concurrency tests (same token twice, last seat, two cancels), an MCP contract test, and end-to-end chat tests against the real MCP server (started from its jar). The frontend has Vitest and React Testing Library tests with a mocked `fetch` (SSE parser, Markdown rendering of hostile text, quick replies, starter suggestions, the widget); there is no browser end-to-end test. The last clean-clone `make test` (2026-12-14) had 327 server tests, 244 assistant unit tests (surefire), 37 real-server integration tests (failsafe) and 196 frontend tests in 10 files (a snapshot, not a promise). The observability tests check that one chat is one trace across the two apps (including a real server in a second JVM that logs the same trace id), that no personal data or prompt text reaches a span or meter tag, that a log line of a request reaches the OpenTelemetry SDK with the trace id and the correlation id (and nothing else from the MDC), and that no test exports telemetry (the one test that sets an endpoint posts to a stub collector on a local port). The support-ticket tests include a ticket and its outbox row in one transaction (a failing outbox write rolls the ticket back), the handoff against the real server, and the retry of a confirm whose answer was lost (still one booking). The real-server tests start the server with `-Duser.timezone=UTC`, because the seed uses the database's `CURRENT_DATE` and the tests count days in UTC (before this, they failed between 00:00 and 04:00 on a laptop at UTC+4; CI and Docker run in UTC and were never affected). See [docs/architecture.md](docs/architecture.md) section 10.
 
 The nginx rate limit is covered by `make test-nginx` (also run by `make test`): the real config in a container in front of a fake assistant, about 8 seconds, needs Docker, curl and python3 but no key. The rest of the nginx config and the real browser behaviour (tokens arriving one by one, no CSP error in the console) are not covered by any automated test. They are checked by hand with `make up`.
 
@@ -446,7 +448,7 @@ It checks retrieval, 41 golden questions (33 answerable, 8 unanswerable) and 16 
 
 GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `make test` on every push to `main` and on every pull request: Node 26 (from `frontend/.nvmrc`), JDK 21, then the same command as above. The Maven and npm downloads are cached, and a newer push to the same branch cancels the older run. CI uses no secrets and no `.env` file, and it never runs `make eval`: that suite needs a real OpenAI key, costs money and is not deterministic, so it stays a manual measurement. To see a result, open the Actions tab (or the checks on a pull request); if the run fails, the Surefire and Failsafe reports are attached to it as the `test-reports` artifact for 7 days.
 
-CI only builds and tests: there is no deploy step. It does not block merging until branch protection (required status checks) is switched on in the repository settings. There are no automatic dependency-update pull requests: the versions are pinned on purpose (CLAUDE.md lists them with the date they were checked) and updated by hand, one at a time, with `make test` and a CI run.
+CI only builds and tests: there is no deploy step. The main branch is protected by a ruleset that requires the `test` check and blocks force pushes and deletion. Dependabot alerts are on, but there are no automatic dependency-update pull requests: the versions are pinned on purpose (CLAUDE.md lists them with the date they were checked) and updated by hand, one at a time, with `make test` and a CI run.
 
 ## Project layout
 
@@ -512,9 +514,9 @@ Both apps use the package root `com.example.booking`, organised by feature (`fli
 
 Development is paused and nothing is planned. If it continues, these are the candidates:
 
-- **Railway deploy** (Phase 4). The per-IP rate limit is in nginx already; the real client IP behind Railway's proxy has to be restored before any public URL is shared.
-- **Ollama profile** (Phase 5): an open-weight model, config only, with honest measurements. An `ollama` profile does not exist yet.
-- **Outbox relay and Kafka** (Phase K): the support-ticket outbox rows are written but not read yet. The design is [ADR 0011](docs/adr/0011-outbox-and-kafka.md) (Proposed).
+- **Railway deploy**. The per-IP rate limit is in nginx already; the real client IP behind Railway's proxy has to be restored before any public URL is shared.
+- **Ollama profile**: an open-weight model, config only, with honest measurements. An `ollama` profile does not exist yet.
+- **Outbox relay and Kafka**: the support-ticket outbox rows are written but not read yet. The design is [ADR 0011](docs/adr/0011-outbox-and-kafka.md) (Proposed).
 
 ## Disclaimer
 
