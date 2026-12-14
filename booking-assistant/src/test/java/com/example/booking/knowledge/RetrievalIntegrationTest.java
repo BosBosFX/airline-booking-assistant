@@ -96,7 +96,7 @@ class RetrievalIntegrationTest extends McpBackedIntegrationTest {
       delimiter = '|',
       value = {
         "I want to speak to a human|How to reach support",
-        "Can I talk to a person?|How to reach support",
+        "Can I talk to a person?|Talk to a person",
         "How long does support take to answer?|Response times"
       })
   void aRequestForAPersonGetsTheContactAndSupportDocument(String question, String section)

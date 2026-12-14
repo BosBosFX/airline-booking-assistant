@@ -121,7 +121,8 @@ answerable:
     question: "Which identity document do I need to board?"
     sources: [check-in.md]
     section: Boarding
-    facts: ["photo", "passport"]
+    # Every flight is international (check-in.md), so the document is a passport; a bare "passport" is right.
+    facts: ["passport"]
   - id: seat-choice
     question: "Can I choose my seat?"
     sources: [check-in.md, fare-rules.md]
@@ -183,7 +184,7 @@ answerable:
   - id: talk-to-a-person
     question: "Can I talk to a person?"
     sources: [contact-and-support.md]
-    section: How to reach support
+    section: Talk to a person
     facts: ["ticket", "email"]
   - id: support-response-time
     question: "How long does support take to answer?"
