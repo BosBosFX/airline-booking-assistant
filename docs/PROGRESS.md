@@ -15,7 +15,26 @@ Local state: the Docker Desktop stack may still run `main` (`env -u DOCKER_HOST 
 | 3b SPA with assistant widget (branch `phase-3b-spa`) | DONE | Contracts approved and OQ-3b-1 to 6 answered (see Decisions). Built: POST stream + CORS removed, `frontend/` SPA + nginx, compose `frontend` on 127.0.0.1:3000, `make test` with the frontend checks, docs. QA smoke test passed; reviewer PASS after fixes. PR #5 merged (44462db) after the owner's UI test |
 | 4 GitHub Actions + Railway | TODO | Postponed until the owner says go. Includes the per-IP rate limit, which has to exist before a public URL is shared |
 | 5 Ollama profile | TODO | Config only (`application-ollama.yml` and a compose profile do not exist yet) |
-| R Review and improve round (before the interview demo) | IN PROGRESS | Plan M + extras, one branch and PR per item, owner OK after each. Items in the "Review round" section below |
+| R Review and improve round (before the interview demo) | DONE | Plan M + extras, one branch and PR per item, owner OK after each. Items in the "Review round" section below |
+| U Brand, network and UI/UX round (Oases Airlines) | IN PROGRESS | Owner decisions and next steps in the "Brand, network and UI/UX round" section below. A new session is needed for the new ui-ux-designer agent |
+
+## Brand, network and UI/UX round (2026-12-14)
+Owner decisions (final; the demo is for an interview at a Dubai-based airline, but the project stays independent and fictional):
+- **Brand:** Aurora Air (AU) becomes **Oases Airlines**. Name checked: no current airline uses it; two defunct "Oasis" airlines (Spain, closed 1996; Hong Kong, closed 2008). "Mena Airlines" was rejected (real MENA Airline in Jordan and MENA Cargo Airlines in Bahrain). Never copy a real airline's name, code, logo, colours, livery, slogans, flight numbers or fares, and never imply affiliation; keep the fictional-demo disclaimer.
+- **Airline code:** a new fictional 2-letter code chosen by the architect, not used by any current Middle East or major long-haul airline (checked against public lists), marked fictional. Flight numbers `<code>` + digits; the DB CHECK on `flight.flight_number` changes with it.
+- **Network:** Dubai (DXB) hub and spoke, about 12 destinations with real airports: London, Paris, Frankfurt, Cairo, Riyadh, Mumbai, Delhi, Bangkok, Singapore, Sydney, New York, Johannesburg (the architect may adjust slightly with a reason). Schedules, aircraft and fares invented. Real time zones per airport.
+- **Currency:** AED (fares, refunds, knowledge docs, tests; was EUR).
+- **Local data:** fresh start. A new Flyway migration replaces the old seed (no in-place conversion of old demo bookings or tickets); after the merge the owner runs `make reset` once (re-seed and re-ingest).
+- **Scope now (full change before the demo):** brand, code, network and currency everywhere: migration and seed, booking rules and validation, system prompt, MCP tool descriptions, knowledge documents (re-ingest), all tests and fixtures (`AU101`, `AMS`, `LHR` ...), eval datasets, docs, README, demo script, CLAUDE.md (carrier line).
+- **New worker:** `.claude/agents/ui-ux-designer.md` (added 2026-12-14): writes the design spec (brand tokens, layout, widget states, accessibility, copy) into docs/ui.md; **frontend-dev implements** it. Owner style choice: **premium Gulf, warm** (deep sand and navy with a warm gold accent, generous white space, elegant serif headings with a clean sans body, subtle motion; no real airline's look).
+- **Landing page content:** update the SPA placeholder to show every capability that exists today: search flights and book by chat (two-step with an explicit yes), manage booking (look up, list by email and last name, cancel with refund), flight status, policy answers with sources, handoff to a support ticket, plus a destinations section for the new network. Promise nothing that is not built (no login, payments or loyalty).
+
+Plan (one branch and PR each, main stays green, owner OK after each):
+1. **U1 brand and network** (branch `ui-01-brand-and-network`, created from main 0a2e4a5; holds the new agent file and this section): architect (contract: code, network, schedule pattern, fares in AED, ADR) -> data-engineer (new migration and seed) -> mcp-server-dev and assistant-dev (code, prompt, tool descriptions, knowledge docs, tests) -> qa-engineer if needed -> docs-writer -> reviewer -> `make test`, PR. Then the owner runs `make reset`.
+2. **U2 UI/UX redesign** (own branch after U1, or in parallel for the design only): ui-ux-designer writes the spec in docs/ui.md (can start in parallel with U1, docs only) -> owner reviews the design -> frontend-dev builds -> reviewer -> `make test`, PR.
+Demo risk: the biggest change since the review round, 3 to 6 days before the demo. If U1 and U2 are not finished in time, the demo runs on main as of 0a2e4a5.
+
+Next step: **a new session** (the ui-ux-designer agent is only loaded at session start). In it: say "continue", check `git status` on `ui-01-brand-and-network`, then start U1 with the architect and, in parallel, the ui-ux-designer (design only).
 
 ## Review round (2026-12-13)
 Read-only review by reviewer, architect and qa-engineer on main e1eacb2: `make test` green (242 server, 151 assistant, 23 real-server ITs, 150 frontend). Top weaknesses found: OpenAI timeout/retries left at hidden defaults (a sync chat can outlive nginx's 60 s and finish a confirm the user never sees); no rate limit and no CI; the prompts do not mark tool results and RAG text as untrusted, and no test poisons them; two false doc claims (the session TTL deletes nothing; "reference plus email" overstates ownership, email plus last name leads to the reference); no grounding check, metrics or traces.
@@ -32,7 +51,7 @@ Owner decisions: plan M plus two extras; demo in 4 to 7 days; owner has 16+ hour
 | R6 | Email guard on `prepare_booking` (email must appear in the user's own messages) | `review-06-email-guard` | DONE, PR #14 merged (0edb1a5) |
 | R7 | Handoff as a support ticket (`create_support_ticket`, transactional outbox row, prompt rule, knowledge doc); one MCP retry on I/O errors for the 7 safe tools; Kafka design as ADR 0011 (Proposed, Phase K) | `review-07-handoff-retry` | DONE, PR #15 merged (c701f21) |
 | R8 | `make demo-check`, pinned base images, memory limits, pgAdmin behind a compose profile | | SKIPPED (owner, 2026-12-14) |
-| R9 | OpenTelemetry in both apps (one trace per chat across assistant, OpenAI, MCP and SQL), otel-lgtm always on with `make up`, provisioned Grafana dashboard, token and tool metrics | `review-09-observability` | PR open, waiting for the reviewer, CI and the owner's OK |
+| R9 | OpenTelemetry in both apps (one trace per chat across assistant, OpenAI, MCP and SQL), otel-lgtm always on with `make up`, provisioned Grafana dashboard, token and tool metrics | `review-09-observability` | DONE, PR #17 merged (0a2e4a5) |
 | R10 | One `make eval` run to confirm the prompt changes | | SKIPPED (owner, 2026-12-14: not enough OpenAI credit; R5 to R7 prompt changes stay unmeasured with the real model) |
 
 ## Decisions
