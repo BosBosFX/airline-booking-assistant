@@ -34,8 +34,8 @@ class ToolExecutorTest {
   void successIsOneTextContentWithTheResultAsJson() {
     Sample sample =
         new Sample(
-            new Money(new BigDecimal("89.00"), "EUR"),
-            OffsetDateTime.parse("2026-12-20T08:30:00+01:00"),
+            new Money(new BigDecimal("2150.00"), "AED"),
+            OffsetDateTime.parse("2026-12-20T14:30:00+04:00"),
             Instant.parse("2026-12-12T09:00:00Z"),
             null);
 
@@ -45,8 +45,8 @@ class ToolExecutorTest {
     assertThat(result.content()).hasSize(1);
     assertThat(text(result))
         .isEqualTo(
-            "{\"price\":{\"amount\":89.00,\"currency\":\"EUR\"},"
-                + "\"local\":\"2026-12-20T08:30:00+01:00\","
+            "{\"price\":{\"amount\":2150.00,\"currency\":\"AED\"},"
+                + "\"local\":\"2026-12-20T14:30:00+04:00\","
                 + "\"utc\":\"2026-12-12T09:00:00Z\",\"nothing\":null}");
   }
 

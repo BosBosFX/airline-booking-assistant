@@ -22,8 +22,8 @@ public class SupportTools {
   @McpTool(
       name = "create_support_ticket",
       description =
-          "Creates a support ticket so that a person from the Aurora Air support team contacts the"
-              + " user by email. It does not transfer the chat: nobody joins this conversation,"
+          "Creates a support ticket so that a person from the Oases Airlines support team contacts"
+              + " the user by email. It does not transfer the chat: nobody joins this conversation,"
               + " and you must never say that you are transferring the user or that you are a"
               + " human. Use it when the user asks for a human, for a complaint, a special"
               + " assistance or medical need, a refund dispute, or anything the other tools and"

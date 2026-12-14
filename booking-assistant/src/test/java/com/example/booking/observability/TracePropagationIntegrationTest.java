@@ -35,7 +35,7 @@ class TracePropagationIntegrationTest extends TracedIntegrationTest {
         .thenCallTool(
             "call-1",
             "search_flights",
-            "{\"origin\":\"AMS\",\"destination\":\"LHR\",\"date\":\"2026-12-21\"}")
+            "{\"origin\":\"DXB\",\"destination\":\"LHR\",\"date\":\"2026-12-21\"}")
         .thenReply("Nothing found.");
   }
 
@@ -55,7 +55,7 @@ class TracePropagationIntegrationTest extends TracedIntegrationTest {
   void postChatSendsATraceparentThatNamesTheToolSpanOfTheSameTrace() throws Exception {
     assertThat(
             postChat(
-                UUID.randomUUID().toString(), "Flights AMS to LHR", "X-Correlation-Id", "corr-t3a"))
+                UUID.randomUUID().toString(), "Flights DXB to LHR", "X-Correlation-Id", "corr-t3a"))
         .isEqualTo(200);
 
     Received call = theToolCall();
@@ -79,7 +79,7 @@ class TracePropagationIntegrationTest extends TracedIntegrationTest {
     model.streamOnAnotherThread();
     String events =
         postStream(
-            UUID.randomUUID().toString(), "Flights AMS to LHR", "X-Correlation-Id", "corr-t3b");
+            UUID.randomUUID().toString(), "Flights DXB to LHR", "X-Correlation-Id", "corr-t3b");
     assertThat(events).contains("event:done");
 
     Received call = theToolCall();
@@ -104,7 +104,7 @@ class TracePropagationIntegrationTest extends TracedIntegrationTest {
     // "limited" its span starts a trace of its own (checked by changing the setting).
     model.streamOnAnotherThread();
 
-    postStream(UUID.randomUUID().toString(), "Flights AMS to LHR");
+    postStream(UUID.randomUUID().toString(), "Flights DXB to LHR");
 
     SpanData request = onlySpanNamed("http post /api/chat/stream");
     assertThat(spansNamed("pg_vector query")).hasSize(2);
@@ -113,7 +113,7 @@ class TracePropagationIntegrationTest extends TracedIntegrationTest {
 
   @Test
   void aTraceparentOnTheChatRequestIsContinuedAndReachesTheMcpServer() throws Exception {
-    postChat(UUID.randomUUID().toString(), "Flights AMS to LHR", "traceparent", CALLER_TRACEPARENT);
+    postChat(UUID.randomUUID().toString(), "Flights DXB to LHR", "traceparent", CALLER_TRACEPARENT);
 
     assertThat(theToolCall().traceparent().split("-")[1]).isEqualTo(CALLER_TRACE_ID);
     SpanData request = onlySpanNamed("http post /api/chat");
@@ -124,7 +124,7 @@ class TracePropagationIntegrationTest extends TracedIntegrationTest {
   @Test
   void aTraceparentOnTheStreamRequestIsContinuedAndReachesTheMcpServer() throws Exception {
     postStream(
-        UUID.randomUUID().toString(), "Flights AMS to LHR", "traceparent", CALLER_TRACEPARENT);
+        UUID.randomUUID().toString(), "Flights DXB to LHR", "traceparent", CALLER_TRACEPARENT);
 
     assertThat(theToolCall().traceparent().split("-")[1]).isEqualTo(CALLER_TRACE_ID);
   }

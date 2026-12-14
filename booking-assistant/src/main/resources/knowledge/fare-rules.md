@@ -1,10 +1,10 @@
 # Fare rules
 
-Aurora Air (AU) is a fictional airline used in a demo. These rules are invented for the demo. Aurora Air sells three fare classes on every flight: Economy Saver, Economy Flex and Business. Prices are per passenger, include taxes and are shown in euro (EUR).
+Oases Airlines (OX) is a fictional airline used in a demo. These rules are invented for the demo. Oases Airlines sells three fare classes on every flight: Economy Saver, Economy Flex and Business. Prices are per passenger, include taxes and are shown in UAE dirhams (AED).
 
 ## Economy Saver
 
-Economy Saver is the lowest price. It is non-refundable: if the booking is cancelled the refund is 0 EUR. It includes one cabin bag and one personal item, and no checked bag. Seats are assigned at check-in.
+Economy Saver is the lowest price. It is non-refundable: if the booking is cancelled the refund is 0 AED. It includes one cabin bag and one personal item, and no checked bag. Seats are assigned at check-in.
 
 ## Economy Flex
 

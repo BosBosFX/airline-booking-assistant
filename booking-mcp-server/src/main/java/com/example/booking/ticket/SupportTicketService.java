@@ -31,8 +31,8 @@ public class SupportTicketService {
   private static final int REFERENCE_ATTEMPTS = 3;
 
   static final String NEXT_STEP =
-      "Tell the user the ticket reference and that a person from the Aurora Air support team will"
-          + " contact them by email. Do not say that the chat is being transferred or that a"
+      "Tell the user the ticket reference and that a person from the Oases Airlines support team"
+          + " will contact them by email. Do not say that the chat is being transferred or that a"
           + " person will join it, and do not promise an outcome.";
 
   private final SupportTicketRepository tickets;

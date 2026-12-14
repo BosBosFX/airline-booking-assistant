@@ -135,14 +135,14 @@ services:
     image: grafana/otel-lgtm:0.43.0
     environment:
       # Open our dashboard on http://localhost:3001 instead of Grafana's welcome page.
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /otel-lgtm/grafana/conf/provisioning/dashboards/custom/aurora-booking.json
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /otel-lgtm/grafana/conf/provisioning/dashboards/custom/oases-booking.json
     ports:
       # Grafana only, on loopback only: the image gives anonymous visitors the Admin role. OTLP
       # (4317 gRPC, 4318 HTTP) stays on the compose network; the apps reach it as otel-lgtm:4318.
       - "127.0.0.1:3001:3000"
     volumes:
       - ./infra/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/custom.yaml:ro
-      - ./infra/grafana/aurora-booking.json:/otel-lgtm/grafana/conf/provisioning/dashboards/custom/aurora-booking.json:ro
+      - ./infra/grafana/oases-booking.json:/otel-lgtm/grafana/conf/provisioning/dashboards/custom/oases-booking.json:ro
 
   # Phase 5 (not built yet): an optional "ollama" profile with a local model server,
   # started with `docker compose --profile ollama up`.

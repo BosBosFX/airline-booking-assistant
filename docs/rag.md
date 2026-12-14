@@ -1,6 +1,6 @@
 # RAG: policy questions from the knowledge documents
 
-Aurora Air is fictional, and so are the documents. The assistant answers policy questions (baggage, fares, check-in, refunds, changes, special assistance, booking rules, and from R7 contact and support) from them and says "I don't know" when they do not answer. Flights, prices and bookings never come from here: they come from the MCP tools.
+Oases Airlines (OX) is fictional, and so are the documents. Since ADR 0013 they describe the Dubai network and prices in AED (for example `booking-rules.md` has a section "Where Oases Airlines flies"). The assistant answers policy questions (baggage, fares, check-in, refunds, changes, special assistance, booking rules, and from R7 contact and support) from them and says "I don't know" when they do not answer. Flights, prices and bookings never come from here: they come from the MCP tools.
 
 ## Pieces
 
@@ -19,15 +19,15 @@ Aurora Air is fictional, and so are the documents. The assistant answers policy 
 
 ## Knowledge document `contact-and-support.md` (review item R7)
 
-The file is `booking-assistant/src/main/resources/knowledge/contact-and-support.md` (built, with the sections below). Five of the seven earlier documents send the user to "Aurora Air customer support" (baggage, check-in, changes and name corrections, refunds, special assistance) without saying how to reach it; this document answers that, and it is the policy context for the handoff rule (architecture.md section 5, rule 10). The model may quote it; the ticket itself is made by the `create_support_ticket` tool, never by the document.
+The file is `booking-assistant/src/main/resources/knowledge/contact-and-support.md` (built, with the sections below). Five of the seven earlier documents send the user to "Oases Airlines customer support" (baggage, check-in, changes and name corrections, refunds, special assistance) without saying how to reach it; this document answers that, and it is the policy context for the handoff rule (architecture.md section 5, rule 10). The model may quote it; the ticket itself is made by the `create_support_ticket` tool, never by the document.
 
-Format: the same as the other files. `# Contact and support` as the first line, then the line "Aurora Air (AU) is a fictional airline used in a demo. These rules are invented for the demo.", then one `##` section per topic with **one paragraph or one list per section** (`MarkdownDocumentReader` glues the paragraphs of a section together, see architecture.md section 11, item 8). Plain, neutral English; no marketing tone.
+Format: the same as the other files. `# Contact and support` as the first line, then the line "Oases Airlines (OX) is a fictional airline used in a demo. These rules are invented for the demo.", then one `##` section per topic with **one paragraph or one list per section** (`MarkdownDocumentReader` glues the paragraphs of a section together, see architecture.md section 11, item 8). Plain, neutral English; no marketing tone.
 
 Required sections and content:
 
 | Section | Must say |
 |---|---|
-| What customer support handles | Complaints; special assistance and medical clearance (wheelchair, oxygen, assistance animals, infants); refund disputes and refunds for flights Aurora Air cancelled; name corrections; oversized baggage; missed flights; anything the assistant cannot do with its tools. Consistent with the existing documents, which already send these cases to support. |
+| What customer support handles | Complaints; special assistance and medical clearance (wheelchair, oxygen, assistance animals, infants); refund disputes and refunds for flights Oases Airlines cancelled; name corrections; oversized baggage; missed flights; anything the assistant cannot do with its tools. Consistent with the existing documents, which already send these cases to support. |
 | How to reach support | Through a support ticket that the booking assistant creates in the chat after the user agrees to a short summary. Support answers **by email** to the address in the ticket. There is no phone line and no live chat with an agent in this demo, and the assistant cannot transfer the chat to a person. |
 | Response times | Fictional and stated as such: a first reply by email within 2 working days. Special assistance must still be requested at least 48 hours before departure (the same number as special-assistance.md), so the user should ask early. No promise about the outcome of a request. |
 | What to have ready | The booking reference if there is one, the contact email used for the booking, and a short description of the request. Never share card numbers, passwords or full identity document numbers, in the chat or in a ticket. |
@@ -35,7 +35,7 @@ Required sections and content:
 
 Must not contain: a real phone number, postal address, URL or email address (not even an `example.com` one: the model would copy it), the name of a real airline, or anything that sounds like a promise (compensation amounts, guaranteed times).
 
-Status: the file exists; the counts (8 documents, 48 chunks) are in this file, the README, the demo script and `docs/api/assistant-openapi.yaml`; the ingestion test counts 8 documents. Two questions for it are in `booking-assistant/src/test/resources/eval/rag-golden.yaml` (`talk-to-a-person`, `support-response-time`), so the golden set is now 32 answerable and 8 unanswerable questions. They have **not** been run against a real model: the evaluation run (review item R10) was skipped because the OpenAI account had too little credit. The threshold (0.42) was tuned before this document existed and is not changed without a `make eval` run.
+Status: the file exists; the counts (8 documents, 48 chunks) are in this file, the README, the demo script and `docs/api/assistant-openapi.yaml`; the ingestion test counts 8 documents. Two questions for it are in `booking-assistant/src/test/resources/eval/rag-golden.yaml` (`talk-to-a-person`, `support-response-time`), so the golden set was 32 answerable and 8 unanswerable questions. U1 (ADR 0013) added `served-cities` ("Which cities do you fly to?", answered by "Where Oases Airlines flies" in `booking-rules.md`), so the set is now 33 answerable and 8 unanswerable (41). The new questions have **not** been run against a real model: the evaluation run (review item R10) was skipped because the OpenAI account had too little credit. The threshold (0.42) was tuned before this document existed and is not changed without a `make eval` run.
 
 ## Running it
 
@@ -62,6 +62,8 @@ The first evaluation with the real embedding model (`text-embedding-3-small`, 30
 | **0.42 (now)** | 100% | 75% (the same 6 of 8) |
 
 At 0.45, "My suitcase did not arrive" (best chunk 0.445) lost its chunk and the assistant answered "I don't know". The two unanswerable questions that stay above any sensible cut-off ("lounge" 0.549, "upgrade" 0.531) cannot be separated by score: they are left to the model's "I don't know" rule. Lowering the threshold further would only let more of the off-topic questions through.
+
+The table above was measured on the earlier Aurora Air documents. ADR 0013 rewrote the documents for Oases Airlines, so the 0.42 and these percentages are **not measured for the current text**: the `make eval` run that would do it was not made (it costs money). Treat 0.42 as the old value until that run.
 
 To tune it again (a new embedding model, new documents or new questions): run `make eval`, open the table "Similarity threshold" in section 1 of `target/eval/report.md`, pick the highest threshold that keeps 100% of the answerable questions, set `app.rag.similarity-threshold`, and run `make eval` again to check the answers. The golden questions are in `booking-assistant/src/test/resources/eval/rag-golden.yaml`; see [evaluation.md](evaluation.md).
 

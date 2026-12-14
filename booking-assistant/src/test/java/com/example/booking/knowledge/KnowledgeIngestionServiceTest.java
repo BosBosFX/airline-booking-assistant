@@ -111,13 +111,13 @@ class KnowledgeIngestionServiceTest {
   void theDocumentsAgreeWithTheBookingRules() throws IOException {
     String refunds = text(file("refunds-and-cancellation.md"));
     assertThat(refunds)
-        .contains("Economy Saver is non-refundable and the refund is 0 EUR")
+        .contains("Economy Saver is non-refundable and the refund is 0 AED")
         .contains("Economy Flex and Business are refundable")
         .contains("until 2 hours before departure");
     String booking = text(file("booking-rules.md"));
     assertThat(booking).contains("1 to 6 passengers").contains("2 hours before departure");
     assertThat(booking).contains("10 minutes");
-    assertThat(text(file("fare-rules.md"))).contains("non-refundable").contains("EUR");
+    assertThat(text(file("fare-rules.md"))).contains("non-refundable").contains("AED");
   }
 
   @Test

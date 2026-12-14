@@ -73,7 +73,7 @@ public class BookingTools {
               idempotentHint = false,
               openWorldHint = false))
   public CallToolResult prepareBooking(
-      @McpToolParam(description = "Flight number from search_flights, e.g. AU101.")
+      @McpToolParam(description = "Flight number from search_flights, e.g. OX101.")
           String flightNumber,
       @McpToolParam(description = "Departure date (origin local), yyyy-MM-dd.") String date,
       @McpToolParam(description = "Fare class chosen by the user.") FareClass fareClass,

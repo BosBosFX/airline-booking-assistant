@@ -1,8 +1,8 @@
 {
-  "uid": "aurora-booking",
-  "title": "Aurora Air assistant (demo)",
+  "uid": "oases-booking",
+  "title": "Oases Airlines assistant (demo)",
   "tags": [
-    "aurora",
+    "oases",
     "demo"
   ],
   "editable": true,

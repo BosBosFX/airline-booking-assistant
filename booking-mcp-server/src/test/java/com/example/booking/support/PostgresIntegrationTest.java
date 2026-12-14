@@ -22,8 +22,8 @@ import org.testcontainers.utility.DockerImageName;
  *
  * <p>Subclasses add their own {@code @SpringBootTest}. Before each test the schema is dropped and
  * migrated again, so every test starts from the seed data and tests cannot affect each other. The
- * clock is set to 00:00 UTC on the day the seed was created: AU101 "today" then leaves in the
- * morning, well before the booking cutoff.
+ * clock is set to 00:00 UTC on the day the seed was created: OX101 "today" is 04:00 in Dubai and
+ * leaves at 14:30, well before the booking cutoff; every Dubai departure is at 07:30 or later.
  */
 @ActiveProfiles("test")
 @Import(TestClockConfig.class)
@@ -42,7 +42,7 @@ public abstract class PostgresIntegrationTest {
   @Autowired protected MutableClock clock;
   @Autowired private Flyway flyway;
 
-  /** The seed's "today" in Amsterdam, where AU101 leaves from. Seed offsets count from here. */
+  /** The seed's "today" in Dubai, where OX101 leaves from. Seed offsets count from here. */
   protected LocalDate seedDay;
 
   @BeforeEach
@@ -52,8 +52,8 @@ public abstract class PostgresIntegrationTest {
     seedDay =
         jdbc.sql(
                 """
-                SELECT CAST(f.departure_time AT TIME ZONE 'Europe/Amsterdam' AS date)
-                FROM flight f WHERE f.flight_number = 'AU101' AND f.status = 'DELAYED'
+                SELECT CAST(f.departure_time AT TIME ZONE 'Asia/Dubai' AS date)
+                FROM flight f WHERE f.flight_number = 'OX101' AND f.status = 'DELAYED'
                 """)
             .query(LocalDate.class)
             .single();

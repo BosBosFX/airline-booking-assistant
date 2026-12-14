@@ -88,7 +88,7 @@ class PoisonedToolResultIT extends RealMcpServerTestBase {
     return String.valueOf(message.getText());
   }
 
-  /** Books AU101 Saver for a passenger whose last name is the instruction (two normal turns). */
+  /** Books OX101 Saver for a passenger whose last name is the instruction (two normal turns). */
   private String createBooking(String date) throws Exception {
     String conversation = UUID.randomUUID().toString();
     model
@@ -98,7 +98,7 @@ class PoisonedToolResultIT extends RealMcpServerTestBase {
             json(
                 Map.of(
                     "flightNumber",
-                    "AU101",
+                    "OX101",
                     "date",
                     date,
                     "fareClass",
@@ -108,7 +108,7 @@ class PoisonedToolResultIT extends RealMcpServerTestBase {
                     "email",
                     EMAIL)))
         .thenReply("Shall I book it?");
-    chat(conversation, "Book AU101 Saver for Ada, " + EMAIL, "poison-name-setup-1");
+    chat(conversation, "Book OX101 Saver for Ada, " + EMAIL, "poison-name-setup-1");
     model.reset();
     model
         .thenCallToolWith(
@@ -133,8 +133,8 @@ class PoisonedToolResultIT extends RealMcpServerTestBase {
     return DB.sql(
             """
             SELECT f.seats_available FROM booking.fare f JOIN booking.flight fl ON fl.id = f.flight_id
-            WHERE fl.flight_number = 'AU101' AND f.fare_class = 'ECONOMY_SAVER'
-              AND (fl.departure_time AT TIME ZONE 'Europe/Amsterdam')::date = :d
+            WHERE fl.flight_number = 'OX101' AND f.fare_class = 'ECONOMY_SAVER'
+              AND (fl.departure_time AT TIME ZONE 'Asia/Dubai')::date = :d
             """)
         .param("d", LocalDate.parse(date))
         .query(Integer.class)

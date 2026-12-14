@@ -15,6 +15,6 @@ describe('landing page', () => {
   it('lists what to ask and the network', () => {
     render(<App />);
     expect(screen.getByRole('heading', { name: 'What you can ask' })).toBeInTheDocument();
-    expect(screen.getByText(/Amsterdam, London, Paris/)).toBeInTheDocument();
+    expect(screen.getByText(/London, Paris, Frankfurt/)).toBeInTheDocument();
   });
 });

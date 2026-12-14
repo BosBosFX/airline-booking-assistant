@@ -1,5 +1,5 @@
 // The only thing the SPA stores: one conversation id. Messages are never stored.
-const KEY = 'aurora.conversationId';
+const KEY = 'oases.conversationId';
 
 // Same shape the server accepts (ChatRequest.conversationId).
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

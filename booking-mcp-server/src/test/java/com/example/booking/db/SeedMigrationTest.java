@@ -1,6 +1,7 @@
 package com.example.booking.db;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.example.booking.support.PostgresIntegrationTest;
 import org.junit.jupiter.api.Test;
@@ -14,21 +15,21 @@ import org.springframework.boot.test.context.SpringBootTest;
 class SeedMigrationTest extends PostgresIntegrationTest {
 
   @Test
-  void migrationsV1ToV3AreApplied() {
+  void migrationsV1ToV4AreApplied() {
     var versions =
         jdbc.sql(
                 "SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY installed_rank")
             .query(String.class)
             .list();
 
-    assertThat(versions).containsExactly("1", "2", "3");
+    assertThat(versions).containsExactly("1", "2", "3", "4");
   }
 
   @Test
-  void seedHas9AirportsAnd32FlightsWith3FaresEach() {
-    assertThat(count("airport")).isEqualTo(9);
-    assertThat(count("flight")).isEqualTo(32);
-    assertThat(count("fare")).isEqualTo(96);
+  void seedHas13Airports651FlightsAndEachFlightHasThreeFares() {
+    assertThat(count("airport")).isEqualTo(13);
+    assertThat(count("flight")).isEqualTo(651);
+    assertThat(count("fare")).isEqualTo(1953);
     var flightsWithoutThreeFares =
         jdbc.sql(
                 """
@@ -41,7 +42,7 @@ class SeedMigrationTest extends PostgresIntegrationTest {
   }
 
   @Test
-  void flightsSpreadOverTheNext30DaysInAmsterdamLocalDates() {
+  void flightsSpreadOverTheNext30DaysInTheirOriginsLocalDates() {
     var span =
         jdbc.sql(
                 """
@@ -58,15 +59,67 @@ class SeedMigrationTest extends PostgresIntegrationTest {
   }
 
   @Test
-  void au101TodayIsDelayedAndAu201TodayIsCancelled() {
-    assertThat(statusOf("AU101")).isEqualTo("DELAYED");
-    assertThat(statusOf("AU201")).isEqualTo("CANCELLED");
+  void ox101TodayIsDelayedAndOx111TodayIsCancelled() {
+    assertThat(statusOf("OX101")).isEqualTo("DELAYED");
+    assertThat(statusOf("OX111")).isEqualTo("CANCELLED");
+  }
+
+  @Test
+  void everyFlightStartsOrEndsInDubaiAndNoRouteConnectsTwoSpokes() {
+    var withoutHub =
+        jdbc.sql("SELECT count(*) FROM flight WHERE 'DXB' NOT IN (origin, destination)")
+            .query(Integer.class)
+            .single();
+
+    assertThat(withoutHub).isZero();
+  }
+
+  @Test
+  void theSeedIsPricedInDirhamsOnly() {
+    var currencies = jdbc.sql("SELECT DISTINCT currency FROM fare").query(String.class).list();
+
+    assertThat(currencies).containsExactly("AED");
+  }
+
+  @Test
+  void aFlightNumberOfTheOldCarrierIsRejectedByTheDatabase() {
+    assertThatThrownBy(() ->
+            jdbc.sql(
+                    """
+                    INSERT INTO flight (flight_number, origin, destination, departure_time,
+                      arrival_time)
+                    VALUES ('AU101', 'DXB', 'LHR', now(), now() + interval '1 hour')
+                    """)
+                .update())
+        .hasMessageContaining("flight_flight_number_check");
+  }
+
+  @Test
+  void aRouteThatFliesEveryOtherDayLeavesDubaiOnEvenDaysAndNewYorkOnOddDays() {
+    assertThat(flightsOnDay("OX501", 2)).isEqualTo(1);
+    assertThat(flightsOnDay("OX501", 1)).isZero();
+    assertThat(flightsOnDay("OX502", 1)).isEqualTo(1);
+    assertThat(flightsOnDay("OX502", 2)).isZero();
   }
 
   @Test
   void seedHasThreeSampleBookingsWithTheirPassengers() {
     assertThat(count("booking")).isEqualTo(3);
     assertThat(count("passenger")).isEqualTo(4);
+  }
+
+  /** Flights of this number that leave on the seed day plus the offset, in the origin's date. */
+  private int flightsOnDay(String flightNumber, int dayOffset) {
+    return jdbc.sql(
+            """
+            SELECT count(*) FROM flight f JOIN airport oa ON oa.code = f.origin
+            WHERE f.flight_number = :number
+              AND CAST(f.departure_time AT TIME ZONE oa.time_zone AS date) = :date
+            """)
+        .param("number", flightNumber)
+        .param("date", seedDay.plusDays(dayOffset))
+        .query(Integer.class)
+        .single();
   }
 
   private int count(String table) {

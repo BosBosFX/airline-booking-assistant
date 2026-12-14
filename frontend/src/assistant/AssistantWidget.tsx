@@ -92,12 +92,12 @@ export function AssistantWidget({ open, onOpenChange }: Props) {
         ref={bubbleRef}
         type="button"
         className={styles.bubble}
-        aria-label="Open the Aurora Air assistant"
+        aria-label="Open the Oases Airlines assistant"
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => onOpenChange(!open)}
       >
-        <span aria-hidden="true">Ask</span>
+        <span aria-hidden="true">Assistant</span>
       </button>
 
       {/* hidden (not unmounted) so a running reply is still there when the panel opens again. */}
@@ -111,7 +111,7 @@ export function AssistantWidget({ open, onOpenChange }: Props) {
       >
         <header className={styles.header}>
           <h2 id={titleId} className={styles.title}>
-            Aurora Air assistant
+            Oases Airlines assistant
           </h2>
           <button type="button" className={styles.headerButton} onClick={close}>
             Close

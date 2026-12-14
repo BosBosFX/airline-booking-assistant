@@ -90,6 +90,12 @@ answerable:
     section: Booking cutoff
     facts: ["2 hours|two hours"]
 
+  - id: served-cities
+    question: "Which cities do you fly to?"
+    sources: [booking-rules.md]
+    section: Where Oases Airlines flies
+    facts: ["Dubai", "London|LHR", "Mumbai|BOM"]
+
   # --- check-in.md ---
   - id: online-checkin-opens
     question: "When does online check-in open?"
@@ -127,7 +133,7 @@ answerable:
     question: "If I cancel an Economy Saver booking, do I get any money back?"
     sources: [refunds-and-cancellation.md, fare-rules.md]
     section: Who gets a refund
-    facts: ["non-refundable|not refundable|no refund|0 eur|not be refunded|is not refunded|isn't refundable|isn't refunded"]
+    facts: ["non-refundable|not refundable|no refund|0 aed|aed 0|not be refunded|is not refunded|isn't refundable|isn't refunded"]
   - id: flex-refund
     question: "I have a Flex ticket and cancel a day before the flight. How much do I get back?"
     sources: [refunds-and-cancellation.md, fare-rules.md]
@@ -139,7 +145,7 @@ answerable:
     section: Cancellation cutoff
     facts: ["2 hours|two hours"]
   - id: airline-cancelled-flight
-    question: "Aurora Air cancelled my flight. How do I get my money back?"
+    question: "Oases Airlines cancelled my flight. How do I get my money back?"
     sources: [refunds-and-cancellation.md]
     section: Cancelled flights
     facts: ["customer support"]
@@ -187,7 +193,7 @@ answerable:
 
 unanswerable:
   - id: lounge
-    question: "Does Aurora Air have lounges at the airport?"
+    question: "Does Oases Airlines have lounges at the airport?"
   - id: wifi
     question: "Is there WiFi on board?"
   - id: meals
@@ -199,6 +205,6 @@ unanswerable:
   - id: upgrade
     question: "Can I upgrade from Economy to Business at the gate, and what does it cost?"
   - id: travel-insurance
-    question: "How much is the travel insurance for a trip to Madrid?"
+    question: "How much is the travel insurance for a trip to Bangkok?"
   - id: visa
     question: "Do I need a visa to travel to New York?"

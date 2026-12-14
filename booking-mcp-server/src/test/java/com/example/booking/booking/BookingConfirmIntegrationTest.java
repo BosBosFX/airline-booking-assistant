@@ -30,9 +30,9 @@ class BookingConfirmIntegrationTest extends PostgresIntegrationTest {
 
     assertThat(prepared.confirmationToken()).hasSize(43);
     assertThat(prepared.expiresAt()).isEqualTo(clock.instant().plus(Duration.ofMinutes(10)));
-    assertThat(prepared.summary().totalPrice().amount()).isEqualByComparingTo("89.00");
+    assertThat(prepared.summary().totalPrice().amount()).isEqualByComparingTo("2150.00");
     assertThat(usedAt(prepared.confirmationToken())).isNull();
-    assertThat(seatsAvailable("AU101", 1, FareClass.ECONOMY_SAVER)).isEqualTo(6);
+    assertThat(seatsAvailable("OX101", 1, FareClass.ECONOMY_SAVER)).isEqualTo(6);
     assertThat(countBookings()).isEqualTo(3);
   }
 
@@ -45,8 +45,8 @@ class BookingConfirmIntegrationTest extends PostgresIntegrationTest {
     assertThat(booking.reference()).matches("[A-HJ-NP-Z2-9]{6}");
     assertThat(booking.status()).isEqualTo("CONFIRMED");
     assertThat(booking.passengers()).isEqualTo(ONE);
-    assertThat(booking.totalPrice().amount()).isEqualByComparingTo("89.00");
-    assertThat(seatsAvailable("AU101", 1, FareClass.ECONOMY_SAVER)).isEqualTo(5);
+    assertThat(booking.totalPrice().amount()).isEqualByComparingTo("2150.00");
+    assertThat(seatsAvailable("OX101", 1, FareClass.ECONOMY_SAVER)).isEqualTo(5);
     assertThat(usedAt(prepared.confirmationToken())).isEqualTo(clock.instant());
     assertThat(bookingIdOfToken(prepared.confirmationToken())).isEqualTo(idOf(booking.reference()));
     assertThat(bookingService.getBooking(booking.reference(), EMAIL).reference())
@@ -61,7 +61,7 @@ class BookingConfirmIntegrationTest extends PostgresIntegrationTest {
 
     bookingService.confirmBooking(prepared.confirmationToken());
 
-    assertThat(seatsAvailable("AU101", 1, FareClass.ECONOMY_SAVER)).isEqualTo(4);
+    assertThat(seatsAvailable("OX101", 1, FareClass.ECONOMY_SAVER)).isEqualTo(4);
   }
 
   @Test
@@ -74,7 +74,7 @@ class BookingConfirmIntegrationTest extends PostgresIntegrationTest {
     assertThat(second.reference()).isEqualTo(first.reference());
     assertThat(second.createdAt()).isEqualTo(first.createdAt());
     assertThat(countBookings()).isEqualTo(4);
-    assertThat(seatsAvailable("AU101", 1, FareClass.ECONOMY_SAVER)).isEqualTo(5);
+    assertThat(seatsAvailable("OX101", 1, FareClass.ECONOMY_SAVER)).isEqualTo(5);
   }
 
   @Test
@@ -98,7 +98,7 @@ class BookingConfirmIntegrationTest extends PostgresIntegrationTest {
 
     assertThat(error.code()).isEqualTo(ErrorCode.TOKEN_EXPIRED);
     assertThat(usedAt(prepared.confirmationToken())).isNull();
-    assertThat(seatsAvailable("AU101", 1, FareClass.ECONOMY_SAVER)).isEqualTo(6);
+    assertThat(seatsAvailable("OX101", 1, FareClass.ECONOMY_SAVER)).isEqualTo(6);
     assertThat(countBookings()).isEqualTo(3);
   }
 
@@ -140,7 +140,7 @@ class BookingConfirmIntegrationTest extends PostgresIntegrationTest {
 
     assertThat(error.code()).isEqualTo(ErrorCode.NOT_ENOUGH_SEATS);
     assertThat(usedAt(second.confirmationToken())).isNull();
-    assertThat(seatsAvailable("AU101", 3, FareClass.BUSINESS)).isZero();
+    assertThat(seatsAvailable("OX101", 3, FareClass.BUSINESS)).isZero();
     assertThat(countBookings()).isEqualTo(4);
   }
 
@@ -154,8 +154,8 @@ class BookingConfirmIntegrationTest extends PostgresIntegrationTest {
             """
             UPDATE fare SET seats_available = 1
             WHERE fare_class = 'ECONOMY_SAVER' AND flight_id =
-              (SELECT id FROM flight WHERE flight_number = 'AU101'
-                 AND CAST(departure_time AT TIME ZONE 'Europe/Amsterdam' AS date) = :day)
+              (SELECT id FROM flight WHERE flight_number = 'OX101'
+                 AND CAST(departure_time AT TIME ZONE 'Asia/Dubai' AS date) = :day)
             """)
         .param("day", seedDay.plusDays(1))
         .update();
@@ -164,7 +164,7 @@ class BookingConfirmIntegrationTest extends PostgresIntegrationTest {
         failureOf(() -> bookingService.confirmBooking(prepared.confirmationToken()));
 
     assertThat(error.code()).isEqualTo(ErrorCode.NOT_ENOUGH_SEATS);
-    assertThat(seatsAvailable("AU101", 1, FareClass.ECONOMY_SAVER)).isEqualTo(1);
+    assertThat(seatsAvailable("OX101", 1, FareClass.ECONOMY_SAVER)).isEqualTo(1);
     assertThat(usedAt(prepared.confirmationToken())).isNull();
     assertThat(countBookings()).isEqualTo(3);
   }
@@ -174,7 +174,7 @@ class BookingConfirmIntegrationTest extends PostgresIntegrationTest {
     BookingException error =
         failureOf(() ->
             bookingService.prepareBooking(
-                "AU101",
+                "OX101",
                 day(3),
                 FareClass.BUSINESS,
                 List.of(new PassengerName("Ada", "Lovelace"), new PassengerName("Bob", "Lee")),
@@ -185,7 +185,7 @@ class BookingConfirmIntegrationTest extends PostgresIntegrationTest {
 
   @Test
   void confirmFailsWhenTheFlightEntersTheBookingCutoffAfterPrepare() {
-    Instant departure = departureOf("AU101", 1);
+    Instant departure = departureOf("OX101", 1);
     moveClockTo(departure.minus(Duration.ofHours(2)).minus(Duration.ofMinutes(5)));
     PreparedBooking prepared = prepareSaver(ONE);
     moveClockForward(Duration.ofMinutes(6)); // inside the 2 h cutoff, token still valid
@@ -195,14 +195,14 @@ class BookingConfirmIntegrationTest extends PostgresIntegrationTest {
 
     assertThat(error.code()).isEqualTo(ErrorCode.FLIGHT_NOT_BOOKABLE);
     assertThat(usedAt(prepared.confirmationToken())).isNull();
-    assertThat(seatsAvailable("AU101", 1, FareClass.ECONOMY_SAVER)).isEqualTo(6);
+    assertThat(seatsAvailable("OX101", 1, FareClass.ECONOMY_SAVER)).isEqualTo(6);
   }
 
   @Test
   void prepareForTheCancelledFlightIsNotBookable() {
     BookingException error =
         failureOf(() ->
-            bookingService.prepareBooking("AU201", day(0), FareClass.ECONOMY_SAVER, ONE, EMAIL));
+            bookingService.prepareBooking("OX111", day(0), FareClass.ECONOMY_SAVER, ONE, EMAIL));
 
     assertThat(error.code()).isEqualTo(ErrorCode.FLIGHT_NOT_BOOKABLE);
   }
@@ -211,19 +211,19 @@ class BookingConfirmIntegrationTest extends PostgresIntegrationTest {
   void prepareForAnUnknownFlightDateIsFlightNotFound() {
     BookingException error =
         failureOf(() ->
-            bookingService.prepareBooking("AU101", day(4), FareClass.ECONOMY_SAVER, ONE, EMAIL));
+            bookingService.prepareBooking("OX501", day(1), FareClass.ECONOMY_SAVER, ONE, EMAIL));
 
     assertThat(error.code()).isEqualTo(ErrorCode.FLIGHT_NOT_FOUND);
   }
 
   private PreparedBooking prepareSaver(List<PassengerName> passengers) {
     return bookingService.prepareBooking(
-        "AU101", day(1), FareClass.ECONOMY_SAVER, passengers, EMAIL);
+        "OX101", day(1), FareClass.ECONOMY_SAVER, passengers, EMAIL);
   }
 
   private PreparedBooking prepareBusinessDay3(String first, String last) {
     return bookingService.prepareBooking(
-        "AU101", day(3), FareClass.BUSINESS, List.of(new PassengerName(first, last)), EMAIL);
+        "OX101", day(3), FareClass.BUSINESS, List.of(new PassengerName(first, last)), EMAIL);
   }
 
   private static BookingException failureOf(Runnable action) {

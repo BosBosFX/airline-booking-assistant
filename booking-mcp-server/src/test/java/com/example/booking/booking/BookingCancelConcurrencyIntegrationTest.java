@@ -30,7 +30,8 @@ class BookingCancelConcurrencyIntegrationTest extends PostgresIntegrationTest {
 
   private static final int REPETITIONS = 25;
 
-  // Seeded: AU201 day +3, ECONOMY_FLEX (refundable), 2 passengers, total 298.00. 6 of 8 seats left.
+  // Seeded: OX111 day +3, ECONOMY_FLEX (refundable), 2 passengers, total 7100.00. 6 of 8 seats
+  // left.
   private static final String REFERENCE = "R4T8WN";
   private static final String EMAIL = "john.roe@example.com";
 
@@ -51,7 +52,7 @@ class BookingCancelConcurrencyIntegrationTest extends PostgresIntegrationTest {
     assertThat(results)
         .allSatisfy(result -> {
           assertThat(result.stage()).isEqualTo(CancelStage.CANCELLED);
-          assertThat(result.refundAmount().amount()).isEqualByComparingTo("298.00");
+          assertThat(result.refundAmount().amount()).isEqualByComparingTo("7100.00");
         });
     // The booking was cancelled once, the refund recorded once, and the seats given back once.
     assertThat(
@@ -64,8 +65,8 @@ class BookingCancelConcurrencyIntegrationTest extends PostgresIntegrationTest {
                 .param("reference", REFERENCE)
                 .query(BigDecimal.class)
                 .single())
-        .isEqualByComparingTo("298.00");
-    assertThat(seatsAvailable("AU201", 3, FareClass.ECONOMY_FLEX)).isEqualTo(8);
+        .isEqualByComparingTo("7100.00");
+    assertThat(seatsAvailable("OX111", 3, FareClass.ECONOMY_FLEX)).isEqualTo(8);
     // Neither token is left usable: one did the cancel, the other found it done and was spent.
     assertThat(
             jdbc.sql("SELECT count(*) FROM confirmation_token WHERE used_at IS NULL")
@@ -85,7 +86,7 @@ class BookingCancelConcurrencyIntegrationTest extends PostgresIntegrationTest {
 
     assertThat(results.get(0)).isEqualTo(results.get(1));
     assertThat(results.get(0).stage()).isEqualTo(CancelStage.CANCELLED);
-    assertThat(seatsAvailable("AU201", 3, FareClass.ECONOMY_FLEX)).isEqualTo(8);
+    assertThat(seatsAvailable("OX111", 3, FareClass.ECONOMY_FLEX)).isEqualTo(8);
   }
 
   /**

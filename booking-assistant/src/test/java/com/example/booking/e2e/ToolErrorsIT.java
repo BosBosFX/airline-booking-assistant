@@ -26,20 +26,20 @@ class ToolErrorsIT extends RealMcpServerTestBase {
   }
 
   static Stream<Arguments> refusals() {
-    String saverSoldOutDay = today().plusDays(2).toString(); // seed: AU101 Saver is sold out
+    String saverSoldOutDay = today().plusDays(2).toString(); // seed: OX101 Saver is sold out
     return Stream.of(
         Arguments.of(
             "search_flights",
-            Map.of("origin", "AMS", "destination", "XXX", "date", today().plusDays(3).toString()),
+            Map.of("origin", "DXB", "destination", "XXX", "date", today().plusDays(3).toString()),
             "AIRPORT_NOT_SERVED"),
         Arguments.of(
             "search_flights",
-            Map.of("origin", "AMS", "destination", "LHR", "date", today().minusDays(1).toString()),
+            Map.of("origin", "DXB", "destination", "LHR", "date", today().minusDays(1).toString()),
             "VALIDATION_ERROR"),
         Arguments.of(
             "prepare_booking",
             Map.of(
-                "flightNumber", "AU101",
+                "flightNumber", "OX101",
                 "date", saverSoldOutDay,
                 "fareClass", "ECONOMY_SAVER",
                 "passengers", List.of(Map.of("firstName", "Sold", "lastName", "Out")),
@@ -47,7 +47,7 @@ class ToolErrorsIT extends RealMcpServerTestBase {
             "NOT_ENOUGH_SEATS"),
         Arguments.of(
             "get_flight_status",
-            Map.of("flightNumber", "AU101", "date", today().plusDays(90).toString()),
+            Map.of("flightNumber", "OX101", "date", today().plusDays(90).toString()),
             "FLIGHT_NOT_FOUND"),
         Arguments.of(
             "get_booking",
@@ -100,6 +100,6 @@ class ToolErrorsIT extends RealMcpServerTestBase {
     assertThat(results).hasSize(2);
     // Same message for both, and nothing about the real booking (passenger name, flight).
     assertThat(results.get(0)).isEqualTo(results.get(1)).contains("BOOKING_NOT_FOUND");
-    assertThat(results.get(0)).doesNotContain("Doe").doesNotContain("AU101");
+    assertThat(results.get(0)).doesNotContain("Doe").doesNotContain("OX101");
   }
 }

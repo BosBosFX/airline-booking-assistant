@@ -18,8 +18,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 class CancelBookingIntegrationTest extends PostgresIntegrationTest {
 
   private static final String JANE = "jane.doe@example.com";
-  private static final String SAVER = "K7Q2ZP"; // AU101 day +5, non-refundable, 89.00
-  private static final String FLEX = "P9X3LM"; // AU102 day +6, refundable, 159.00
+  private static final String SAVER = "K7Q2ZP"; // OX101 day +5, non-refundable, 2150.00
+  private static final String FLEX = "P9X3LM"; // OX102 day +6, refundable, 3550.00
 
   @Autowired BookingService bookingService;
 
@@ -31,7 +31,7 @@ class CancelBookingIntegrationTest extends PostgresIntegrationTest {
     assertThat(quote.confirmationToken()).hasSize(43);
     assertThat(quote.expiresAt()).isEqualTo(clock.instant().plus(Duration.ofMinutes(10)));
     assertThat(bookingService.getBooking(SAVER, JANE).status()).isEqualTo("CONFIRMED");
-    assertThat(seatsAvailable("AU101", 5, FareClass.ECONOMY_SAVER)).isEqualTo(5);
+    assertThat(seatsAvailable("OX101", 5, FareClass.ECONOMY_SAVER)).isEqualTo(5);
   }
 
   @Test
@@ -48,32 +48,32 @@ class CancelBookingIntegrationTest extends PostgresIntegrationTest {
     BookingView booking = bookingService.getBooking(SAVER, JANE);
     assertThat(booking.status()).isEqualTo("CANCELLED");
     assertThat(booking.refundAmount().amount()).isEqualByComparingTo("0.00");
-    assertThat(seatsAvailable("AU101", 5, FareClass.ECONOMY_SAVER)).isEqualTo(6);
+    assertThat(seatsAvailable("OX101", 5, FareClass.ECONOMY_SAVER)).isEqualTo(6);
   }
 
   @Test
   void cancellingAFlexFareRefundsTheFullPriceAndReleasesTheSeat() {
     CancelResult quote = bookingService.cancelBooking(FLEX, JANE, null);
-    assertThat(quote.refundAmount().amount()).isEqualByComparingTo("159.00");
-    assertThat(seatsAvailable("AU102", 6, FareClass.ECONOMY_FLEX)).isEqualTo(7);
+    assertThat(quote.refundAmount().amount()).isEqualByComparingTo("3550.00");
+    assertThat(seatsAvailable("OX102", 6, FareClass.ECONOMY_FLEX)).isEqualTo(7);
 
     CancelResult done = bookingService.cancelBooking(FLEX, JANE, quote.confirmationToken());
 
-    assertThat(done.refundAmount().amount()).isEqualByComparingTo("159.00");
+    assertThat(done.refundAmount().amount()).isEqualByComparingTo("3550.00");
     assertThat(bookingService.getBooking(FLEX, JANE).refundAmount().amount())
-        .isEqualByComparingTo("159.00");
-    assertThat(seatsAvailable("AU102", 6, FareClass.ECONOMY_FLEX)).isEqualTo(8);
+        .isEqualByComparingTo("3550.00");
+    assertThat(seatsAvailable("OX102", 6, FareClass.ECONOMY_FLEX)).isEqualTo(8);
   }
 
   @Test
   void cancellingATwoPassengerBookingReleasesBothSeats() {
     String email = "john.roe@example.com";
     CancelResult quote = bookingService.cancelBooking("R4T8WN", email, null);
-    assertThat(seatsAvailable("AU201", 3, FareClass.ECONOMY_FLEX)).isEqualTo(6);
+    assertThat(seatsAvailable("OX111", 3, FareClass.ECONOMY_FLEX)).isEqualTo(6);
 
     bookingService.cancelBooking("R4T8WN", email, quote.confirmationToken());
 
-    assertThat(seatsAvailable("AU201", 3, FareClass.ECONOMY_FLEX)).isEqualTo(8);
+    assertThat(seatsAvailable("OX111", 3, FareClass.ECONOMY_FLEX)).isEqualTo(8);
   }
 
   @Test
@@ -84,7 +84,7 @@ class CancelBookingIntegrationTest extends PostgresIntegrationTest {
     CancelResult again = bookingService.cancelBooking(FLEX, JANE, quote.confirmationToken());
 
     assertThat(again).isEqualTo(first);
-    assertThat(seatsAvailable("AU102", 6, FareClass.ECONOMY_FLEX)).isEqualTo(8);
+    assertThat(seatsAvailable("OX102", 6, FareClass.ECONOMY_FLEX)).isEqualTo(8);
   }
 
   @Test
@@ -107,7 +107,7 @@ class CancelBookingIntegrationTest extends PostgresIntegrationTest {
 
     assertThat(error.code()).isEqualTo(ErrorCode.TOKEN_EXPIRED);
     assertThat(bookingService.getBooking(FLEX, JANE).status()).isEqualTo("CONFIRMED");
-    assertThat(seatsAvailable("AU102", 6, FareClass.ECONOMY_FLEX)).isEqualTo(7);
+    assertThat(seatsAvailable("OX102", 6, FareClass.ECONOMY_FLEX)).isEqualTo(7);
   }
 
   @Test
@@ -126,7 +126,7 @@ class CancelBookingIntegrationTest extends PostgresIntegrationTest {
   void aBookTokenCannotCancelABooking() {
     PreparedBooking prepared =
         bookingService.prepareBooking(
-            "AU101",
+            "OX101",
             day(1),
             FareClass.ECONOMY_SAVER,
             List.of(new PassengerName("Jane", "Doe")),
@@ -148,7 +148,7 @@ class CancelBookingIntegrationTest extends PostgresIntegrationTest {
 
   @Test
   void cancelInsideTheCutoffBeforeDepartureIsNotAllowed() {
-    moveClockTo(departureOf("AU101", 5).minus(Duration.ofHours(1)));
+    moveClockTo(departureOf("OX101", 5).minus(Duration.ofHours(1)));
 
     BookingException error = failureOf(() -> bookingService.cancelBooking(SAVER, JANE, null));
 

@@ -1,9 +1,8 @@
 package com.example.booking.flight;
 
-import static com.example.booking.TestData.AMS;
-import static com.example.booking.TestData.AMSTERDAM;
 import static com.example.booking.TestData.CLOCK;
 import static com.example.booking.TestData.DEPARTURE;
+import static com.example.booking.TestData.DXB;
 import static com.example.booking.TestData.LHR;
 import static com.example.booking.TestData.NOW;
 import static com.example.booking.TestData.PROPERTIES;
@@ -21,6 +20,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -48,11 +48,12 @@ class FlightServiceTest {
   }
 
   private void airportsServed() {
-    when(airports.findAll()).thenReturn(List.of(AMS, LHR, new Airport("CDG", AMSTERDAM)));
+    when(airports.findAll())
+        .thenReturn(List.of(DXB, LHR, new Airport("CDG", ZoneId.of("Europe/Paris"))));
   }
 
   private void flightsOnRoute(Flight... found) {
-    when(flights.findOnRouteDepartingOn("AMS", "LHR", DAY)).thenReturn(List.of(found));
+    when(flights.findOnRouteDepartingOn("DXB", "LHR", DAY)).thenReturn(List.of(found));
   }
 
   // --- search ---
@@ -62,19 +63,19 @@ class FlightServiceTest {
     airportsServed();
     flightsOnRoute(flight());
     when(fares.findByFlightIdIn(List.of(1L)))
-        .thenReturn(List.of(fare(FareClass.ECONOMY_SAVER, "89.00", 6)));
+        .thenReturn(List.of(fare(FareClass.ECONOMY_SAVER, "2150.00", 6)));
 
-    FlightSearchResult result = service.search("ams", "lhr", "2026-12-20", 2);
+    FlightSearchResult result = service.search("dxb", "lhr", "2026-12-20", 2);
 
-    assertThat(result.origin()).isEqualTo("AMS");
+    assertThat(result.origin()).isEqualTo("DXB");
     assertThat(result.passengers()).isEqualTo(2);
     FlightOffer offer = result.flights().get(0);
-    assertThat(offer.departureTime().toString()).isEqualTo("2026-12-20T08:30+01:00");
-    assertThat(offer.arrivalTime().toString()).isEqualTo("2026-12-20T08:45Z");
-    assertThat(offer.durationMinutes()).isEqualTo(75);
+    assertThat(offer.departureTime().toString()).isEqualTo("2026-12-20T14:30+04:00");
+    assertThat(offer.arrivalTime().toString()).isEqualTo("2026-12-20T18:10Z");
+    assertThat(offer.durationMinutes()).isEqualTo(460);
     FareOffer fareOffer = offer.fares().get(0);
-    assertThat(fareOffer.pricePerPassenger().amount()).isEqualByComparingTo("89.00");
-    assertThat(fareOffer.totalPrice().amount()).isEqualByComparingTo("178.00");
+    assertThat(fareOffer.pricePerPassenger().amount()).isEqualByComparingTo("2150.00");
+    assertThat(fareOffer.totalPrice().amount()).isEqualByComparingTo("4300.00");
   }
 
   @Test
@@ -84,9 +85,10 @@ class FlightServiceTest {
     when(fares.findByFlightIdIn(List.of(1L)))
         .thenReturn(
             List.of(
-                fare(FareClass.BUSINESS, "329.00", 1), fare(FareClass.ECONOMY_SAVER, "89.00", 6)));
+                fare(FareClass.BUSINESS, "10950.00", 1),
+                fare(FareClass.ECONOMY_SAVER, "2150.00", 6)));
 
-    FlightSearchResult result = service.search("AMS", "LHR", "2026-12-20", 2);
+    FlightSearchResult result = service.search("DXB", "LHR", "2026-12-20", 2);
 
     assertThat(result.flights().get(0).fares())
         .extracting(FareOffer::fareClass)
@@ -100,11 +102,11 @@ class FlightServiceTest {
     when(fares.findByFlightIdIn(List.of(1L)))
         .thenReturn(
             List.of(
-                fare(FareClass.BUSINESS, "329.00", 4),
-                fare(FareClass.ECONOMY_SAVER, "89.00", 6),
-                fare(FareClass.ECONOMY_FLEX, "159.00", 8)));
+                fare(FareClass.BUSINESS, "10950.00", 4),
+                fare(FareClass.ECONOMY_SAVER, "2150.00", 6),
+                fare(FareClass.ECONOMY_FLEX, "3550.00", 8)));
 
-    FlightSearchResult result = service.search("AMS", "LHR", "2026-12-20", null);
+    FlightSearchResult result = service.search("DXB", "LHR", "2026-12-20", null);
 
     assertThat(result.flights().get(0).fares())
         .extracting(FareOffer::fareClass)
@@ -116,7 +118,7 @@ class FlightServiceTest {
     airportsServed();
     flightsOnRoute();
 
-    assertThat(service.search("AMS", "LHR", "2026-12-20", null).passengers()).isEqualTo(1);
+    assertThat(service.search("DXB", "LHR", "2026-12-20", null).passengers()).isEqualTo(1);
   }
 
   @Test
@@ -124,9 +126,9 @@ class FlightServiceTest {
     airportsServed();
     flightsOnRoute(flight());
     when(fares.findByFlightIdIn(List.of(1L)))
-        .thenReturn(List.of(fare(FareClass.ECONOMY_SAVER, "89.00", 0)));
+        .thenReturn(List.of(fare(FareClass.ECONOMY_SAVER, "2150.00", 0)));
 
-    assertThat(service.search("AMS", "LHR", "2026-12-20", 1).flights()).isEmpty();
+    assertThat(service.search("DXB", "LHR", "2026-12-20", 1).flights()).isEmpty();
   }
 
   @Test
@@ -136,7 +138,7 @@ class FlightServiceTest {
     Flight cancelled = flight(DEPARTURE, "CANCELLED");
     flightsOnRoute(cancelled, flight(insideCutoff, "SCHEDULED"));
 
-    assertThat(service.search("AMS", "LHR", "2026-12-20", 1).flights()).isEmpty();
+    assertThat(service.search("DXB", "LHR", "2026-12-20", 1).flights()).isEmpty();
   }
 
   @Test
@@ -144,9 +146,9 @@ class FlightServiceTest {
     airportsServed();
     flightsOnRoute(flight(DEPARTURE, "DELAYED"));
     when(fares.findByFlightIdIn(List.of(1L)))
-        .thenReturn(List.of(fare(FareClass.ECONOMY_FLEX, "159.00", 8)));
+        .thenReturn(List.of(fare(FareClass.ECONOMY_FLEX, "3550.00", 8)));
 
-    assertThat(service.search("AMS", "LHR", "2026-12-20", 1).flights())
+    assertThat(service.search("DXB", "LHR", "2026-12-20", 1).flights())
         .extracting(FlightOffer::status)
         .containsExactly("DELAYED");
   }
@@ -156,16 +158,16 @@ class FlightServiceTest {
     airportsServed();
     List<Flight> many = new ArrayList<>();
     for (int i = 1; i <= 12; i++) {
-      many.add(flight(i, "AU" + i, DEPARTURE, "SCHEDULED", 0));
+      many.add(flight(i, "OX" + i, DEPARTURE, "SCHEDULED", 0));
     }
-    when(flights.findOnRouteDepartingOn("AMS", "LHR", DAY)).thenReturn(many);
+    when(flights.findOnRouteDepartingOn("DXB", "LHR", DAY)).thenReturn(many);
     when(fares.findByFlightIdIn(any()))
         .thenAnswer(call -> {
           List<Long> ids = call.getArgument(0);
           return ids.stream().map(id -> saverOn(many.get(id.intValue() - 1), 5)).toList();
         });
 
-    assertThat(service.search("AMS", "LHR", "2026-12-20", 1).flights()).hasSize(10);
+    assertThat(service.search("DXB", "LHR", "2026-12-20", 1).flights()).hasSize(10);
   }
 
   @Test
@@ -173,9 +175,9 @@ class FlightServiceTest {
     airportsServed();
     List<Flight> twelve = new ArrayList<>();
     for (int i = 1; i <= 12; i++) {
-      twelve.add(flight(i, "AU" + i, DEPARTURE, "SCHEDULED", 0));
+      twelve.add(flight(i, "OX" + i, DEPARTURE, "SCHEDULED", 0));
     }
-    when(flights.findOnRouteDepartingOn("AMS", "LHR", DAY)).thenReturn(twelve);
+    when(flights.findOnRouteDepartingOn("DXB", "LHR", DAY)).thenReturn(twelve);
     // The first 3 flights are sold out, the other 9 have seats.
     when(fares.findByFlightIdIn(any()))
         .thenAnswer(call -> {
@@ -185,76 +187,76 @@ class FlightServiceTest {
               .toList();
         });
 
-    assertThat(service.search("AMS", "LHR", "2026-12-20", 1).flights()).hasSize(9);
+    assertThat(service.search("DXB", "LHR", "2026-12-20", 1).flights()).hasSize(9);
   }
 
   @Test
   void searchWithUnknownAirportListsTheServedOnes() {
     airportsServed();
 
-    assertThatThrownBy(() -> service.search("AMS", "XYZ", "2026-12-20", 1))
+    assertThatThrownBy(() -> service.search("DXB", "XYZ", "2026-12-20", 1))
         .isInstanceOfSatisfying(
             BookingException.class,
             e -> {
               assertThat(e.code()).isEqualTo(ErrorCode.AIRPORT_NOT_SERVED);
-              assertThat(e.getMessage()).contains("XYZ").contains("AMS, CDG, LHR");
+              assertThat(e.getMessage()).contains("XYZ", "Oases Airlines", "CDG, DXB, LHR");
             });
   }
 
   @Test
   void searchRejectsSameOriginAndDestination() {
-    assertValidationError(() -> service.search("AMS", "ams", "2026-12-20", 1), "different");
+    assertValidationError(() -> service.search("DXB", "dxb", "2026-12-20", 1), "different");
   }
 
   @Test
   void searchRejectsMalformedAirportCodesAndDates() {
-    assertValidationError(() -> service.search("AMSX", "LHR", "2026-12-20", 1), "origin");
-    assertValidationError(() -> service.search("AMS", "L1R", "2026-12-20", 1), "destination");
-    assertValidationError(() -> service.search("AMS", "LHR", "20-12-2026", 1), "date");
-    assertValidationError(() -> service.search("AMS", "LHR", null, 1), "date");
+    assertValidationError(() -> service.search("DXBX", "LHR", "2026-12-20", 1), "origin");
+    assertValidationError(() -> service.search("DXB", "L1R", "2026-12-20", 1), "destination");
+    assertValidationError(() -> service.search("DXB", "LHR", "20-12-2026", 1), "date");
+    assertValidationError(() -> service.search("DXB", "LHR", null, 1), "date");
   }
 
   @Test
   void searchRejectsPassengerCountsOutsideOneToMax() {
-    assertValidationError(() -> service.search("AMS", "LHR", "2026-12-20", 0), "passengers");
-    assertValidationError(() -> service.search("AMS", "LHR", "2026-12-20", 7), "passengers");
+    assertValidationError(() -> service.search("DXB", "LHR", "2026-12-20", 0), "passengers");
+    assertValidationError(() -> service.search("DXB", "LHR", "2026-12-20", 7), "passengers");
   }
 
   @Test
   void searchRejectsAPastDateButAcceptsTodayInTheOriginsLocalTime() {
     airportsServed();
-    // 23:30 UTC on 12 Dec is already 13 Dec in Amsterdam.
+    // 23:30 UTC on 12 Dec is already 13 Dec in Dubai.
     Clock lateEvening = Clock.fixed(Instant.parse("2026-12-12T23:30:00Z"), ZoneOffset.UTC);
     FlightService late = new FlightService(airports, flights, fares, PROPERTIES, lateEvening);
-    when(flights.findOnRouteDepartingOn("AMS", "LHR", LocalDate.of(2026, 12, 13)))
+    when(flights.findOnRouteDepartingOn("DXB", "LHR", LocalDate.of(2026, 12, 13)))
         .thenReturn(List.of());
 
-    assertValidationError(() -> late.search("AMS", "LHR", "2026-12-12", 1), "past");
-    assertThat(late.search("AMS", "LHR", "2026-12-13", 1).flights()).isEmpty();
+    assertValidationError(() -> late.search("DXB", "LHR", "2026-12-12", 1), "past");
+    assertThat(late.search("DXB", "LHR", "2026-12-13", 1).flights()).isEmpty();
   }
 
   // --- status ---
 
   @Test
   void statusAddsTheDelayToEstimatedTimes() {
-    Flight delayed = flight(1L, "AU101", DEPARTURE, "DELAYED", 45);
-    when(flights.findByNumberDepartingOn("AU101", DAY)).thenReturn(Optional.of(delayed));
+    Flight delayed = flight(1L, "OX101", DEPARTURE, "DELAYED", 45);
+    when(flights.findByNumberDepartingOn("OX101", DAY)).thenReturn(Optional.of(delayed));
 
-    FlightStatus status = service.status("au101", "2026-12-20");
+    FlightStatus status = service.status("ox101", "2026-12-20");
 
     assertThat(status.status()).isEqualTo("DELAYED");
     assertThat(status.delayMinutes()).isEqualTo(45);
-    assertThat(status.scheduledDeparture().toString()).isEqualTo("2026-12-20T08:30+01:00");
-    assertThat(status.estimatedDeparture().toString()).isEqualTo("2026-12-20T09:15+01:00");
-    assertThat(status.scheduledArrival().toString()).isEqualTo("2026-12-20T08:45Z");
-    assertThat(status.estimatedArrival().toString()).isEqualTo("2026-12-20T09:30Z");
+    assertThat(status.scheduledDeparture().toString()).isEqualTo("2026-12-20T14:30+04:00");
+    assertThat(status.estimatedDeparture().toString()).isEqualTo("2026-12-20T15:15+04:00");
+    assertThat(status.scheduledArrival().toString()).isEqualTo("2026-12-20T18:10Z");
+    assertThat(status.estimatedArrival().toString()).isEqualTo("2026-12-20T18:55Z");
   }
 
   @Test
   void statusOfAnUnknownFlightIsFlightNotFound() {
-    when(flights.findByNumberDepartingOn("AU999", DAY)).thenReturn(Optional.empty());
+    when(flights.findByNumberDepartingOn("OX999", DAY)).thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> service.status("AU999", "2026-12-20"))
+    assertThatThrownBy(() -> service.status("OX999", "2026-12-20"))
         .isInstanceOfSatisfying(
             BookingException.class,
             e -> assertThat(e.code()).isEqualTo(ErrorCode.FLIGHT_NOT_FOUND));
@@ -263,7 +265,8 @@ class FlightServiceTest {
   @Test
   void statusRejectsMalformedFlightNumbers() {
     assertValidationError(() -> service.status("XX101", "2026-12-20"), "flightNumber");
-    assertValidationError(() -> service.status("AU", "2026-12-20"), "flightNumber");
+    assertValidationError(() -> service.status("AU101", "2026-12-20"), "OX101");
+    assertValidationError(() -> service.status("OX", "2026-12-20"), "flightNumber");
   }
 
   // --- bookable, cutoff, seats ---
@@ -316,7 +319,7 @@ class FlightServiceTest {
   @Test
   void findFareLooksUpTheFareOfThatFlightAndClass() {
     Flight flight = flight();
-    Fare business = fare(flight, FareClass.BUSINESS, "329.00", 4);
+    Fare business = fare(flight, FareClass.BUSINESS, "10950.00", 4);
     when(fares.findByFlightAndFareClass(flight, FareClass.BUSINESS))
         .thenReturn(Optional.of(business));
 
@@ -333,9 +336,9 @@ class FlightServiceTest {
 
   @Test
   void findFlightOfAnUnknownNumberAndDateIsFlightNotFound() {
-    when(flights.findByNumberDepartingOn("AU999", DAY)).thenReturn(Optional.empty());
+    when(flights.findByNumberDepartingOn("OX999", DAY)).thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> service.findFlight("AU999", DAY))
+    assertThatThrownBy(() -> service.findFlight("OX999", DAY))
         .isInstanceOfSatisfying(
             BookingException.class,
             e -> assertThat(e.code()).isEqualTo(ErrorCode.FLIGHT_NOT_FOUND));

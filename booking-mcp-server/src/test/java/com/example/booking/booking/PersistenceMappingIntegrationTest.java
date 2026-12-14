@@ -84,7 +84,7 @@ class PersistenceMappingIntegrationTest extends PostgresIntegrationTest {
                 .map(b -> List.of(b.getReference(), b.getCurrency()))
                 .orElseThrow());
 
-    assertThat(found).containsExactly("ABC234", "EUR");
+    assertThat(found).containsExactly("ABC234", "AED");
     assertThat(bookings.existsByReference("ABC234")).isTrue();
     assertThat(bookings.existsByReference("ABC235")).isFalse();
   }
@@ -134,7 +134,7 @@ class PersistenceMappingIntegrationTest extends PostgresIntegrationTest {
     var reloaded = transaction.execute(status -> bookings.findById(id).orElseThrow());
 
     assertThat(reloaded.getPassengerCount()).isEqualTo(6);
-    assertThat(reloaded.getTotalAmount()).isEqualByComparingTo("89.00");
+    assertThat(reloaded.getTotalAmount()).isEqualByComparingTo("2150.00");
     assertThat(reloaded.getRefundAmount()).isEqualByComparingTo("477.00");
     assertThat(reloaded.getStatus()).isEqualTo("CANCELLED");
     // The assertions above only mean something if the columns really are smallint.
@@ -148,12 +148,12 @@ class PersistenceMappingIntegrationTest extends PostgresIntegrationTest {
     String token = "book-token-for-the-mapping-test-0001";
     List<PassengerName> passengers =
         List.of(new PassengerName("Zoë", "O'Brien-Müller"), new PassengerName("Ada", "Lovelace"));
-    long fareId = fareId("AU101", 1, FareClass.ECONOMY_SAVER);
+    long fareId = fareId("OX101", 1, FareClass.ECONOMY_SAVER);
     Instant created = Instant.parse("2026-12-12T10:00:00.5Z");
     Instant expires = Instant.parse("2026-12-12T10:10:00.5Z");
     tokens.save(
         ConfirmationToken.forBooking(
-            token, fareId, EMAIL, passengers, new BigDecimal("178.00"), "EUR", created, expires));
+            token, fareId, EMAIL, passengers, new BigDecimal("4300.00"), "AED", created, expires));
 
     ConfirmationToken reloaded =
         transaction.execute(status -> tokens.findById(token).orElseThrow());
@@ -163,7 +163,7 @@ class PersistenceMappingIntegrationTest extends PostgresIntegrationTest {
     assertThat(reloaded.getPassengerCount()).isEqualTo(2);
     assertThat(reloaded.getFareId()).isEqualTo(fareId);
     assertThat(reloaded.getContactEmail()).isEqualTo(EMAIL);
-    assertThat(reloaded.getQuotedAmount()).isEqualByComparingTo("178.00");
+    assertThat(reloaded.getQuotedAmount()).isEqualByComparingTo("4300.00");
     assertThat(reloaded.getCreatedAt()).isEqualTo(created);
     assertThat(reloaded.getExpiresAt()).isEqualTo(expires);
     assertThat(reloaded.getBookingId()).isNull();
@@ -202,7 +202,7 @@ class PersistenceMappingIntegrationTest extends PostgresIntegrationTest {
             token,
             bookingId,
             new BigDecimal("0.00"),
-            "EUR",
+            "AED",
             Instant.parse("2026-12-12T10:00:00Z"),
             Instant.parse("2026-12-12T10:10:00Z")));
 
@@ -236,11 +236,11 @@ class PersistenceMappingIntegrationTest extends PostgresIntegrationTest {
     tokens.save(
         ConfirmationToken.forBooking(
             token,
-            fareId("AU101", 1, FareClass.ECONOMY_SAVER),
+            fareId("OX101", 1, FareClass.ECONOMY_SAVER),
             EMAIL,
             List.of(new PassengerName("Ada", "Lee")),
-            new BigDecimal("89.00"),
-            "EUR",
+            new BigDecimal("2150.00"),
+            "AED",
             Instant.parse("2026-12-12T10:00:00Z"),
             Instant.parse("2026-12-12T10:10:00Z")));
     Instant usedAt = Instant.parse("2026-12-12T10:05:00.25Z");
@@ -255,12 +255,13 @@ class PersistenceMappingIntegrationTest extends PostgresIntegrationTest {
   }
 
   private long saveBooking(String reference, Instant createdAt, List<PassengerName> names) {
-    long fareId = fareId("AU101", 1, FareClass.ECONOMY_SAVER);
+    long fareId = fareId("OX101", 1, FareClass.ECONOMY_SAVER);
     return transaction.execute(status -> {
       Fare fare = entityManager.getReference(Fare.class, fareId);
       return bookings
           .save(
-              new Booking(reference, fare, EMAIL, new BigDecimal("89.00"), "EUR", createdAt, names))
+              new Booking(
+                  reference, fare, EMAIL, new BigDecimal("2150.00"), "AED", createdAt, names))
           .getId();
     });
   }

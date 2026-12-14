@@ -81,15 +81,15 @@ class RealStackIT extends RealMcpServerTestBase {
             JSON.writeValueAsString(
                 Map.of(
                     "flightNumber",
-                    "AU101",
+                    "OX101",
                     "date",
                     LocalDate.now(ZoneOffset.UTC).plusDays(1).toString())))
-        .thenReply("AU101 is on time.");
+        .thenReply("OX101 is on time.");
 
     MvcResult started =
         mockMvc
             .perform(
-                chatStream(UUID.randomUUID().toString(), "Is AU101 on time tomorrow?")
+                chatStream(UUID.randomUUID().toString(), "Is OX101 on time tomorrow?")
                     .header("X-Correlation-Id", "stream-e2e-77"))
             .andExpect(request().asyncStarted())
             .andReturn();

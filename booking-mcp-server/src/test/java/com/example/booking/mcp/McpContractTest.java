@@ -111,6 +111,52 @@ class McpContractTest extends PostgresIntegrationTest {
   }
 
   @Test
+  void searchFlightsDescriptionSaysEveryFlightStartsOrEndsInDubai() {
+    // Without it the model searches London to Mumbai and tells the user there is no flight.
+    assertThat(toolNamed("search_flights").description())
+        .contains(
+            "Oases Airlines",
+            "starts or ends in Dubai (DXB)",
+            "offer to search the two flights via DXB",
+            "two separate bookings");
+    Map<String, Object> properties =
+        (Map<String, Object>) toolNamed("search_flights").inputSchema().get("properties");
+    assertThat(properties.get("origin").toString()).contains("e.g. DXB");
+  }
+
+  @Test
+  void flightNumberParametersGiveOx101AsTheExample() {
+    for (String tool : List.of("get_flight_status", "prepare_booking")) {
+      Map<String, Object> properties =
+          (Map<String, Object>) toolNamed(tool).inputSchema().get("properties");
+      assertThat(properties.get("flightNumber").toString()).as(tool).contains("e.g. OX101");
+    }
+    assertThat(toolNamed("get_flight_status").description()).contains("Oases Airlines flight");
+  }
+
+  @Test
+  void supportTicketDescriptionNamesTheCarrier() {
+    assertThat(toolNamed("create_support_ticket").description())
+        .contains("Oases Airlines support team");
+  }
+
+  @Test
+  void theServerIntroducesItselfAsOasesBooking() {
+    assertThat(client.getServerInfo().name()).isEqualTo("oases-booking");
+  }
+
+  @Test
+  void aFlightNumberOfTheOldCarrierIsAValidationErrorWithAnExample() {
+    CallToolResult result =
+        call("get_flight_status", Map.of("flightNumber", "AU101", "date", day(1)));
+
+    assertThat(result.isError()).isTrue();
+    assertThat(parse(result).path("error").path("code").asString()).isEqualTo("VALIDATION_ERROR");
+    assertThat(parse(result).path("error").path("message").asString())
+        .isEqualTo("flightNumber must look like OX101");
+  }
+
+  @Test
   void prepareBookingDescriptionSaysToAskForMissingDetailsFirst() {
     assertThat(toolNamed("prepare_booking").description())
         .contains("Every parameter is required", "ask the user for any missing detail");
@@ -223,17 +269,17 @@ class McpContractTest extends PostgresIntegrationTest {
     CallToolResult search =
         call(
             "search_flights",
-            Map.of("origin", "AMS", "destination", "LHR", "date", day(1), "passengers", 1));
+            Map.of("origin", "DXB", "destination", "LHR", "date", day(1), "passengers", 1));
     assertThat(search.isError()).isFalse();
     JsonNode flight = parse(search).path("flights").get(0);
-    assertThat(flight.path("flightNumber").asString()).isEqualTo("AU101");
+    assertThat(flight.path("flightNumber").asString()).isEqualTo("OX101");
     assertThat(flight.path("fares")).hasSize(3);
 
     CallToolResult prepare =
         call(
             "prepare_booking",
             Map.of(
-                "flightNumber", "AU101",
+                "flightNumber", "OX101",
                 "date", day(1),
                 "fareClass", "ECONOMY_FLEX",
                 "passengers", List.of(Map.of("firstName", "Ada", "lastName", "Lovelace")),
@@ -243,7 +289,7 @@ class McpContractTest extends PostgresIntegrationTest {
     String token = prepared.path("confirmationToken").asString();
     assertThat(token).hasSizeGreaterThanOrEqualTo(20);
     assertThat(prepared.path("summary").path("totalPrice").path("amount").decimalValue())
-        .isEqualByComparingTo("159.00");
+        .isEqualByComparingTo("3550.00");
     assertThat(prepared.path("summary").path("contactEmail").asString())
         .isEqualTo("ada@example.com");
 

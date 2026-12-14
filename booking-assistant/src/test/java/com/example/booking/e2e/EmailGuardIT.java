@@ -27,7 +27,7 @@ class EmailGuardIT extends RealMcpServerTestBase {
     return json(
         Map.of(
             "flightNumber",
-            "AU101",
+            "OX101",
             "date",
             LocalDate.now(ZoneOffset.UTC).plusDays(21).toString(),
             "fareClass",
@@ -47,7 +47,7 @@ class EmailGuardIT extends RealMcpServerTestBase {
         .thenReply("What is your contact email?");
 
     // The user wrote no email, so the one in the call came from the model.
-    chat(conversation, "Book AU101 Flex for Ada Lovelace", "email-guard-1");
+    chat(conversation, "Book OX101 Flex for Ada Lovelace", "email-guard-1");
 
     assertThat(rawToolResults(model.lastPrompt()))
         .singleElement()
@@ -109,7 +109,7 @@ class EmailGuardIT extends RealMcpServerTestBase {
         .thenCallTool("call-1", "prepare_booking", prepareArguments(email))
         .thenReply("What is your contact email?");
 
-    stream(conversation, "Book AU101 Flex for Ada Lovelace");
+    stream(conversation, "Book OX101 Flex for Ada Lovelace");
 
     assertThat(rawToolResults(model.lastPrompt()))
         .singleElement()

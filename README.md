@@ -4,7 +4,9 @@
 
 Independent demo project, not affiliated with any airline.
 
-**Aurora Air (AU)** is a made-up airline. Every flight, price, policy and person in this repo is fictional. This is an MVP demo, not production software. It has no real users.
+**Oases Airlines (OX)** is a made-up airline with a hub in Dubai (DXB) and fares in AED. Every flight, price, policy and person in this repo is fictional, and `OX` is used only as a fictional code (ADR 0013). Airports and cities are real; the schedule and the fares are invented. This is an MVP demo, not production software. It has no real users.
+
+The demo network is hub and spoke: DXB and 12 other airports (LHR, CDG, FRA, CAI, RUH, BOM, DEL, BKK, SIN, SYD, JFK, JNB). Every flight starts or ends in Dubai, so there is no flight from London to Mumbai; that trip is two separate bookings (the assistant says so). The schedule and prices are in [docs/db-schema.md](docs/db-schema.md) section 3.
 
 ## What it is
 
@@ -19,7 +21,7 @@ It is two Spring Boot apps, one Postgres and a small web page (React behind ngin
 
 | Part | Role | Who can reach it |
 |---|---|---|
-| `frontend` | Landing page for Aurora Air with the assistant as a chat widget. nginx serves the files and forwards `/api/chat`, `/api/chat/stream` and `/api/health` to the assistant | Compose publishes it on `127.0.0.1:3000` only (no login; nginx limits the chat per IP, see [Rate limit](#rate-limit)) |
+| `frontend` | Landing page for Oases Airlines with the assistant as a chat widget. nginx serves the files and forwards `/api/chat`, `/api/chat/stream` and `/api/health` to the assistant | Compose publishes it on `127.0.0.1:3000` only (no login; nginx limits the chat per IP, see [Rate limit](#rate-limit)) |
 | `booking-assistant` | Chat API, conversation memory, RAG, MCP client | Public app, port 8080. Compose publishes it on `127.0.0.1` only (no login, and no rate limit on this port: the limit is in nginx) |
 | `booking-mcp-server` | Owns flights and bookings, applies the booking rules, stores support tickets, exposes 8 MCP tools. MCP only: no REST API, no Swagger | Private network, needs an `X-API-Key` header |
 | Postgres 18 + pgvector | One database `airline`, schema `booking` and schema `assistant`, one DB user per app | Published on `127.0.0.1:5432` only (local tools) |
@@ -73,7 +75,7 @@ make ingest    # loads the policy documents into the vector store
 curl -s http://localhost:8080/api/health
 ```
 
-Then open http://localhost:3000 and click the "Ask" bubble. The ports are all published on `127.0.0.1` only, so only your machine can reach them:
+Then open http://localhost:3000 and click the "Assistant" bubble (bottom right). The ports are all published on `127.0.0.1` only, so only your machine can reach them:
 
 | URL | What |
 |---|---|
@@ -82,7 +84,7 @@ Then open http://localhost:3000 and click the "Ask" bubble. The ports are all pu
 | http://localhost:8081/mcp | The MCP server (MCP Inspector, needs `X-API-Key`) |
 | `localhost:5432` | Postgres, database `airline` (psql or a GUI tool such as DBeaver) |
 | http://localhost:5050 | pgAdmin, already connected to the `airline` database (no pgAdmin login; Postgres asks for `POSTGRES_PASSWORD`) |
-| http://localhost:3001 | Grafana (container `otel-lgtm`): the "Aurora Air assistant (demo)" dashboard, the traces and the logs. No login (anonymous admin, loopback only). See [Observability](#observability). The image is about 960 MB to pull (3.8 GB on disk) and the container used about 830 MiB after warm-up; telemetry is lost on `make down` |
+| http://localhost:3001 | Grafana (container `otel-lgtm`): the "Oases Airlines assistant (demo)" dashboard, the traces and the logs. No login (anonymous admin, loopback only). See [Observability](#observability). The image is about 960 MB to pull (3.8 GB on disk) and the container used about 830 MiB after warm-up; telemetry is lost on `make down` |
 
 `make up` does not need Node: the frontend is built inside Docker. Node is only needed for `make test` and for local frontend work.
 
@@ -113,8 +115,10 @@ Good to know:
 - Values in `.env` must not contain spaces, quotes or `#`. `make ingest` reads `ADMIN_API_KEY` with `grep`.
 - The two DB passwords are used once, when the database is created. After changing them, run `make reset` (this deletes the data).
 - The demo data is created relative to the day the database was created (flights from today to +30 days). Run `make reset` before a demo.
+- "Today" is the UTC date, for the seed and for the assistant's prompt. Between 00:00 and 04:00 Dubai time that is still yesterday in Dubai, so a search from Dubai for "today" fails. Run the demo and `make reset` during Dubai daytime (ADR 0013, item 9).
+- After pulling the Oases Airlines change (ADR 0013), run `make reset` once: the new migration `V4` deletes the old Aurora Air seed (and every booking in schema `booking`), and the reset also empties the conversations and the vector store.
 - After changing `.env` for a running stack, run `make up` again so the containers get the new values.
-- To look at the database, connect to `localhost:5432`, database `airline`, as `booking_app` or `assistant_app` (each sees its own schema) or as `postgres` (everything), with the passwords from `.env`. Without a local client: `docker compose exec postgres psql -U postgres -d airline`, or pgAdmin on http://localhost:5050. pgAdmin needs about 30 seconds after its first start before the page loads; open the server "Aurora Air (airline)" and enter `POSTGRES_PASSWORD` from `.env` (tick "Save Password" to keep it in the pgAdmin volume).
+- To look at the database, connect to `localhost:5432`, database `airline`, as `booking_app` or `assistant_app` (each sees its own schema) or as `postgres` (everything), with the passwords from `.env`. Without a local client: `docker compose exec postgres psql -U postgres -d airline`, or pgAdmin on http://localhost:5050. pgAdmin needs about 30 seconds after its first start before the page loads; open the server "Oases Airlines (airline)" and enter `POSTGRES_PASSWORD` from `.env` (tick "Save Password" to keep it in the pgAdmin volume).
 
 ## Environment variables
 
@@ -136,7 +140,7 @@ These are only for running an app outside compose, for example `./mvnw -pl booki
 
 ## The web UI
 
-Open http://localhost:3000. It is a landing page for the fictional Aurora Air with a floating chat widget (the "Ask" bubble, bottom right). The page says that it is an independent demo.
+Open http://localhost:3000. It is a landing page for the fictional Oases Airlines with a floating chat widget (the "Assistant" bubble, bottom right). The page says that it is an independent demo.
 
 - **Streamed replies.** The widget calls `POST /api/chat/stream` with `fetch` and shows the text as the tokens arrive. A Stop button cancels the reply.
 - **Markdown subset.** Replies can have bold, italic, lists, code and line breaks. Nothing else becomes an element: links are not clickable (only their text shows) and raw HTML is shown as plain text. Details: [docs/ui.md](docs/ui.md) section 4.
@@ -145,7 +149,7 @@ Open http://localhost:3000. It is a landing page for the fictional Aurora Air wi
 - **Starter suggestions.** The empty widget offers three example questions. A click fills the text box; it does not send, so you can edit first.
 - **Debug toggle.** "Show debug info" shows the correlation id under each reply. Search for that id in `make logs` to follow the request through both apps.
 - **New conversation.** Starts again with a new conversation id.
-- **What the browser stores.** Only the conversation id, in `localStorage` (`aurora.conversationId`). The messages are not stored: after a reload the list is empty, but the server still has the conversation until it expires (7 days after its first message) and the widget says so.
+- **What the browser stores.** Only the conversation id, in `localStorage` (`oases.conversationId`; an old `aurora.conversationId` is ignored). The messages are not stored: after a reload the list is empty, but the server still has the conversation until it expires (7 days after its first message) and the widget says so.
 
 The browser talks only to nginx on port 3000. nginx forwards `/api/chat`, `/api/chat/stream` and `/api/health` to the assistant, so the page and the API share one origin and the assistant has no CORS setup. The contract is [docs/ui.md](docs/ui.md); the decision is [ADR 0010](docs/adr/0010-spa-frontend.md).
 
@@ -172,7 +176,7 @@ CID=$(uuidgen)   # or, without uuidgen: CID=$(cat /proc/sys/kernel/random/uuid)
 ```bash
 curl -sS -X POST http://localhost:8080/api/chat \
   -H 'Content-Type: application/json' \
-  -d "{\"conversationId\":\"$CID\",\"message\":\"Which flights go from Amsterdam to London tomorrow?\"}"
+  -d "{\"conversationId\":\"$CID\",\"message\":\"Which flights go from Dubai to London tomorrow?\"}"
 ```
 
 Response shape:
@@ -204,12 +208,12 @@ Use the same `CID` for all three messages. The booking is made only by the third
 ```bash
 # 1. Ask for a flight
 curl -sS -X POST http://localhost:8080/api/chat -H 'Content-Type: application/json' \
-  -d "{\"conversationId\":\"$CID\",\"message\":\"Find flights from Amsterdam to London tomorrow for one adult\"}"
+  -d "{\"conversationId\":\"$CID\",\"message\":\"Find flights from Dubai to London tomorrow for one adult\"}"
 
 # 2. Choose one. The assistant prepares the booking and shows a summary and a yes or no question.
 #    The summary shows the contact email and the assistant asks you to check it. Nothing is booked yet.
 curl -sS -X POST http://localhost:8080/api/chat -H 'Content-Type: application/json' \
-  -d "{\"conversationId\":\"$CID\",\"message\":\"Book the Economy Saver on AU101 for Ada Lovelace, email ada.lovelace@example.com\"}"
+  -d "{\"conversationId\":\"$CID\",\"message\":\"Book the Economy Saver on OX101 for Ada Lovelace, email ada.lovelace@example.com\"}"
 
 # 3. The user's yes must come in its own message. The reply contains the booking reference.
 curl -sS -X POST http://localhost:8080/api/chat -H 'Content-Type: application/json' \
@@ -359,7 +363,7 @@ select aggregate_id, event_type, published_at from booking.outbox_event order by
 
 ## Observability
 
-`make up` also starts one container, `otel-lgtm` (Grafana with Tempo for traces, Prometheus for metrics and Loki for logs, in one image). Both apps send their traces, metrics and logs to it with OpenTelemetry. Open http://localhost:3001: there is no login, and the home page is the dashboard "Aurora Air assistant (demo)". The decision is [ADR 0012](docs/adr/0012-opentelemetry.md); the details are in [docs/architecture.md](docs/architecture.md) section 9.
+`make up` also starts one container, `otel-lgtm` (Grafana with Tempo for traces, Prometheus for metrics and Loki for logs, in one image). Both apps send their traces, metrics and logs to it with OpenTelemetry. Open http://localhost:3001: there is no login, and the home page is the dashboard "Oases Airlines assistant (demo)". The decision is [ADR 0012](docs/adr/0012-opentelemetry.md); the details are in [docs/architecture.md](docs/architecture.md) section 9.
 
 What you see:
 
@@ -387,7 +391,7 @@ Limits, honestly:
 - Size: about 960 MB to pull and 3.8 GB on disk. On Docker Desktop after warm-up (no model traffic, logs on) the stack used about 2.1 GiB, of which `otel-lgtm` about 830 MiB (about 1 GiB at its start-up peak). One snapshot on one machine, not a benchmark.
 - Grafana is an anonymous admin, which is why its port is on `127.0.0.1` only. Do not publish it.
 - Offline, Grafana tries to download plugins at start and logs errors; Grafana, Tempo and Prometheus still work. Adding `GF_PLUGINS_PREINSTALL_DISABLED=true` to the `otel-lgtm` service in `docker-compose.yml` stops that (not set).
-- After editing `infra/grafana/aurora-booking.json`, run `docker compose restart otel-lgtm` (this keeps the telemetry; `up --force-recreate` loses it).
+- After editing `infra/grafana/oases-booking.json`, run `docker compose restart otel-lgtm` (this keeps the telemetry; `up --force-recreate` loses it).
 - An app started outside compose (`./mvnw spring-boot:run`) and the tests export nothing (traces, metrics or logs): the OTLP address is set only in `docker-compose.yml`.
 - The logback appender for OpenTelemetry is an `-alpha` artifact (`2.34.0-alpha`, its own naming); Spring Boot does not manage it, so it is a version pinned by hand in the root `pom.xml`.
 
@@ -405,19 +409,19 @@ You need JDK 21, a Docker engine (Testcontainers starts `pgvector/pgvector:pg18`
 
 Node: the version is in `frontend/.nvmrc`. With nvm, run `nvm use` inside `frontend/` in your shell before `make test`. make uses the `npm` and `node` it finds on the PATH, does not load nvm, and stops early with a message if `node` is not v26. The stack itself (`make up`) does not need Node.
 
-What is covered: booking rules with a fixed clock, Postgres integration tests, concurrency tests (same token twice, last seat, two cancels), an MCP contract test, and end-to-end chat tests against the real MCP server (started from its jar). The frontend has Vitest and React Testing Library tests with a mocked `fetch` (SSE parser, Markdown rendering of hostile text, quick replies, starter suggestions, the widget); there is no browser end-to-end test. The last build without a key (the R9 branch) had 314 server tests, 244 assistant unit and integration tests (surefire), 37 real-server integration tests (failsafe) and, from the earlier build, 151 frontend tests in 7 files (a snapshot, not a promise). The R9 tests check that one chat is one trace across the two apps (including a real server in a second JVM that logs the same trace id), that no personal data or prompt text reaches a span or meter tag, that a log line of a request reaches the OpenTelemetry SDK with the trace id and the correlation id (and nothing else from the MDC), and that no test exports telemetry (the one test that sets an endpoint posts to a stub collector on a local port). The R7 tests include a ticket and its outbox row in one transaction (a failing outbox write rolls the ticket back), the handoff against the real server, and the retry of a confirm whose answer was lost (still one booking). The real-server tests start the server with `-Duser.timezone=UTC`, because the seed uses the database's `CURRENT_DATE` and the tests count days in UTC (before this, they failed between 00:00 and 04:00 on a laptop at UTC+4; CI and Docker run in UTC and were never affected). See [docs/architecture.md](docs/architecture.md) section 10.
+What is covered: booking rules with a fixed clock, Postgres integration tests, concurrency tests (same token twice, last seat, two cancels), an MCP contract test, and end-to-end chat tests against the real MCP server (started from its jar). The frontend has Vitest and React Testing Library tests with a mocked `fetch` (SSE parser, Markdown rendering of hostile text, quick replies, starter suggestions, the widget); there is no browser end-to-end test. The last build without a key (the R9 branch) had 327 server tests, 244 assistant unit tests (surefire), 37 real-server integration tests (failsafe) and 151 frontend tests in 7 files (a snapshot from a `make test` run after the Oases Airlines change, not a promise). The R9 tests check that one chat is one trace across the two apps (including a real server in a second JVM that logs the same trace id), that no personal data or prompt text reaches a span or meter tag, that a log line of a request reaches the OpenTelemetry SDK with the trace id and the correlation id (and nothing else from the MDC), and that no test exports telemetry (the one test that sets an endpoint posts to a stub collector on a local port). The R7 tests include a ticket and its outbox row in one transaction (a failing outbox write rolls the ticket back), the handoff against the real server, and the retry of a confirm whose answer was lost (still one booking). The real-server tests start the server with `-Duser.timezone=UTC`, because the seed uses the database's `CURRENT_DATE` and the tests count days in UTC (before this, they failed between 00:00 and 04:00 on a laptop at UTC+4; CI and Docker run in UTC and were never affected). See [docs/architecture.md](docs/architecture.md) section 10.
 
 The nginx rate limit is covered by `make test-nginx` (also run by `make test`): the real config in a container in front of a fake assistant, about 8 seconds, needs Docker, curl and python3 but no key. The rest of the nginx config and the real browser behaviour (tokens arriving one by one, no CSP error in the console) are not covered by any automated test. They are checked by hand with `make up`.
 
 Real OpenAI behaviour is measured only by the opt-in evaluation, never by `make test`:
 
 ```bash
-make eval    # needs OPENAI_API_KEY in .env, costs money (about 430k chat tokens and 5 minutes, measured with 12 scenarios; more with 15)
+make eval    # needs OPENAI_API_KEY in .env, costs money (about 430k chat tokens and 5 minutes, measured with 12 scenarios; more with 16)
 ```
 
-It checks retrieval, 40 golden questions (32 answerable, 8 unanswerable) and 15 conversation scenarios (3 runs each) with a real model and a judge model, and writes `booking-assistant/target/eval/report.md`. It is a measurement, not a CI gate. See [docs/evaluation.md](docs/evaluation.md) and the results in [docs/eval-results.md](docs/eval-results.md).
+It checks retrieval, 41 golden questions (33 answerable, 8 unanswerable) and 16 conversation scenarios (3 runs each) with a real model and a judge model, and writes `booking-assistant/target/eval/report.md`. It is a measurement, not a CI gate. See [docs/evaluation.md](docs/evaluation.md) and the results in [docs/eval-results.md](docs/eval-results.md).
 
-**The current prompts and guards were not measured with the real model.** The review item that would run `make eval` once (R10) was skipped because the OpenAI account had too little credit. The last real run (run 4, 2026-12-12) is older than the untrusted-text rule (R5), the email guard (R6), the handoff rule (R7), the 8th tool and the 8th document, and the 3 newest scenarios and 2 newest golden questions never ran. The guards are proven in code with a scripted model; the prompt rules around them were checked by hand only. `make eval` is ready when there is budget.
+**The current prompts and guards were not measured with the real model.** The review item that would run `make eval` once (R10) was skipped because the OpenAI account had too little credit. The last real run (run 4, 2026-12-12) is older than the untrusted-text rule (R5), the email guard (R6), the handoff rule (R7), the 8th tool and the 8th document, and the 3 newest scenarios and 2 newest golden questions never ran. The guards are proven in code with a scripted model; the prompt rules around them were checked by hand only. `make eval` is ready when there is budget. The Oases Airlines change (ADR 0013) rewrote the knowledge documents, so the RAG threshold (0.42) and every number in [docs/eval-results.md](docs/eval-results.md) are unmeasured for the new text.
 
 ### Continuous integration
 
@@ -452,9 +456,9 @@ Both apps use the package root `com.example.booking`, organised by feature (`fli
 | [docs/api/assistant-openapi.yaml](docs/api/assistant-openapi.yaml) | Reference contract of the assistant API (not served by the app) |
 | [docs/rag.md](docs/rag.md) | How the policy documents are ingested and retrieved |
 | [docs/evaluation.md](docs/evaluation.md) | The opt-in evaluation with a real model: what it measures and how to run it |
-| [docs/eval-results.md](docs/eval-results.md) | Results of four evaluation runs (the last one on 2026-12-12) and what each change fixed |
+| [docs/eval-results.md](docs/eval-results.md) | Results of four evaluation runs (the last one on 2026-12-12, with the earlier Aurora Air data, before ADR 0013) and what each change fixed |
 | [docs/db-schema.md](docs/db-schema.md) | Tables of both schemas |
-| [docs/adr/](docs/adr/) | Decisions 0001 to 0012 (0011, outbox and Kafka, is only Proposed; 0012 is OpenTelemetry) |
+| [docs/adr/](docs/adr/) | Decisions 0001 to 0013 (0011, outbox and Kafka, is only Proposed; 0012 is OpenTelemetry; 0013 is the Oases Airlines brand and Dubai network) |
 | [docs/demo-script.md](docs/demo-script.md) | A 7-minute live demo and what to do if it fails |
 | [docs/interview-notes.md](docs/interview-notes.md) | Design choices, trade-offs and honest limitations |
 | [docs/PROGRESS.md](docs/PROGRESS.md) | Phases, decisions and log |
@@ -475,7 +479,9 @@ Short list. The full list is in [docs/interview-notes.md](docs/interview-notes.m
 - Confirmation tokens do not hold seats, so a confirm can fail with `NOT_ENOUGH_SEATS`.
 - Retry: when a tool call fails on the network (an I/O error or a timeout), the assistant tries it once more after 300 ms, but only for the 7 original tools. `create_support_ticket` is never retried, because a lost answer would then give a second ticket. A second failure is the same 503. A retry that reaches a server still working on the first attempt is covered by the server's row lock and idempotent confirm (tested on the server), but not by an assistant test; the stream path with a retry has no test of its own. A timed-out call can now take up to about 60 s before the 503.
 - Handoff: consent for a ticket is prompt-only, there is no duplicate check, and nothing reads the outbox (no relay, no Kafka, no helpdesk). Tickets and outbox rows hold an email and free text and are never purged; their retention is not decided. A real model's behaviour with the handoff rules was never measured: the handoff scenario has not run against the real model (the evaluation run was skipped for lack of OpenAI credit).
-- The demo data ages: it is relative to the day the database was created.
+- The demo data ages: it is relative to the day the database was created. "Today" is the UTC date, so demo during Dubai daytime (see "Good to know").
+- The Dubai network is simple on purpose: one flight per route and direction per day, no connections in one booking, no aircraft types, one price per route band and fare class. A different date or route has no different price.
+- `OX` is a fictional code. IATA may assign it to a real airline at any time, so the "fictional" label, not the code, carries the disclaimer.
 
 ## Roadmap
 

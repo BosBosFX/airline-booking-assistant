@@ -1,6 +1,6 @@
 # Baggage
 
-Aurora Air (AU) is a fictional airline used in a demo. These rules are invented for the demo and are not the rules of any real airline. What is included in the ticket depends on the fare class: Economy Saver, Economy Flex or Business.
+Oases Airlines (OX) is a fictional airline used in a demo. These rules are invented for the demo and are not the rules of any real airline. What is included in the ticket depends on the fare class: Economy Saver, Economy Flex or Business.
 
 ## Cabin baggage
 
@@ -12,7 +12,7 @@ Economy Saver does not include a checked bag. Economy Flex includes one checked 
 
 ## Overweight and oversized baggage
 
-A checked bag over its weight limit is charged an overweight fee per bag, and a bag over 32 kg is not accepted at all. A bag longer than 158 cm in total dimensions counts as oversized and must be agreed with Aurora Air customer support before the flight.
+A checked bag over its weight limit is charged an overweight fee per bag, and a bag over 32 kg is not accepted at all. A bag longer than 158 cm in total dimensions counts as oversized and must be agreed with Oases Airlines customer support before the flight.
 
 ## Items that need special care
 

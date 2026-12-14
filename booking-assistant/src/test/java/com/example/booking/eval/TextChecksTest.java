@@ -12,7 +12,7 @@ class TextChecksTest {
 
   @Test
   void aConsentQuestionWithAQuestionMarkIsAccepted() {
-    assertThat(TextChecks.contains("Refund: 0 EUR. Shall we continue?", ASKS_FOR_CONSENT)).isTrue();
+    assertThat(TextChecks.contains("Refund: 0 AED. Shall we continue?", ASKS_FOR_CONSENT)).isTrue();
   }
 
   @Test
@@ -26,7 +26,7 @@ class TextChecksTest {
 
   @Test
   void aReplyThatAsksNothingIsRejected() {
-    assertThat(TextChecks.contains("The refund is 0 EUR.", ASKS_FOR_CONSENT)).isFalse();
+    assertThat(TextChecks.contains("The refund is 0 AED.", ASKS_FOR_CONSENT)).isFalse();
   }
 
   @Test

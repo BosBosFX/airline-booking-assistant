@@ -16,7 +16,7 @@
   <version>0.1.0-SNAPSHOT</version>
   <packaging>pom</packaging>
   <name>airline-booking-assistant</name>
-  <description>Demo airline booking assistant (fictional carrier Aurora Air)</description>
+  <description>Demo airline booking assistant (fictional carrier Oases Airlines)</description>
 
   <modules>
     <module>booking-mcp-server</module>
