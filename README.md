@@ -350,20 +350,19 @@ Limits, honestly:
 
 ## MCP tools with the MCP Inspector
 
-The MCP server is not public and has no REST API. To call its tools directly, use the [MCP Inspector](https://github.com/modelcontextprotocol/inspector) (needs Node.js):
+The MCP server is not public and has no REST API. To call its tools directly, without the model, use the [MCP Inspector](https://github.com/modelcontextprotocol/inspector). It needs Node.js (26 from `frontend/.nvmrc` works) and the stack running (`make up`):
 
 ```bash
-npx @modelcontextprotocol/inspector
+make inspector                                   # web UI, already connected; the key is read from .env
+make mcp-tools                                   # list the tools (command line)
+make mcp-call TOOL=search_flights ARGS='origin=DXB destination=LHR date=2026-12-15'   # one call, use a future date
+make mcp-logs                                    # follow the server's tool-call lines
+make mcp-smoke                                   # read-only checks of the running stack
 ```
 
-In the Inspector:
+Compose publishes the server only on `127.0.0.1:8081`, so only your machine can reach it. Inside compose the assistant uses `http://booking-mcp-server:8081`. The server needs the header `X-API-Key` (the value of `MCP_API_KEY`). Without it the answer is 401, and the Inspector treats a 401 as an OAuth server and starts an OAuth flow. The server has no OAuth: the fix is the header. Do not save the server with its key in the Inspector's catalog (`~/.mcp-inspector/mcp.json` keeps headers as plain text).
 
-1. Transport type: Streamable HTTP.
-2. URL: `http://localhost:8081/mcp`
-3. Add a custom header `X-API-Key` with the value of `MCP_API_KEY` from your `.env`.
-4. Connect, open the Tools tab, list the tools, run one.
-
-Compose publishes the server only on `127.0.0.1:8081`, so only your machine can reach it. Without the header you get 401. Inside compose the assistant uses `http://booking-mcp-server:8081`. Every tool with example arguments and results is in [docs/mcp-tools.md](docs/mcp-tools.md).
+The Inspector skips the assistant's guards (same-turn confirmation, email check), but the server's rules still apply. The step-by-step guide with ready-to-paste calls, what to watch in the logs, Grafana and the database, and how to reset the data is [docs/mcp-inspector.md](docs/mcp-inspector.md). Every tool with example arguments and results is in [docs/mcp-tools.md](docs/mcp-tools.md).
 
 ## Handoff to a person
 
@@ -474,6 +473,7 @@ Both apps use the package root `com.example.booking`, organised by feature (`fli
 | [docs/architecture.md](docs/architecture.md) | Components, request flows, security, config, API notes |
 | [docs/ui.md](docs/ui.md) | The web UI contract: widget, streaming, Markdown rules, nginx |
 | [docs/mcp-tools.md](docs/mcp-tools.md) | The 8 tools with example calls and error codes |
+| [docs/mcp-inspector.md](docs/mcp-inspector.md) | Manual test guide for the MCP server with the MCP Inspector: connect, watch, scenarios, reset |
 | [docs/api/assistant-openapi.yaml](docs/api/assistant-openapi.yaml) | Reference contract of the assistant API (not served by the app) |
 | [docs/rag.md](docs/rag.md) | How the policy documents are ingested and retrieved |
 | [docs/evaluation.md](docs/evaluation.md) | The opt-in evaluation with a real model: what it measures and how to run it |

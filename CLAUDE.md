@@ -64,6 +64,7 @@ cd frontend && npm ci && npm run dev   # http://localhost:5173, /api proxied to 
 cd frontend && npm run lint && npm run typecheck && npm test && npm run build
 make test                              # ./mvnw verify + the frontend lint, typecheck, tests and build
 make up | down | test | logs | ingest | reset   # make up: UI on http://localhost:3000, assistant on :8080
+make inspector | mcp-tools | mcp-call | mcp-logs | mcp-smoke   # MCP Inspector against the running stack; see docs/mcp-inspector.md
 make eval                              # opt-in real-model evaluation: needs OPENAI_API_KEY in .env, costs money (~745k chat tokens, ~7.5 min in run 5), judge gpt-5.4; see docs/evaluation.md
 ```
 

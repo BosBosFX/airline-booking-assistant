@@ -66,3 +66,54 @@ ingest: check-env ## Re-load the knowledge documents into the vector store (need
 reset: check-env ## Delete the database volume and start fresh (new 30-day seed, knowledge re-ingested)
 	$(COMPOSE) down --volumes
 	$(MAKE) up
+
+# --- MCP Inspector tooling (docs/mcp-inspector.md) ---
+# These targets talk to the MCP server of a running stack on this machine (default 127.0.0.1:8081). They run the
+# MCP Inspector with npx, which downloads it on first use, so they need Node 22.23.4+, 24.22.1+ or 26.12.1+
+# (Node 26 from frontend/.nvmrc is the documented path) and network access once. MCP_API_KEY is read from .env;
+# the recipes never print it. The Inspector gets it as a command-line argument, so it is visible in `ps` on this machine.
+# The URL and the pinned version can be overridden: make mcp-tools MCP_URL=http://other-host:8081/mcp
+MCP_URL ?= http://127.0.0.1:8081/mcp
+INSPECTOR_VERSION ?= 2.19.0
+INSPECTOR := npx -y @modelcontextprotocol/inspector@$(INSPECTOR_VERSION)
+
+# Shell snippet, not a target: sets $key from .env, or stops with a message. Reads the file with grep like `make ingest`.
+READ_MCP_KEY = key=$$(grep '^MCP_API_KEY=' .env | cut -d= -f2-); test -n "$$key" || { echo "MCP_API_KEY is empty or missing in .env"; exit 1; }
+
+# Printed when the Inspector CLI fails for a reason other than a tool error. It prints its own message on stderr.
+MCP_FAILED = echo "The Inspector CLI exited with $$rc (3: the server answered 401, check MCP_API_KEY in .env; 4: the server is unreachable, is the stack up?)" >&2
+
+.PHONY: inspector mcp-tools mcp-call mcp-logs mcp-smoke check-inspector-node
+
+# The Inspector needs a newer Node than most of the project does (the engines field of its package.json).
+check-inspector-node:
+	@command -v node >/dev/null 2>&1 || { echo "Node is required for the MCP Inspector (found no node on the PATH). Run 'nvm use' in frontend/, then run make again."; exit 1; }
+	@node -e 'const [a, b, c] = process.versions.node.split(".").map(Number); const atLeast = (x, y, z) => a === x && (b > y || (b === y && c >= z)); process.exit(atLeast(22, 23, 4) || atLeast(24, 22, 1) || atLeast(26, 12, 1) || a > 26 ? 0 : 1)' \
+	  || { echo "Node $$(node --version) is too old for the MCP Inspector (needs 22.23.4+, 24.22.1+ or 26.12.1+)."; echo "Run 'nvm use' in frontend/ (it reads frontend/.nvmrc, Node 26), then run make again."; exit 1; }
+
+inspector: check-env check-inspector-node ## Open the MCP Inspector web UI connected to the MCP server (needs the stack; Ctrl+C to stop)
+	@$(READ_MCP_KEY); \
+	echo "Starting the MCP Inspector for $(MCP_URL). Open the URL that it prints below (it contains the access token)."; \
+	$(INSPECTOR) --web --server-url $(MCP_URL) --transport http --header "X-API-Key: $$key"
+
+mcp-tools: check-env check-inspector-node ## List the tools of the running MCP server, one name per line
+	@$(READ_MCP_KEY); \
+	out=$$($(INSPECTOR) --cli $(MCP_URL) --header "X-API-Key: $$key" --method tools/list); rc=$$?; \
+	if [ $$rc -ne 0 ]; then $(MCP_FAILED); exit $$rc; fi; \
+	printf '%s\n' "$$out" | node infra/mcp/format.mjs names
+
+# The Inspector CLI exits 5 when the tool answers with isError but still prints the result on stdout, so 5 is shown, not failed.
+mcp-call: check-env check-inspector-node ## Call one tool: make mcp-call TOOL=<name> ARGS='k=v k=v' (booking tools change data; a tool error exits 0)
+	@test -n "$$TOOL" || { echo "Usage: make mcp-call TOOL=<name> ARGS='key=value key=value'  (tool names: make mcp-tools)"; exit 2; }; \
+	$(READ_MCP_KEY); \
+	set -f; set -- $$ARGS; if [ $$# -gt 0 ]; then set -- --tool-arg "$$@"; fi; \
+	out=$$($(INSPECTOR) --cli $(MCP_URL) --header "X-API-Key: $$key" --method tools/call --tool-name "$$TOOL" "$$@"); rc=$$?; \
+	if [ $$rc -ne 0 ] && [ $$rc -ne 5 ]; then $(MCP_FAILED); exit $$rc; fi; \
+	printf '%s\n' "$$out" | node infra/mcp/format.mjs result
+
+mcp-logs: ## Follow the tool calls in the MCP server log: time, tool, outcome, duration, traceId (Ctrl+C to leave)
+	@$(COMPOSE) logs --follow --tail=50 --no-log-prefix booking-mcp-server | node infra/mcp/format.mjs logs
+
+mcp-smoke: check-env check-inspector-node ## Read-only PASS/FAIL checks of the running MCP server (not part of make test or CI)
+	@$(READ_MCP_KEY); \
+	MCP_API_KEY="$$key" MCP_URL="$(MCP_URL)" INSPECTOR="$(INSPECTOR)" infra/mcp/smoke.sh

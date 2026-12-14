@@ -4,6 +4,11 @@ What each round of work added, newest first. Dates are the day the round was mer
 
 ## 2026-12-14
 
+### MCP Inspector tooling
+- New make targets `inspector`, `mcp-tools`, `mcp-call`, `mcp-logs` and `mcp-smoke` (Inspector 2.19.0 via npx, key read from .env, never printed).
+- `make mcp-smoke`: read-only PASS/FAIL checks of a running stack; not part of `make test` or CI.
+- New guide docs/mcp-inspector.md: connect, watch a call in logs, Grafana and the database, scenarios, reset.
+
 ### U2: UI redesign
 - Landing page redesigned for Oases Airlines: sections for the capabilities, the 12 destinations and the demo notice.
 - Self-hosted fonts (Cormorant Garamond and Inter, SIL OFL), a drawn sun-over-dunes logo, no external requests under the `'self'` CSP.
