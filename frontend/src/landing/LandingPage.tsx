@@ -1,63 +1,36 @@
-import styles from './LandingPage.module.css';
+import { Capabilities } from './Capabilities';
+import { DemoNotice } from './DemoNotice';
+import { DemoStrip } from './DemoStrip';
+import { Destinations } from './Destinations';
+import { Hero } from './Hero';
+import { HowItWorks } from './HowItWorks';
+import { SiteFooter } from './SiteFooter';
+import { SiteHeader } from './SiteHeader';
+import { SkipLink } from './SkipLink';
 
-const DISCLAIMER =
-  'Independent demo project, not affiliated with any airline. All flights, prices and bookings are fictional.';
+interface Props {
+  // Every call to action calls this; the text, when given, is put in the widget's textarea but
+  // never sent (docs/ui.md section 13.6).
+  onAskAssistant: (prefill?: string) => void;
+}
 
-const ASK = [
-  'Search flights to and from Dubai',
-  'Baggage and fare rules',
-  'Book a flight, with a confirmation step before anything is booked',
-  'Cancel a booking',
-];
-
-const NETWORK = [
-  'London',
-  'Paris',
-  'Frankfurt',
-  'Cairo',
-  'Riyadh',
-  'Mumbai',
-  'Delhi',
-  'Bangkok',
-  'Singapore',
-  'Sydney',
-  'New York',
-  'Johannesburg',
-];
-
-export function LandingPage({ onAskAssistant }: { onAskAssistant: () => void }) {
+// Static page. There is no booking form: the assistant does everything (ADR 0007).
+export function LandingPage({ onAskAssistant }: Props) {
   return (
     <>
-      <div className={styles.strip}>{DISCLAIMER}</div>
-      <header className={styles.brand}>
-        <span className={styles.name}>Oases Airlines</span>
+      <SkipLink />
+      <header>
+        <DemoStrip />
+        <SiteHeader onAskAssistant={() => onAskAssistant()} />
       </header>
-      <main className={styles.main}>
-        <section className={styles.hero}>
-          <h1>Fly with Oases Airlines</h1>
-          <p>A fictional airline with a booking assistant you can talk to.</p>
-          <button type="button" className={styles.cta} onClick={onAskAssistant}>
-            Ask the assistant
-          </button>
-        </section>
-
-        <section>
-          <h2>What you can ask</h2>
-          <ul>
-            {ASK.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
-        </section>
-
-        <section>
-          <h2>Our network</h2>
-          <p>
-            Every flight starts or ends at our hub in Dubai (DXB). We fly between Dubai and {NETWORK.join(', ')}.
-          </p>
-        </section>
+      <main id="main" tabIndex={-1}>
+        <Hero onAskAssistant={onAskAssistant} />
+        <Capabilities onAskAssistant={onAskAssistant} />
+        <HowItWorks />
+        <Destinations onAskAssistant={onAskAssistant} />
+        <DemoNotice />
       </main>
-      <footer className={styles.footer}>{DISCLAIMER}</footer>
+      <SiteFooter />
     </>
   );
 }

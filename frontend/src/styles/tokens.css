@@ -1,0 +1,87 @@
+/* Design tokens (docs/ui.md section 13.2). Components use the semantic aliases, not the palette,
+   so a colour change is one line here. Contrast pairs are checked in section 13.3. */
+:root {
+  color-scheme: light;
+
+  /* Palette */
+  --sand-50: #fbf7f0;
+  --sand-100: #f3ebdb;
+  --sand-200: #e6d9bf;
+  --sand-300: #cdba94; /* decoration only, never text or a control boundary */
+  --white: #ffffff;
+  --navy-900: #0b1f3a;
+  --navy-800: #14305a;
+  --navy-700: #25497f; /* illustration only */
+  --ink: #14213a;
+  --muted: #4b5568;
+  --gold-300: #e3c27e;
+  --gold-400: #d4a94f;
+  --gold-500: #b88a2e;
+  --gold-700: #7a5712;
+  --control-border: #707a8e;
+  --danger: #8a1f17;
+  --danger-bg: #fbe9e6;
+  --warn-bg: #fbf1d9;
+
+  /* Semantic aliases */
+  --bg: var(--sand-50);
+  --bg-alt: var(--sand-100);
+  --bg-dark: var(--navy-900);
+  --surface: var(--white);
+  --text: var(--ink);
+  --text-muted: var(--muted);
+  --text-on-dark: var(--sand-50);
+  --text-on-dark-muted: var(--sand-200);
+  --heading: var(--navy-800);
+  --accent-on-light: var(--gold-700);
+  --accent-on-dark: var(--gold-300);
+  --primary: var(--navy-800);
+  --primary-hover: var(--navy-900);
+  --primary-on-dark: var(--gold-400);
+  --primary-on-dark-hover: var(--gold-300);
+  --line: var(--sand-200);
+  --focus: var(--navy-800); /* dark surfaces set it to --gold-300 on their own class */
+
+  /* Typography */
+  --font-serif: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  --font-sans: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Spacing (4px base) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4rem;
+  --space-9: 6rem;
+  --space-10: 8rem;
+
+  /* Layout */
+  --container: 72rem;
+  --gutter: clamp(1.25rem, 5vw, 2.5rem);
+  --section-pad: clamp(4rem, 3rem + 5vw, 8rem);
+  --measure: 65ch;
+
+  /* Radius */
+  --radius-sm: 0.375rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1.25rem;
+  --radius-pill: 999px;
+
+  /* Shadow (navy tinted, never pure black) */
+  --shadow-sm: 0 1px 2px rgb(11 31 58 / 0.08);
+  --shadow-md: 0 8px 24px rgb(11 31 58 / 0.1);
+  --shadow-lg: 0 20px 48px rgb(11 31 58 / 0.25);
+
+  /* Motion */
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 400ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* Layering: only the widget uses z-index */
+  --z-widget: 100;
+}

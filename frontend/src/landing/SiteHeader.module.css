@@ -1,0 +1,37 @@
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+  padding: var(--space-4) var(--gutter);
+  border-bottom: 1px solid var(--line);
+}
+
+/* Below 48rem the links are hidden; the header keeps the logo and the button. */
+.nav {
+  display: none;
+}
+
+.nav a {
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.nav a:hover,
+.nav a:focus-visible {
+  color: var(--heading);
+  text-decoration: underline;
+  text-decoration-color: var(--gold-700);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+
+@media (min-width: 48rem) {
+  .nav {
+    display: flex;
+    gap: var(--space-5);
+  }
+}

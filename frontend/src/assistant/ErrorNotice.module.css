@@ -1,10 +1,27 @@
 .notice {
-  margin-top: 0.5rem;
-  padding: 0.5rem 0.65rem;
+  margin-top: var(--space-2);
+  padding: 0.625rem 0.875rem;
+  border-left: 4px solid;
+  border-radius: var(--radius-md);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.danger {
+  border-color: var(--danger);
   background: var(--danger-bg);
-  color: var(--danger-ink);
-  border-radius: 0.4rem;
-  font-size: 0.9rem;
+  color: var(--danger);
+}
+
+.warning {
+  border-color: var(--gold-500);
+  background: var(--warn-bg);
+  color: var(--gold-700);
+}
+
+.lead {
+  margin: 0 0 var(--space-1);
+  font-weight: 700;
 }
 
 .detail {
@@ -12,13 +29,14 @@
 }
 
 .fields {
-  margin: 0.3rem 0 0;
-  padding-left: 1.2rem;
+  margin: var(--space-2) 0 0;
+  padding-left: 1.25rem;
 }
 
 .meta {
-  margin: 0.3rem 0 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  margin: var(--space-2) 0 0;
+  font-family: var(--font-mono);
   font-size: 0.75rem;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }

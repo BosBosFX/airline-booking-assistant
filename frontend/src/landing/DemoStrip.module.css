@@ -1,0 +1,9 @@
+.strip {
+  --focus: var(--gold-300);
+  padding: var(--space-2) var(--gutter);
+  background: var(--bg-dark);
+  color: var(--text-on-dark-muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  text-align: center;
+}

@@ -1,6 +1,7 @@
 .composer {
+  padding: var(--space-3) var(--space-4);
   border-top: 1px solid var(--line);
-  padding: 0.6rem 0.75rem;
+  background: var(--surface);
 }
 
 .label {
@@ -13,38 +14,51 @@
   white-space: nowrap;
 }
 
+/* 1rem: below 16px iOS zooms the page when the field gets focus. */
 .textarea {
+  display: block;
   width: 100%;
-  resize: vertical;
   max-height: 10rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  padding: 0.5rem;
-  color: var(--ink);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 1rem;
+  resize: vertical;
+}
+
+.textarea:focus {
+  border-color: var(--navy-800);
+}
+
+.textarea::placeholder {
+  color: var(--text-muted);
 }
 
 .buttons {
   display: flex;
   justify-content: flex-end;
-  gap: 0.5rem;
-  margin-top: 0.4rem;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
 }
 
 .send,
 .stop {
-  border-radius: 0.5rem;
-  padding: 0.4rem 1.1rem;
+  min-height: 2.5rem;
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-pill);
   font-weight: 600;
 }
 
 .send {
-  background: var(--accent);
-  color: var(--accent-ink);
-  border: 1px solid var(--accent);
+  border: 2px solid transparent;
+  background: var(--primary);
+  color: var(--white);
 }
 
 .stop {
-  background: var(--paper);
-  color: var(--danger-ink);
-  border: 1px solid var(--danger-ink);
+  border: 1.5px solid var(--danger);
+  background: var(--surface);
+  color: var(--danger);
 }

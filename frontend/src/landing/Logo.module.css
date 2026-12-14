@@ -1,0 +1,52 @@
+.light {
+  --logo-sun: var(--gold-400);
+  --logo-dune: var(--navy-800);
+  --logo-name: var(--heading);
+  --logo-sub: var(--text-muted);
+}
+
+.dark {
+  --logo-sun: var(--gold-300);
+  --logo-dune: var(--sand-200);
+  --logo-name: var(--sand-50);
+  --logo-sub: var(--sand-200);
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.mark {
+  flex: none;
+}
+
+.sun {
+  fill: var(--logo-sun);
+}
+
+.dune {
+  stroke: var(--logo-dune);
+}
+
+.words {
+  display: flex;
+  flex-direction: column;
+  line-height: 1;
+}
+
+.name {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: 1.75rem;
+  color: var(--logo-name);
+}
+
+.sub {
+  margin-top: 0.125rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  color: var(--logo-sub);
+}

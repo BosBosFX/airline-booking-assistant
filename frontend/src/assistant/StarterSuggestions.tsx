@@ -1,3 +1,4 @@
+import { Chevron } from '../shared/Chevron';
 import { STARTERS } from './starters';
 import styles from './StarterSuggestions.module.css';
 
@@ -13,7 +14,8 @@ export function StarterSuggestions({ onPick }: Props) {
         {STARTERS.map((text) => (
           <li key={text}>
             <button type="button" className={styles.button} onClick={() => onPick(text)}>
-              {text}
+              <span>{text}</span>
+              <Chevron className={styles.chevron} />
             </button>
           </li>
         ))}

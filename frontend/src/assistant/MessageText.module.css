@@ -7,17 +7,21 @@
    so pre-line on li put blank lines around and inside nested lists. */
 .text p {
   white-space: pre-line;
-  margin: 0 0 0.5rem;
+  margin: 0 0 var(--space-2);
 }
 
 .text > :last-child {
   margin-bottom: 0;
 }
 
+.text strong {
+  font-weight: 600;
+}
+
 .text ul,
 .text ol {
-  margin: 0 0 0.5rem;
-  padding-left: 1.4rem;
+  margin: 0 0 var(--space-2);
+  padding-left: 1.25rem;
 }
 
 .text li > ul,
@@ -31,14 +35,22 @@
 }
 
 .text pre {
-  margin: 0 0 0.5rem;
-  padding: 0.5rem;
+  margin: 0 0 var(--space-2);
+  padding: var(--space-2);
   overflow-x: auto;
-  background: #e6edf2;
-  border-radius: 0.4rem;
+  background: var(--bg-alt);
+  border-radius: var(--radius-sm);
 }
 
 .text code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.85em;
+  padding: 0 0.25em;
+  background: var(--bg-alt);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+}
+
+.text pre code {
+  padding: 0;
+  background: none;
 }
