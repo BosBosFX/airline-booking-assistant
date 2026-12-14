@@ -7,7 +7,7 @@ Two Spring Boot apps in one Maven multi-module repo, a frontend SPA, plus Postgr
 - `booking-assistant`: Spring AI ChatClient, Session Memory (JDBC), RAG on pgvector, MCP client. The only public backend app: `POST /api/chat`, `POST /api/chat/stream` (SSE, same JSON body), `GET /api/health`. No Swagger; endpoints are documented with curl in the README, and MCP tools are shown with the MCP Inspector.
 - `frontend/`: React + TypeScript + Vite SPA (own npm project, not a Maven module): a landing page for the fictional carrier with the assistant as a floating widget. An nginx container serves it and proxies only `/api/chat`, `/api/chat/stream` and `/api/health` to booking-assistant (same origin, no CORS). Contract: docs/ui.md, ADR 0010.
 - One Postgres with schema per app (`booking`, `assistant`) and a separate DB user per app.
-- Package root `com.example.booking`. Fictional carrier **Aurora Air (AU)**. Repo name `airline-booking-assistant`.
+- Package root `com.example.booking`. Fictional carrier **Oases Airlines (OX, fictional code)**, hub Dubai (DXB), fares in AED. Repo name `airline-booking-assistant`.
 
 The owner must be able to explain every line in a live interview. **Simple beats clever.**
 

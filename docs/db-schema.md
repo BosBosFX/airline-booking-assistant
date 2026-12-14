@@ -23,7 +23,7 @@ CREATE SCHEMA assistant AUTHORIZATION assistant_app;
 - Tests (Testcontainers) connect as the container's superuser, and Flyway creates the schema (`spring.flyway.schemas`). The server's tests need no init script. The assistant's tests need the `vector` extension; the real-server `*IT` tests set the database up with `infra/postgres/init/01-init.sql` (extension, two schemas, two users).
 - Timestamps are `timestamptz` (instants). Local times are computed with `airport.time_zone`. Postgres keeps microseconds, so the server's `Clock` ticks at 1 microsecond (`ClockConfig`): the instant a confirm or cancel returns equals the one it stored, and a repeat call gives identical timestamps.
 
-## 1. Schema `booking` (V1__booking_schema.sql; V3 adds `support_ticket` and `outbox_event`)
+## 1. Schema `booking` (V1__booking_schema.sql; V3 adds `support_ticket` and `outbox_event`; V4 replaces the seed and changes two column rules, ADR 0013)
 
 ### airport
 | Column | Type | Constraints |
@@ -32,13 +32,13 @@ CREATE SCHEMA assistant AUTHORIZATION assistant_app;
 | name | `varchar(100)` | NOT NULL |
 | city | `varchar(100)` | NOT NULL |
 | country_code | `char(2)` | NOT NULL |
-| time_zone | `varchar(64)` | NOT NULL, IANA id, e.g. `Europe/Amsterdam` |
+| time_zone | `varchar(64)` | NOT NULL, IANA id, e.g. `Asia/Dubai` |
 
 ### flight
 | Column | Type | Constraints |
 |---|---|---|
 | id | `bigint GENERATED ALWAYS AS IDENTITY` | PK |
-| flight_number | `varchar(6)` | NOT NULL, `CHECK (flight_number ~ '^AU[0-9]{1,4}$')` |
+| flight_number | `varchar(6)` | NOT NULL, `CHECK (flight_number ~ '^OX[0-9]{1,4}$')`, constraint name `flight_flight_number_check` (V4; V1 created it with `'^AU[0-9]{1,4}$'`) |
 | origin | `char(3)` | NOT NULL, FK -> airport(code) |
 | destination | `char(3)` | NOT NULL, FK -> airport(code), `CHECK (origin <> destination)` |
 | departure_time | `timestamptz` | NOT NULL |
@@ -56,7 +56,7 @@ Lookup by local date (search, status): `(departure_time AT TIME ZONE origin_airp
 | flight_id | `bigint` | NOT NULL, FK -> flight(id) |
 | fare_class | `varchar(20)` | NOT NULL, `CHECK (fare_class IN ('ECONOMY_SAVER','ECONOMY_FLEX','BUSINESS'))` |
 | price_amount | `numeric(10,2)` | NOT NULL, `CHECK (price_amount > 0)`, per passenger, taxes included |
-| currency | `char(3)` | NOT NULL DEFAULT `'EUR'` |
+| currency | `char(3)` | NOT NULL DEFAULT `'AED'` (V4; V1 had `'EUR'`). No CHECK on the value: the seed writes `'AED'` explicitly, and the column stays generic |
 | refundable | `boolean` | NOT NULL (Saver false; Flex and Business true) |
 | seats_total | `integer` | NOT NULL, `CHECK (seats_total >= 0)` |
 | seats_available | `integer` | NOT NULL, `CHECK (seats_available BETWEEN 0 AND seats_total)` |
@@ -180,7 +180,7 @@ Every key is always present (`null` when there is no value). New fields may be a
 
 ```json
 {"reference":"T-4KX9QP","category":"SPECIAL_ASSISTANCE","email":"jane.doe@example.com","name":"Jane Doe",
- "bookingReference":"K7Q2ZP","summary":"Jane needs a wheelchair from check-in to the gate for her flight AU101 on 2026-12-17.",
+ "bookingReference":"K7Q2ZP","summary":"Jane needs a wheelchair from check-in to the gate for her flight OX101 on 2026-12-17.",
  "createdAt":"2026-12-14T10:15:30.123456Z"}
 ```
 
@@ -271,40 +271,167 @@ CREATE INDEX vector_store_ollama_hnsw ON vector_store_ollama USING hnsw (embeddi
 - Why not Flyway placeholders: a versioned migration runs once per database, so a placeholder-driven table would exist only for the profile that ran first. A new model means a new migration that adds its table.
 - Metadata per chunk: `{"source":"baggage.md","title":"Baggage","section":"Cabin baggage"}`. Re-ingest deletes `source == '<file>'` first (`VectorStore.delete(String filterExpression)`).
 
-## 3. Seed data plan (booking V2__seed_demo_data.sql)
+## 3. Seed data (booking V4__oases_airlines_network.sql, ADR 0013)
 
-Dates are relative to the migration date: `((CURRENT_DATE + day_offset) + time 'HH:MM') AT TIME ZONE origin.time_zone`, and arrival = departure + block time. Flights are inserted from a `VALUES` list (flight number, origin, destination, day offset, local time, minutes). Fares are inserted with `INSERT ... SELECT` from flights cross-joined with the 3 fare classes and a per-route price list. The data drifts as days pass, so re-seed before a demo (`make reset`); see open question 3 in architecture.md.
+Fictional carrier **Oases Airlines (OX)**, hub Dubai (DXB), fares in AED. Real airports and IANA zones; the schedule, fares and people are invented. No real airline's flight numbers, schedules or fares are copied.
 
-**Airports (9):** AMS (hub, Europe/Amsterdam), LHR (Europe/London), CDG (Europe/Paris), FRA (Europe/Berlin), MAD (Europe/Madrid), FCO (Europe/Rome), CPH (Europe/Copenhagen), DUB (Europe/Dublin), JFK (America/New_York). Real airport codes, fictional carrier.
+**History.** V2__seed_demo_data.sql held the first seed (Aurora Air, AU, Amsterdam hub, EUR, 9 airports, 32 flights). It is applied history and is never edited (Flyway checksums). On every database, old or new, V2 still runs first and V4 then deletes its rows and inserts the seed below. A clean database therefore ends in the same state as an existing one.
 
-**Flights (32, offsets 0 to +30 in the origin airport's local date):**
-| Flight | Route | Local dep | Block | Days (offset from today) | Count |
+### V4 steps (one file, one transaction)
+
+Flyway runs a Postgres migration in one transaction; `TRUNCATE` and `ALTER TABLE` are transactional in Postgres, so a failure leaves the old seed in place.
+
+1. **Delete everything in schema `booking`, fresh start (owner decision; no conversion):**
+   `TRUNCATE outbox_event, support_ticket, confirmation_token, passenger, booking, fare, flight, airport RESTART IDENTITY;`
+   All tables that reference each other are in the one statement, so no `CASCADE` is needed. `RESTART IDENTITY` restarts the identity columns (new ids start at 1). Tickets and outbox rows go too: they are demo data that names the old flights.
+2. **Flight-number rule:** `ALTER TABLE flight DROP CONSTRAINT flight_flight_number_check;` then `ALTER TABLE flight ADD CONSTRAINT flight_flight_number_check CHECK (flight_number ~ '^OX[0-9]{1,4}$');`. `flight_flight_number_check` is the name Postgres gave V1's unnamed column check (`<table>_<column>_check`); check it once with `\d booking.flight` before writing the file. Use plain `DROP CONSTRAINT` (no `IF EXISTS`), so a wrong name fails loudly.
+3. **Currency default:** `ALTER TABLE fare ALTER COLUMN currency SET DEFAULT 'AED';`. `booking.currency` and `confirmation_token.currency` have no default and are copied from the fare, as before.
+4. Insert the 13 airports, then the flights, the status cases, the fares, the inventory cases and the sample bookings, in that order, as below.
+
+### How dates are generated (the same rolling approach as V2)
+
+- **Day offsets 0 to 30**, counted in the **origin airport's local date**, from `CURRENT_DATE` of the migration session. Departure = `((CURRENT_DATE + day_offset) + local_time) AT TIME ZONE origin.time_zone`; arrival = departure + `make_interval(mins => block_minutes)`. Postgres applies the zone rules, so DST in London, Paris, Frankfurt, Cairo (Egypt has DST again since 2023), New York and Sydney is handled. Dubai, Riyadh, India, Bangkok, Singapore and Johannesburg have no DST.
+- **Which days.** Each schedule row has `days` = `'DAILY'` (every offset 0..30), `'EVEN'` (0, 2, ..., 30: 16 flights) or `'ODD'` (1, 3, ..., 29: 15 flights). Rows are expanded with `CROSS JOIN generate_series(0, 30) AS d(day_offset)` and a `WHERE` on `days` and `d.day_offset % 2`. One flight per flight number and day.
+- **`CURRENT_DATE`** is the session's date: UTC in compose, CI and the real-server ITs (`RealMcpServer` starts the child JVM with `-Duser.timezone=UTC`); the laptop zone for the server's own Testcontainers tests, which read the seed day back from the data (below), so they do not care. A `make reset` run between 00:00 and 04:00 Dubai time seeds "today" as the UTC date, which is the day before in Dubai (ADR 0013, item 9).
+- The data ages as days pass: re-seed before a demo (`make reset`). No top-up job.
+
+Reference SQL for the flights (the data-engineer may format it differently, the result must be the same):
+
+```sql
+INSERT INTO flight (flight_number, origin, destination, departure_time, arrival_time, status, delay_minutes)
+SELECT s.flight_number, s.origin, s.destination,
+       dep.departure_time, dep.departure_time + make_interval(mins => s.block_minutes),
+       'SCHEDULED', 0
+FROM (VALUES
+    -- flight_number, origin, destination, local_time, block_minutes, days
+    ('OX101', 'DXB', 'LHR', time '14:30', 460, 'DAILY'),
+    -- ... the other 23 rows of the schedule table below
+    ('OX502', 'JFK', 'DXB', time '22:45', 750, 'ODD')
+) AS s(flight_number, origin, destination, local_time, block_minutes, days)
+JOIN airport a ON a.code = s.origin
+CROSS JOIN generate_series(0, 30) AS d(day_offset)
+CROSS JOIN LATERAL (
+    SELECT ((CURRENT_DATE + d.day_offset) + s.local_time) AT TIME ZONE a.time_zone AS departure_time
+) AS dep
+WHERE s.days = 'DAILY'
+   OR (s.days = 'EVEN' AND d.day_offset % 2 = 0)
+   OR (s.days = 'ODD'  AND d.day_offset % 2 = 1);
+```
+
+Status and inventory cases select their flight by number and local date, for example `WHERE flight_number = 'OX101' AND (departure_time AT TIME ZONE 'Asia/Dubai')::date = CURRENT_DATE + 2`. Sample bookings join flights by number and `(departure_time AT TIME ZONE origin.time_zone)::date = CURRENT_DATE + day_offset`, exactly as in V2.
+
+### Airports (13)
+
+| Code | name | city | country_code | time_zone | Role |
 |---|---|---|---|---|---|
-| AU101 | AMS-LHR | 08:30 | 75 min | 0, +1, +2, +3, +5, +7, +10, +14, +21, +28 | 10 |
-| AU102 | LHR-AMS | 18:00 | 70 min | +1, +6, +8, +15, +22 | 5 |
-| AU201 | AMS-CDG | 09:15 | 80 min | 0, +3, +9, +16, +30 | 5 |
-| AU202 | CDG-AMS | 17:40 | 80 min | +4, +17 | 2 |
-| AU301 | AMS-FRA | 07:50 | 70 min | +2, +12 | 2 |
-| AU302 | FRA-AMS | 19:10 | 70 min | +4, +18 | 2 |
-| AU401 | AMS-MAD | 10:05 | 160 min | +19 | 1 |
-| AU501 | AMS-FCO | 11:20 | 145 min | +8 | 1 |
-| AU601 | AMS-CPH | 13:00 | 80 min | +11 | 1 |
-| AU701 | AMS-DUB | 14:30 | 95 min | +25 | 1 |
-| AU901 | AMS-JFK | 12:00 | 500 min | +14 | 1 |
-| AU902 | JFK-AMS | 18:30 | 435 min | +21 | 1 |
+| DXB | Dubai International | Dubai | AE | Asia/Dubai | hub |
+| LHR | London Heathrow | London | GB | Europe/London | |
+| CDG | Paris Charles de Gaulle | Paris | FR | Europe/Paris | |
+| FRA | Frankfurt am Main | Frankfurt | DE | Europe/Berlin | |
+| CAI | Cairo International | Cairo | EG | Africa/Cairo | |
+| RUH | King Khalid International | Riyadh | SA | Asia/Riyadh | |
+| BOM | Chhatrapati Shivaji Maharaj International | Mumbai | IN | Asia/Kolkata | |
+| DEL | Indira Gandhi International | Delhi | IN | Asia/Kolkata | |
+| BKK | Bangkok Suvarnabhumi | Bangkok | TH | Asia/Bangkok | |
+| SIN | Singapore Changi | Singapore | SG | Asia/Singapore | |
+| SYD | Sydney Kingsford Smith | Sydney | AU | Australia/Sydney | |
+| JFK | New York JFK | New York | US | America/New_York | |
+| JNB | O. R. Tambo International | Johannesburg | ZA | Africa/Johannesburg | |
 
-Each flight has all 3 fare classes (96 fares). Today (offset 0) has two flights: AU101 and AU201.
+Only `code` and `time_zone` are mapped by JPA; the other columns are reference data. Sydney's `country_code` is `AU`: that is Australia, not the old airline code. The `AIRPORT_NOT_SERVED` message lists the codes sorted: `BKK, BOM, CAI, CDG, DEL, DXB, FRA, JFK, JNB, LHR, RUH, SIN, SYD`.
 
-**Status demo cases:** AU101 today is `DELAYED` by 45 min; AU201 today is `CANCELLED`. The rest are `SCHEDULED`.
+### Network and schedule (hub and spoke; no route between two spokes)
 
-**Fares (per passenger, EUR; Saver / Flex / Business; same price in both directions):** AMS-LHR 89 / 159 / 329; AMS-CDG 79 / 149 / 299; AMS-FRA 85 / 155 / 310; MAD and FCO 119 / 199 / 449; CPH and DUB 99 / 169 / 359; JFK 399 / 699 / 2190. Seats: Saver 6, Flex 8, Business 4.
-**Inventory demo cases (AU101, Amsterdam local date):** day +2: Saver `seats_available = 0` (sold out). day +3: Business `seats_available = 1` (2 passengers get `NOT_ENOUGH_SEATS`).
+Flight numbers: the first digit is the region (1 Europe, 2 Middle East and Africa, 3 India, 4 Asia-Pacific, 5 Americas); odd leaves Dubai, the even number above returns. Numbers 900 to 999 are never used by the seed; tests use them for their own inserted flights. Arrival times are for December and only for reading; the seed computes them from the block time.
 
-**Sample bookings** (fictional people, `example.com` emails; seats already decremented):
-| Ref | Flight | Fare | Passengers | Email |
+| Flight | Route | Days | Local dep | Block (min) | Arrives (local, December) | Band | Fleet (described, not stored) |
+|---|---|---|---|---|---|---|---|
+| OX101 | DXB-LHR | DAILY | 14:30 | 460 (7 h 40) | 18:10 | long-haul | wide-body twin |
+| OX102 | LHR-DXB | DAILY | 20:30 | 415 (6 h 55) | 07:25 +1 | long-haul | wide-body twin |
+| OX111 | DXB-CDG | DAILY | 09:00 | 445 (7 h 25) | 13:25 | long-haul | wide-body twin |
+| OX112 | CDG-DXB | DAILY | 15:30 | 400 (6 h 40) | 01:10 +1 | long-haul | wide-body twin |
+| OX121 | DXB-FRA | DAILY | 08:15 | 415 (6 h 55) | 12:10 | long-haul | wide-body twin |
+| OX122 | FRA-DXB | DAILY | 14:00 | 375 (6 h 15) | 23:15 | long-haul | wide-body twin |
+| OX201 | DXB-CAI | DAILY | 07:30 | 230 (3 h 50) | 09:20 | regional | narrow-body twin |
+| OX202 | CAI-DXB | DAILY | 11:00 | 215 (3 h 35) | 16:35 | regional | narrow-body twin |
+| OX211 | DXB-RUH | DAILY | 10:45 | 115 (1 h 55) | 11:40 | Gulf | narrow-body twin |
+| OX212 | RUH-DXB | DAILY | 13:00 | 105 (1 h 45) | 15:45 | Gulf | narrow-body twin |
+| OX221 | DXB-JNB | EVEN | 10:15 | 490 (8 h 10) | 16:25 | long-haul | wide-body twin |
+| OX222 | JNB-DXB | ODD | 19:00 | 470 (7 h 50) | 04:50 +1 | long-haul | wide-body twin |
+| OX301 | DXB-BOM | DAILY | 15:20 | 185 (3 h 05) | 19:55 | regional | narrow-body twin |
+| OX302 | BOM-DXB | DAILY | 09:15 | 200 (3 h 20) | 11:05 | regional | narrow-body twin |
+| OX311 | DXB-DEL | DAILY | 10:00 | 210 (3 h 30) | 15:00 | regional | narrow-body twin |
+| OX312 | DEL-DXB | DAILY | 17:30 | 230 (3 h 50) | 19:50 | regional | narrow-body twin |
+| OX401 | DXB-BKK | DAILY | 09:40 | 370 (6 h 10) | 18:50 | long-haul | wide-body twin |
+| OX402 | BKK-DXB | DAILY | 21:00 | 405 (6 h 45) | 00:45 +1 | long-haul | wide-body twin |
+| OX411 | DXB-SIN | DAILY | 08:45 | 445 (7 h 25) | 20:10 | long-haul | wide-body twin |
+| OX412 | SIN-DXB | DAILY | 22:30 | 460 (7 h 40) | 02:10 +1 | long-haul | wide-body twin |
+| OX421 | DXB-SYD | EVEN | 10:00 | 835 (13 h 55) | 06:55 +1 | ultra-long-haul | long-range wide-body twin |
+| OX422 | SYD-DXB | ODD | 21:15 | 890 (14 h 50) | 05:05 +1 | ultra-long-haul | long-range wide-body twin |
+| OX501 | DXB-JFK | EVEN | 08:30 | 850 (14 h 10) | 13:40 | ultra-long-haul | long-range wide-body twin |
+| OX502 | JFK-DXB | ODD | 22:45 | 750 (12 h 30) | 20:15 +1 | ultra-long-haul | long-range wide-body twin |
+
+Counts: 9 daily routes x 2 directions x 31 days = 558, plus 3 alternate-day routes x (16 + 15) = 93, so **651 flights** and **1,953 fares**. Every DXB departure is at 07:30 local or later, so at the server tests' clock (00:00 UTC on the seed day = 04:00 Dubai) every DXB flight of day 0 is still beyond the 2-hour cutoff.
+
+### Fares (AED, per passenger, one way, taxes included; the same in both directions)
+
+| Band | Spokes | ECONOMY_SAVER (refundable: no) | ECONOMY_FLEX (yes) | BUSINESS (yes) |
 |---|---|---|---|---|
-| K7Q2ZP | AU101 day +5 | ECONOMY_SAVER (non-refundable) | Jane Doe | jane.doe@example.com |
-| P9X3LM | AU102 day +6 | ECONOMY_FLEX (refundable) | Jane Doe | jane.doe@example.com |
-| R4T8WN | AU201 day +3 | ECONOMY_FLEX | John Roe, Mary Roe | john.roe@example.com |
+| Gulf | RUH | 650.00 | 1,150.00 | 2,850.00 |
+| Regional | CAI, BOM, DEL | 950.00 | 1,650.00 | 4,450.00 |
+| Long-haul | LHR, CDG, FRA, BKK, SIN, JNB | 2,150.00 | 3,550.00 | 10,950.00 |
+| Ultra-long-haul | JFK, SYD | 3,250.00 | 5,250.00 | 16,950.00 |
 
-These cover `get_booking`, `list_bookings_by_email` (Jane has two), cancel with refund 0 (K7Q2ZP) and cancel with a full refund (P9X3LM).
+- Seats per flight unchanged: Saver 6, Flex 8, Business 4 (`seats_total = seats_available` at insert). A tiny inventory on purpose: sold-out cases are easy to reach.
+- Insert: flights joined to a 12-row price list on the spoke (`ON p.spoke IN (f.origin, f.destination)`: every flight has DXB at one end, so exactly one row matches), cross-joined with the 3 classes, `currency = 'AED'`.
+- The largest possible total is 6 x 16,950.00 = 101,700.00, well inside `numeric(10,2)`.
+- **Refund rules (unchanged, ADR 0003):** Saver refund `0.00` AED; Flex and Business refund the full `total_amount`; no refund and no cancellation within 2 hours of departure (`CANCELLATION_NOT_ALLOWED`). No rule depended on EUR.
+
+### Demo cases
+
+| Case | Flight | Day | Change after insert |
+|---|---|---|---|
+| Delayed today | OX101 DXB-LHR | 0 | `status = 'DELAYED'`, `delay_minutes = 45` (scheduled 14:30, estimated 15:15 Dubai time) |
+| Cancelled today | OX111 DXB-CDG | 0 | `status = 'CANCELLED'` (a search DXB-CDG for today is empty) |
+| Saver sold out | OX101 | +2 | Saver `seats_available = 0` |
+| One Business seat | OX101 | +3 | Business `seats_available = 1` (2 passengers get `NOT_ENOUGH_SEATS`) |
+| No flight that day | DXB-JFK, DXB-SYD, DXB-JNB | any odd day, e.g. +1 | (from the EVEN/ODD rule) `FLIGHT_NOT_FOUND` for OX501 on day +1; an empty search DXB-JFK on day +1 |
+
+Dates of the status and inventory cases are read in Asia/Dubai (OX101 and OX111 leave from DXB).
+
+### Sample bookings (fictional people, `example.com` emails; seats already decremented)
+
+| Ref | Flight | Fare | Passengers | Email | Total | Refund on cancel |
+|---|---|---|---|---|---|---|
+| K7Q2ZP | OX101 DXB-LHR day +5 | ECONOMY_SAVER (non-refundable) | Jane Doe | jane.doe@example.com | 2,150.00 AED | 0.00 AED |
+| P9X3LM | OX102 LHR-DXB day +6 | ECONOMY_FLEX (refundable) | Jane Doe | jane.doe@example.com | 3,550.00 AED | 3,550.00 AED |
+| R4T8WN | OX111 DXB-CDG day +3 | ECONOMY_FLEX | John Roe, Mary Roe | john.roe@example.com | 7,100.00 AED | 7,100.00 AED |
+
+References, people and emails are unchanged from V2, so `list_bookings_by_email` (Jane has two), cancel with refund 0 (K7Q2ZP) and cancel with a full refund (P9X3LM) work as before. `created_at = now() - interval '2 days'`. Seats after the seed: OX101 day +5 Saver 5, OX102 day +6 Flex 7, OX111 day +3 Flex 6.
+
+### Mapping for tests, fixtures and eval data (old V2 value -> new V4 value)
+
+| Old | New | Note |
+|---|---|---|
+| AU101 AMS-LHR 08:30, 75 min | OX101 DXB-LHR 14:30, 460 min | delayed today, Saver sold out +2, 1 Business seat +3, K7Q2ZP +5 |
+| AU102 LHR-AMS 18:00 | OX102 LHR-DXB 20:30, 415 min | P9X3LM +6 |
+| AU201 AMS-CDG 09:15 | OX111 DXB-CDG 09:00, 445 min | cancelled today, R4T8WN +3 |
+| AU202 CDG-AMS / AU301 AMS-FRA / AU302 FRA-AMS | OX112 CDG-DXB / OX121 DXB-FRA / OX122 FRA-DXB | daily now |
+| AU401 MAD, AU501 FCO, AU601 CPH, AU701 DUB | none (airports dropped) | if a test needs "another route", use OX211 DXB-RUH or OX201 DXB-CAI |
+| AU901 AMS-JFK day +14 | OX501 DXB-JFK day +14 | EVEN days |
+| AU902 JFK-AMS 18:30 day +21 | OX502 JFK-DXB 22:45 day +21 | ODD days: +21 exists, +20 does not; 22:45 New York is 03:45 UTC the next day, a stronger local-date test than before |
+| "AMS-LHR on day +4 is empty", "AU101 on day +4 is FLIGHT_NOT_FOUND" | "DXB-JFK on day +1 is empty", "OX501 on day +1 is FLIGHT_NOT_FOUND" | DXB-LHR is daily now, so it has no empty day |
+| Test-only flights AU9xx (inserted by tests) | OX9xx | the seed never uses 900 to 999 |
+| Hub in tests: AMS, `Europe/Amsterdam` | DXB, `Asia/Dubai` | seed day: `OX101` with `status = 'DELAYED'` read in `Asia/Dubai` |
+| DST tests with an AMS origin ("Amsterdam in June is UTC+2") | an LHR origin (`Europe/London`, UTC+1 in June) or JFK | Dubai has no DST, so a DXB origin would no longer test it |
+| "00:30 in Amsterdam is the day before in UTC" | "02:00 in Dubai is 22:00 UTC the day before" | |
+| Unit fixture departure 2026-12-20T07:30:00Z (08:30 Amsterdam), 75 min | 2026-12-20T10:30:00Z (14:30 Dubai), 460 min, arriving 18:10Z | `TestData` |
+| Prices 89 / 159 / 329 EUR (AMS-LHR) | 2150.00 / 3550.00 / 10950.00 AED | any old route maps to its band |
+| 178.00 (2 x Saver) / 298.00 (R4T8WN) | 4300.00 / 7100.00 | |
+| `'EUR'` | `'AED'` | also in hand-written SQL inserts in tests |
+| 9 airports, 32 flights, 96 fares; Flyway versions 1, 2, 3 | 13 airports, 651 flights, 1,953 fares; versions 1, 2, 3, 4 | `SeedMigrationTest` |
+| User text "Amsterdam to London" | "Dubai to London" | London still maps LON -> LHR |
+
+### Schema `assistant` after the switch (no migration there)
+
+The assistant schema needs no migration, but two kinds of data name the old carrier: the vector store (chunks of the old knowledge documents) and the session tables (old conversations about AU flights, which the model would replay). The owner runs `make reset` once after the merge: it drops the database volume, so both schemas are recreated, V1 to V4 run, and the start-up ingestion fills the empty vector table with the new documents. Without a reset (for example on Railway later): run `make ingest` (it replaces each file's chunks) and either wait for the session purge (7 days) or delete `assistant.ai_session` rows by hand (events and index rows cascade).

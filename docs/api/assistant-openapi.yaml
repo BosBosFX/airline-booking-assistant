@@ -1,6 +1,7 @@
 openapi: 3.1.0
 info:
-  title: Aurora Air booking assistant API (demo)
+  title: Oases Airlines booking assistant API (demo)
+  # The title changed in U1 (ADR 0013, fictional carrier renamed); no endpoint changed, so the version stays.
   # 2.0.0 (Phase 3b, ADR 0010): GET /api/chat/stream replaced by POST /api/chat/stream (breaking).
   version: 2.0.0
   description: |

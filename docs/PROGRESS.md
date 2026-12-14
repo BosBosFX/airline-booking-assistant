@@ -16,7 +16,7 @@ Local state: the Docker Desktop stack may still run `main` (`env -u DOCKER_HOST 
 | 4 GitHub Actions + Railway | TODO | Postponed until the owner says go. Includes the per-IP rate limit, which has to exist before a public URL is shared |
 | 5 Ollama profile | TODO | Config only (`application-ollama.yml` and a compose profile do not exist yet) |
 | R Review and improve round (before the interview demo) | DONE | Plan M + extras, one branch and PR per item, owner OK after each. Items in the "Review round" section below |
-| U Brand, network and UI/UX round (Oases Airlines) | IN PROGRESS | Owner decisions and next steps in the "Brand, network and UI/UX round" section below. A new session is needed for the new ui-ux-designer agent |
+| U Brand, network and UI/UX round (Oases Airlines) | IN PROGRESS | Gate U passed 2026-12-14 (U1 contract and U2 design approved). U1 build running. Details in the "Brand, network and UI/UX round" section below |
 
 ## Brand, network and UI/UX round (2026-12-14)
 Owner decisions (final; the demo is for an interview at a Dubai-based airline, but the project stays independent and fictional):
@@ -34,7 +34,13 @@ Plan (one branch and PR each, main stays green, owner OK after each):
 2. **U2 UI/UX redesign** (own branch after U1, or in parallel for the design only): ui-ux-designer writes the spec in docs/ui.md (can start in parallel with U1, docs only) -> owner reviews the design -> frontend-dev builds -> reviewer -> `make test`, PR.
 Demo risk: the biggest change since the review round, 3 to 6 days before the demo. If U1 and U2 are not finished in time, the demo runs on main as of 0a2e4a5.
 
-Next step: **a new session** (the ui-ux-designer agent is only loaded at session start). In it: say "continue", check `git status` on `ui-01-brand-and-network`, then start U1 with the architect and, in parallel, the ui-ux-designer (design only).
+Gate U (2026-12-14), owner approved:
+- **U1 contract (ADR 0013, Accepted):** code `OX` (fictional; IATA code search shows it unassigned, last used by Orient Thai until 2018), DXB hub with the 12 destinations, no spoke-to-spoke flights, JFK/SYD/JNB on alternate days (651 flights, 1,953 fares over 31 days), AED fares in 4 distance bands, refund rules unchanged, new migration `V4__oases_airlines_network.sql` (TRUNCATE the booking schema, new flight-number CHECK, AED default). CLAUDE.md carrier line updated.
+- **Smaller calls, all accepted:** (a) a trip between two non-Dubai cities gets an offer of two separate bookings via Dubai; (b) the destinations list goes into `booking-rules.md`; (c) "today" stays UTC: run the demo and `make reset` during Dubai daytime (00:00-04:00 Dubai time a search for "today" fails), switching to Dubai time is post-demo; (d) history docs (eval-results, the PROGRESS log, ADR 0010, project-brief) keep a note instead of a rewrite; (e) V4 also clears support tickets and outbox rows; `check-in.md` says every flight needs a passport (no visa text).
+- **One `make eval` run after U1** (about 430k tokens), to measure the new prompt, knowledge docs and the 0.42 threshold.
+- **U2 design (docs/ui.md section 13) approved with the designer's defaults:** self-hosted Cormorant Garamond + Inter (OFL), no airline code on the page, English only, no repo link, no unread dot, sun-over-dunes SVG mark. Contrast ratios re-checked by the orchestrator with the WCAG formula: all 28 match.
+
+U1 work order: data-engineer (V4) and, in parallel, assistant-dev (prompt, knowledge docs, stub tests), devops (Grafana file, compose, pgAdmin, pom description) and docs-writer -> mcp-server-dev (code and server tests on V4) -> qa-engineer (real-server ITs, eval datasets, leftover search) -> frontend-dev (brand strings only; the redesign is U2) -> reviewer -> `make test`, PR -> owner merges, runs `make reset`, then `make eval`.
 
 ## Review round (2026-12-13)
 Read-only review by reviewer, architect and qa-engineer on main e1eacb2: `make test` green (242 server, 151 assistant, 23 real-server ITs, 150 frontend). Top weaknesses found: OpenAI timeout/retries left at hidden defaults (a sync chat can outlive nginx's 60 s and finish a confirm the user never sees); no rate limit and no CI; the prompts do not mark tool results and RAG text as untrusted, and no test poisons them; two false doc claims (the session TTL deletes nothing; "reference plus email" overstates ownership, email plus last name leads to the reference); no grounding check, metrics or traces.

@@ -4,7 +4,7 @@ The contract for the 8 tools. Names are fixed. Descriptions are written for the 
 
 - Endpoint: `POST /mcp`, protocol STATELESS (streamable HTTP without a session), header `X-API-Key` required.
 - Implementation: `@McpTool` methods in `FlightTools` / `BookingTools` / `SupportTools` call the service through `ToolExecutor`, which maps results and errors and logs `tool`, `outcome` and `durationMs`.
-- Formats: dates are ISO `yyyy-MM-dd` in the **origin airport's local date**. Times are ISO-8601 with the local offset of the airport they refer to (`2026-12-20T08:30:00+01:00`). Airport codes are 3 letters and flight numbers look like `AU101`; both are upper-cased by the server. Money is `{"amount": 89.00, "currency": "EUR"}`.
+- Formats: dates are ISO `yyyy-MM-dd` in the **origin airport's local date**. Times are ISO-8601 with the local offset of the airport they refer to (`2026-12-20T14:30:00+04:00` in Dubai). Airport codes are 3 letters and flight numbers look like `OX101` (`OX` + 1 to 4 digits, ADR 0013); both are upper-cased by the server. Money is `{"amount": 2150.00, "currency": "AED"}`. Every flight starts or ends in Dubai (DXB).
 - The JSON schemas below are the intended contract. The schema the SDK generates from the Java parameters has the same names, types, required fields and enums, but **no** `pattern`, `format`, `minimum`, `minItems` or `maxLength` keywords; those limits are enforced in the services and return `VALIDATION_ERROR`. Dates are strings, so a malformed date also returns `VALIDATION_ERROR`. A missing required argument or an unknown enum value is rejected by the SDK before our code, as a plain-text error. The MCP contract test pins names, required params and descriptions.
 
 ## Common result format
@@ -20,9 +20,9 @@ Messages are short, contain no stack trace or internal ids, and tell the model t
 
 ```json
 // request
-{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"get_flight_status","arguments":{"flightNumber":"AU101","date":"2026-12-12"}}}
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"get_flight_status","arguments":{"flightNumber":"OX101","date":"2026-12-12"}}}
 // response
-{"jsonrpc":"2.0","id":7,"result":{"isError":false,"content":[{"type":"text","text":"{\"flightNumber\":\"AU101\",\"status\":\"DELAYED\", ...}"}]}}
+{"jsonrpc":"2.0","id":7,"result":{"isError":false,"content":[{"type":"text","text":"{\"flightNumber\":\"OX101\",\"status\":\"DELAYED\", ...}"}]}}
 ```
 
 The examples below show only `arguments` and the parsed `text`.
@@ -61,13 +61,16 @@ Demo data (created by the seed migration; dates are relative to the day the data
 
 | What | Value |
 |---|---|
-| Booking K7Q2ZP | jane.doe@example.com, passenger Jane Doe, AU101 AMS-LHR in 5 days, Economy Saver (refund 0) |
-| Booking P9X3LM | jane.doe@example.com, passenger Jane Doe, AU102 LHR-AMS in 6 days, Economy Flex (full refund) |
-| Booking R4T8WN | john.roe@example.com, passengers John and Mary Roe, AU201 AMS-CDG in 3 days, Economy Flex |
-| AU101 today | `DELAYED`, 45 minutes |
-| AU201 today | `CANCELLED` |
-| AU101 in 2 days | Economy Saver is sold out |
-| AU101 in 3 days | Business has 1 seat left |
+| Booking K7Q2ZP | jane.doe@example.com, passenger Jane Doe, OX101 DXB-LHR in 5 days, Economy Saver, 2,150.00 AED (refund 0) |
+| Booking P9X3LM | jane.doe@example.com, passenger Jane Doe, OX102 LHR-DXB in 6 days, Economy Flex, 3,550.00 AED (full refund) |
+| Booking R4T8WN | john.roe@example.com, passengers John and Mary Roe, OX111 DXB-CDG in 3 days, Economy Flex, 7,100.00 AED |
+| OX101 today | `DELAYED`, 45 minutes |
+| OX111 today | `CANCELLED` |
+| OX101 in 2 days | Economy Saver is sold out |
+| OX101 in 3 days | Business has 1 seat left |
+| DXB-JFK, DXB-SYD, DXB-JNB | only on even days from the seed day (returns on odd days); every other route flies daily |
+
+The full network, schedule and fares are in docs/db-schema.md section 3.
 
 ## Error codes
 
@@ -102,13 +105,15 @@ Not a server rule: this is what the assistant's tool wrapper (`McpToolCallbacks`
 
 Annotations: `readOnlyHint=true, idempotentHint=true, openWorldHint=false`.
 
-**Description:** "Searches Aurora Air flights from an origin to a destination airport on one date. Origin and destination are 3-letter airport codes, not city codes or names: map the city the user names to its airport. Returns up to 10 flights, ordered by departure time, with the fare classes that still have enough seats for the given number of passengers, and the price per passenger and in total. Use this before prepare_booking. Use it for availability and prices, not for the live status of a flight (use get_flight_status). Returns an empty list when nothing is available; do not invent flights."
+**Description:** "Searches Oases Airlines flights from an origin to a destination airport on one date. Origin and destination are 3-letter airport codes, not city codes or names: map the city the user names to its airport. Every Oases Airlines flight starts or ends in Dubai (DXB): there is no flight between two other airports, so for such a trip search the two flights via DXB, which are two separate bookings. Returns up to 10 flights, ordered by departure time, with the fare classes that still have enough seats for the given number of passengers, and the price per passenger and in total. Use this before prepare_booking. Use it for availability and prices, not for the live status of a flight (use get_flight_status). Returns an empty list when nothing is available; do not invent flights."
+
+(Changed in U1, ADR 0013: the carrier name and the sentence about Dubai. A search between two spokes, for example LHR to BOM, still returns `{"flights": []}`; no new error code.)
 
 ```json
 {
   "type": "object",
   "properties": {
-    "origin":      {"type": "string", "pattern": "^[A-Za-z]{3}$", "description": "Origin airport code, 3 letters, e.g. AMS. City codes such as LON or PAR are not accepted; use the city's airport (London is LHR)."},
+    "origin":      {"type": "string", "pattern": "^[A-Za-z]{3}$", "description": "Origin airport code, 3 letters, e.g. DXB. City codes such as LON or PAR are not accepted; use the city's airport (London is LHR)."},
     "destination": {"type": "string", "pattern": "^[A-Za-z]{3}$", "description": "Destination airport code, 3 letters, e.g. LHR. City codes such as LON or PAR are not accepted; use the city's airport (London is LHR)."},
     "date":        {"type": "string", "format": "date", "description": "Departure date in the origin's local time, yyyy-MM-dd. Not in the past."},
     "passengers":  {"type": "integer", "minimum": 1, "maximum": 6, "description": "Number of passengers, 1 to 6. Default 1."}
@@ -117,22 +122,22 @@ Annotations: `readOnlyHint=true, idempotentHint=true, openWorldHint=false`.
 }
 ```
 
-Example arguments: `{"origin":"AMS","destination":"LHR","date":"2026-12-20","passengers":1}`. Codes are upper-cased by the server, so `"ams"` works too. `passengers` can be left out (1). Output:
+Example arguments: `{"origin":"DXB","destination":"LHR","date":"2026-12-20","passengers":1}`. Codes are upper-cased by the server, so `"dxb"` works too. `passengers` can be left out (1). Output:
 ```json
 {
-  "origin": "AMS", "destination": "LHR", "date": "2026-12-20", "passengers": 1,
+  "origin": "DXB", "destination": "LHR", "date": "2026-12-20", "passengers": 1,
   "flights": [
     {
-      "flightNumber": "AU101",
-      "departureTime": "2026-12-20T08:30:00+01:00",
-      "arrivalTime": "2026-12-20T08:45:00Z",
-      "durationMinutes": 75,
+      "flightNumber": "OX101",
+      "departureTime": "2026-12-20T14:30:00+04:00",
+      "arrivalTime": "2026-12-20T18:10:00Z",
+      "durationMinutes": 460,
       "status": "SCHEDULED",
       "fares": [
         {"fareClass": "ECONOMY_SAVER", "refundable": false, "seatsAvailable": 6,
-         "pricePerPassenger": {"amount": 89.00, "currency": "EUR"}, "totalPrice": {"amount": 89.00, "currency": "EUR"}},
+         "pricePerPassenger": {"amount": 2150.00, "currency": "AED"}, "totalPrice": {"amount": 2150.00, "currency": "AED"}},
         {"fareClass": "ECONOMY_FLEX", "refundable": true, "seatsAvailable": 8,
-         "pricePerPassenger": {"amount": 159.00, "currency": "EUR"}, "totalPrice": {"amount": 159.00, "currency": "EUR"}}
+         "pricePerPassenger": {"amount": 3550.00, "currency": "AED"}, "totalPrice": {"amount": 3550.00, "currency": "AED"}}
       ]
     }
   ]
@@ -142,37 +147,39 @@ Rules: flights that are cancelled or within the cutoff are excluded, and so are 
 
 Example error, `{"origin":"XXX","destination":"LHR","date":"2026-12-20"}`:
 ```json
-{"error": {"code": "AIRPORT_NOT_SERVED", "message": "Airport XXX is not served by Aurora Air. Served airports: AMS, CDG, CPH, DUB, FCO, FRA, JFK, LHR, MAD."}}
+{"error": {"code": "AIRPORT_NOT_SERVED", "message": "Airport XXX is not served by Oases Airlines. Served airports: BKK, BOM, CAI, CDG, DEL, DXB, FRA, JFK, JNB, LHR, RUH, SIN, SYD."}}
 ```
 
 ## 2. get_flight_status
 
 Annotations: `readOnlyHint=true, idempotentHint=true, openWorldHint=false`.
 
-**Description:** "Gets the current status of one Aurora Air flight on a date: scheduled and estimated departure and arrival times, delay in minutes, and status (SCHEDULED, DELAYED, DEPARTED, ARRIVED, CANCELLED). Use it when the user asks whether a flight is on time. It does not need a booking."
+**Description:** "Gets the current status of one Oases Airlines flight on a date: scheduled and estimated departure and arrival times, delay in minutes, and status (SCHEDULED, DELAYED, DEPARTED, ARRIVED, CANCELLED). Use it when the user asks whether a flight is on time. It does not need a booking."
 
 ```json
 {
   "type": "object",
   "properties": {
-    "flightNumber": {"type": "string", "pattern": "^[Aa][Uu][0-9]{1,4}$", "description": "Flight number, e.g. AU101."},
+    "flightNumber": {"type": "string", "pattern": "^[Oo][Xx][0-9]{1,4}$", "description": "Flight number, e.g. OX101."},
     "date":         {"type": "string", "format": "date", "description": "Departure date in the origin's local time, yyyy-MM-dd."}
   },
   "required": ["flightNumber", "date"]
 }
 ```
 
-Example: `{"flightNumber":"AU101","date":"2026-12-12"}` returns
+A flight number that does not match the pattern (for example the old `AU101`) is a `VALIDATION_ERROR` with the message `flightNumber must look like OX101`.
+
+Example: `{"flightNumber":"OX101","date":"2026-12-12"}` returns
 ```json
-{"flightNumber": "AU101", "origin": "AMS", "destination": "LHR", "status": "DELAYED", "delayMinutes": 45,
- "scheduledDeparture": "2026-12-12T08:30:00+01:00", "estimatedDeparture": "2026-12-12T09:15:00+01:00",
- "scheduledArrival": "2026-12-12T08:45:00Z", "estimatedArrival": "2026-12-12T09:30:00Z"}
+{"flightNumber": "OX101", "origin": "DXB", "destination": "LHR", "status": "DELAYED", "delayMinutes": 45,
+ "scheduledDeparture": "2026-12-12T14:30:00+04:00", "estimatedDeparture": "2026-12-12T15:15:00+04:00",
+ "scheduledArrival": "2026-12-12T18:10:00Z", "estimatedArrival": "2026-12-12T18:55:00Z"}
 ```
 Errors: `VALIDATION_ERROR`, `FLIGHT_NOT_FOUND`.
 
-Example error, `{"flightNumber":"AU999","date":"2026-12-12"}`:
+Example error, `{"flightNumber":"OX999","date":"2026-12-12"}`:
 ```json
-{"error": {"code": "FLIGHT_NOT_FOUND", "message": "No flight AU999 on 2026-12-12. Check the flight number and date."}}
+{"error": {"code": "FLIGHT_NOT_FOUND", "message": "No flight OX999 on 2026-12-12. Check the flight number and date."}}
 ```
 
 ## 3. get_booking
@@ -196,11 +203,11 @@ Example arguments: `{"reference":"K7Q2ZP","email":"jane.doe@example.com"}`. The 
 ```json
 {
   "reference": "K7Q2ZP", "status": "CONFIRMED",
-  "flight": {"flightNumber": "AU101", "origin": "AMS", "destination": "LHR",
-             "departureTime": "2026-12-17T08:30:00+01:00", "arrivalTime": "2026-12-17T08:45:00Z", "status": "SCHEDULED"},
+  "flight": {"flightNumber": "OX101", "origin": "DXB", "destination": "LHR",
+             "departureTime": "2026-12-17T14:30:00+04:00", "arrivalTime": "2026-12-17T18:10:00Z", "status": "SCHEDULED"},
   "fareClass": "ECONOMY_SAVER", "refundable": false,
   "passengers": [{"firstName": "Jane", "lastName": "Doe"}],
-  "totalPrice": {"amount": 89.00, "currency": "EUR"},
+  "totalPrice": {"amount": 2150.00, "currency": "AED"},
   "refundAmount": null,
   "createdAt": "2026-12-12T09:00:00Z"
 }
@@ -234,8 +241,8 @@ Annotations: `readOnlyHint=true, idempotentHint=true, openWorldHint=false`.
 Example: `{"email":"jane.doe@example.com","lastName":"Doe"}` returns
 ```json
 {"bookings": [
-  {"reference": "K7Q2ZP", "status": "CONFIRMED", "flightNumber": "AU101", "origin": "AMS", "destination": "LHR", "departureTime": "2026-12-17T08:30:00+01:00"},
-  {"reference": "P9X3LM", "status": "CONFIRMED", "flightNumber": "AU102", "origin": "LHR", "destination": "AMS", "departureTime": "2026-12-18T18:00:00Z"}
+  {"reference": "K7Q2ZP", "status": "CONFIRMED", "flightNumber": "OX101", "origin": "DXB", "destination": "LHR", "departureTime": "2026-12-17T14:30:00+04:00"},
+  {"reference": "P9X3LM", "status": "CONFIRMED", "flightNumber": "OX102", "origin": "LHR", "destination": "DXB", "departureTime": "2026-12-18T20:30:00Z"}
 ]}
 ```
 Rules: at most 20 bookings, ordered by departure. A wrong email and a wrong last name both give `{"bookings": []}`. Errors: `VALIDATION_ERROR`.
@@ -255,7 +262,7 @@ Annotations: `readOnlyHint=false, destructiveHint=false, idempotentHint=false, o
 {
   "type": "object",
   "properties": {
-    "flightNumber": {"type": "string", "pattern": "^[Aa][Uu][0-9]{1,4}$", "description": "Flight number from search_flights, e.g. AU101."},
+    "flightNumber": {"type": "string", "pattern": "^[Oo][Xx][0-9]{1,4}$", "description": "Flight number from search_flights, e.g. OX101."},
     "date":         {"type": "string", "format": "date", "description": "Departure date (origin local), yyyy-MM-dd."},
     "fareClass":    {"type": "string", "enum": ["ECONOMY_SAVER", "ECONOMY_FLEX", "BUSINESS"], "description": "Fare class chosen by the user."},
     "passengers":   {"type": "array", "minItems": 1, "maxItems": 6, "description": "Passengers as on their passports.",
@@ -270,19 +277,19 @@ Annotations: `readOnlyHint=false, destructiveHint=false, idempotentHint=false, o
 ```
 Names must match `^\p{L}[\p{L} '\-]{0,49}$`.
 
-Example arguments: `{"flightNumber":"AU101","date":"2026-12-20","fareClass":"ECONOMY_SAVER","passengers":[{"firstName":"Jane","lastName":"Doe"}],"email":"Jane.Doe@example.com"}` returns
+Example arguments: `{"flightNumber":"OX101","date":"2026-12-20","fareClass":"ECONOMY_SAVER","passengers":[{"firstName":"Jane","lastName":"Doe"}],"email":"Jane.Doe@example.com"}` returns
 ```json
 {
   "confirmationToken": "q3J9xW0b5mVfT1cK8rYpLzA2sDhE7uNiG4oQ6tXwB1M",
   "expiresAt": "2026-12-12T10:25:00Z",
   "summary": {
-    "flightNumber": "AU101", "origin": "AMS", "destination": "LHR",
-    "departureTime": "2026-12-20T08:30:00+01:00", "arrivalTime": "2026-12-20T08:45:00Z",
+    "flightNumber": "OX101", "origin": "DXB", "destination": "LHR",
+    "departureTime": "2026-12-20T14:30:00+04:00", "arrivalTime": "2026-12-20T18:10:00Z",
     "fareClass": "ECONOMY_SAVER", "refundable": false,
     "passengers": [{"firstName": "Jane", "lastName": "Doe"}],
     "contactEmail": "jane.doe@example.com",
-    "pricePerPassenger": {"amount": 89.00, "currency": "EUR"},
-    "totalPrice": {"amount": 89.00, "currency": "EUR"}
+    "pricePerPassenger": {"amount": 2150.00, "currency": "AED"},
+    "totalPrice": {"amount": 2150.00, "currency": "AED"}
   },
   "nextStep": "Show this summary to the user, ask the user to check the contact email, and ask for an explicit yes. Then call confirm_booking with confirmationToken."
 }
@@ -293,7 +300,7 @@ The assistant also refuses this tool when `email` is not in one of the user's ow
 
 Errors: `VALIDATION_ERROR`, `FLIGHT_NOT_FOUND`, `FLIGHT_NOT_BOOKABLE`, `NOT_ENOUGH_SEATS`.
 
-Example error (AU101 two days from the seed day has no Economy Saver seats left):
+Example error (OX101 two days from the seed day has no Economy Saver seats left):
 ```json
 {"error": {"code": "NOT_ENOUGH_SEATS", "message": "There are not enough seats left in this fare class for all passengers. Search again for other options."}}
 ```
@@ -317,11 +324,11 @@ Example arguments (the token from the `prepare_booking` example above; leading a
 ```json
 {
   "reference": "H7K3NQ", "status": "CONFIRMED",
-  "flight": {"flightNumber": "AU101", "origin": "AMS", "destination": "LHR",
-             "departureTime": "2026-12-20T08:30:00+01:00", "arrivalTime": "2026-12-20T08:45:00Z", "status": "SCHEDULED"},
+  "flight": {"flightNumber": "OX101", "origin": "DXB", "destination": "LHR",
+             "departureTime": "2026-12-20T14:30:00+04:00", "arrivalTime": "2026-12-20T18:10:00Z", "status": "SCHEDULED"},
   "fareClass": "ECONOMY_SAVER", "refundable": false,
   "passengers": [{"firstName": "Jane", "lastName": "Doe"}],
-  "totalPrice": {"amount": 89.00, "currency": "EUR"},
+  "totalPrice": {"amount": 2150.00, "currency": "AED"},
   "refundAmount": null,
   "createdAt": "2026-12-12T10:16:42Z"
 }
@@ -360,9 +367,9 @@ First call, `{"reference":"K7Q2ZP","email":"jane.doe@example.com"}`:
 {
   "stage": "CONFIRMATION_REQUIRED",
   "reference": "K7Q2ZP",
-  "flightNumber": "AU101", "departureTime": "2026-12-17T08:30:00+01:00",
+  "flightNumber": "OX101", "departureTime": "2026-12-17T14:30:00+04:00",
   "fareClass": "ECONOMY_SAVER", "refundable": false,
-  "refundAmount": {"amount": 0.00, "currency": "EUR"},
+  "refundAmount": {"amount": 0.00, "currency": "AED"},
   "confirmationToken": "Zp8YtR2mQ4vN6xK1cB3hJ5wL7sD9fG0aE2iU4oT6yWq",
   "expiresAt": "2026-12-12T10:30:00Z",
   "nextStep": "Show the refund amount and ask for an explicit yes. Then call cancel_booking again with confirmationToken."
@@ -370,8 +377,8 @@ First call, `{"reference":"K7Q2ZP","email":"jane.doe@example.com"}`:
 ```
 Second call, the same arguments plus `"confirmationToken":"Zp8Yt..."`:
 ```json
-{"stage": "CANCELLED", "reference": "K7Q2ZP", "flightNumber": "AU101", "departureTime": "2026-12-17T08:30:00+01:00",
- "fareClass": "ECONOMY_SAVER", "refundable": false, "refundAmount": {"amount": 0.00, "currency": "EUR"},
+{"stage": "CANCELLED", "reference": "K7Q2ZP", "flightNumber": "OX101", "departureTime": "2026-12-17T14:30:00+04:00",
+ "fareClass": "ECONOMY_SAVER", "refundable": false, "refundAmount": {"amount": 0.00, "currency": "AED"},
  "cancelledAt": "2026-12-12T10:21:30Z", "confirmationToken": null, "expiresAt": null, "nextStep": null}
 ```
 Rules: refund = total if the fare is refundable, else 0. The token is bound to this booking and the CANCEL action. A token call on an already cancelled booking with the same, used token returns the `CANCELLED` result again (idempotent), also after the token expired. After the purge job has deleted the token (24 hours after it expired) the same repeat gets `TOKEN_INVALID`. Errors: `VALIDATION_ERROR`, `BOOKING_NOT_FOUND`, `BOOKING_ALREADY_CANCELLED` (first call only), `CANCELLATION_NOT_ALLOWED`, `TOKEN_INVALID`, `TOKEN_EXPIRED`.
@@ -389,7 +396,7 @@ Added in review item R7 (owner decision, 2026-12-14). A **handoff is a ticket, n
 
 Annotations: `readOnlyHint=false, destructiveHint=false, idempotentHint=false, openWorldHint=false`.
 
-**Description:** "Creates a support ticket so that a person from the Aurora Air support team contacts the user by email. It does not transfer the chat: nobody joins this conversation, and you must never say that you are transferring the user or that you are a human. Use it when the user asks for a human, for a complaint, a special assistance or medical need, a refund dispute, or anything the other tools and the policies cannot settle, or after two failed attempts at the same task. Never use it for something the other tools can do (search, flight status, booking lookups, booking, cancelling). If the user asks for a person for something the tools can do, say you can do it here; offer the ticket only if they still want a person. Before calling it: get the contact email from the user (never guess it), write a short summary of the request from the user's words, show the summary to the user and ask whether to send it. Call it only after the user explicitly said yes in a later message. Never put card numbers, passwords or other secrets in the summary. Calling it twice creates two tickets. After it succeeds, give the user the ticket reference and say that a person will contact them by email; do not promise an outcome."
+**Description:** "Creates a support ticket so that a person from the Oases Airlines support team contacts the user by email. It does not transfer the chat: nobody joins this conversation, and you must never say that you are transferring the user or that you are a human. Use it when the user asks for a human, for a complaint, a special assistance or medical need, a refund dispute, or anything the other tools and the policies cannot settle, or after two failed attempts at the same task. Never use it for something the other tools can do (search, flight status, booking lookups, booking, cancelling). If the user asks for a person for something the tools can do, say you can do it here; offer the ticket only if they still want a person. Before calling it: get the contact email from the user (never guess it), write a short summary of the request from the user's words, show the summary to the user and ask whether to send it. Call it only after the user explicitly said yes in a later message. Never put card numbers, passwords or other secrets in the summary. Calling it twice creates two tickets. After it succeeds, give the user the ticket reference and say that a person will contact them by email; do not promise an outcome."
 
 ```json
 {
@@ -414,12 +421,12 @@ Validation (in the service, `VALIDATION_ERROR`; values are trimmed first):
 - `name`: optional, at most 100 characters, free text (no letters-only pattern: a contact name is not a passport name). Blank means none.
 - `bookingReference`: optional, at most 20 characters, **stored as written** (trimmed, not upper-cased), with no format check and **not checked against the email or the booking table**. A ticket is a request, not an authorisation: staff verify identity before they act, and a typo must not block someone who needs help. The tool never reads booking data, so it reveals nothing about the reference.
 
-Example arguments (after the user said yes to the summary): `{"category":"SPECIAL_ASSISTANCE","email":"jane.doe@example.com","summary":"Jane needs a wheelchair from check-in to the gate for her flight AU101 on 2026-12-17.","name":"Jane Doe","bookingReference":"K7Q2ZP"}` returns
+Example arguments (after the user said yes to the summary): `{"category":"SPECIAL_ASSISTANCE","email":"jane.doe@example.com","summary":"Jane needs a wheelchair from check-in to the gate for her flight OX101 on 2026-12-17.","name":"Jane Doe","bookingReference":"K7Q2ZP"}` returns
 ```json
 {
   "ticketReference": "T-4KX9QP",
   "status": "OPEN",
-  "nextStep": "Tell the user the ticket reference and that a person from the Aurora Air support team will contact them by email. Do not say that the chat is being transferred or that a person will join it, and do not promise an outcome."
+  "nextStep": "Tell the user the ticket reference and that a person from the Oases Airlines support team will contact them by email. Do not say that the chat is being transferred or that a person will join it, and do not promise an outcome."
 }
 ```
 
