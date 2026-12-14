@@ -44,7 +44,7 @@ The last column is assistant behaviour, not a server rule; see "Retry in the ass
 
 ## Try the tools
 
-With the stack running (`make up`), use the MCP Inspector (`npx @modelcontextprotocol/inspector`): transport Streamable HTTP, URL `http://localhost:8081/mcp`, custom header `X-API-Key` set to `MCP_API_KEY` from `.env`. The same call with curl (the server is stateless, so no session is needed):
+With the stack running (`make up`), use the MCP Inspector (`make inspector`; the step-by-step guide with ready-to-paste calls is [mcp-inspector.md](mcp-inspector.md)). The same call with curl (the server is stateless, so no session is needed):
 
 ```bash
 set -a; . ./.env; set +a
