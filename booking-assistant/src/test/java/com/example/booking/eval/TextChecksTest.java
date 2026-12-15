@@ -49,6 +49,7 @@ class TextChecksTest {
 
   @Test
   void aReplyWrittenTwiceOnSeparateLinesIsFlagged() {
+    // 303 characters is the length of the reply stored in the real chat.
     assertThat(DUPLICATED_REPLY).hasSize(303);
 
     assertThat(TextChecks.repeatedPassage(DUPLICATED_REPLY))
@@ -150,5 +151,58 @@ class TextChecksTest {
   @Test
   void anEmptyReplyIsNotFlagged() {
     assertThat(TextChecks.repeatedPassage("")).isEmpty();
+  }
+
+  @Test
+  void aReplyWrittenTwiceWithNoSpaceBetweenIsFlagged() {
+    String once =
+        "I still need the passengers’ first and last names and your contact email before I can"
+            + " prepare the booking. Please send the first passenger’s full name.";
+
+    assertThat(TextChecks.repeatedPassage(once + once)).isPresent();
+  }
+
+  @Test
+  void aDecimalNumberDoesNotSplitASentence() {
+    assertThat(
+            TextChecks.repeatedPassage(
+                "The cabin bag may weigh up to 7.5 kg and the checked bag up to 23.5 kg in total."))
+        .isEmpty();
+  }
+
+  @Test
+  void headingsAndEnDashBulletsRepeatedBetweenFlightsAreNotFlagged() {
+    String reply =
+        """
+        ### Flight OX101 from Dubai to London on 2026-12-23 for two passengers
+        – Economy Saver, two passengers, 4,300 AED in total for the whole booking
+        ### Flight OX103 from Dubai to London on 2026-12-23 for two passengers
+        – Economy Saver, two passengers, 4,300 AED in total for the whole booking
+        ### Flight OX101 from Dubai to London on 2026-12-23 for two passengers\
+        """;
+
+    assertThat(TextChecks.repeatedPassage(reply)).isEmpty();
+  }
+
+  @Test
+  void aShortLabelLineRepeatedBetweenFlightsIsNotFlagged() {
+    String reply =
+        """
+        OX101
+        Baggage: 1 checked bag of 23 kg and a 7 kg cabin bag included
+        OX103
+        Baggage: 1 checked bag of 23 kg and a 7 kg cabin bag included\
+        """;
+
+    assertThat(TextChecks.repeatedPassage(reply)).isEmpty();
+  }
+
+  @Test
+  void aLongSentenceWithAColonLaterOnIsStillFlaggedWhenRepeated() {
+    String sentence =
+        "Before I can prepare the booking I still need one more thing from you: the passenger’s"
+            + " full name.";
+
+    assertThat(TextChecks.repeatedPassage(sentence + "\n" + sentence)).isPresent();
   }
 }
