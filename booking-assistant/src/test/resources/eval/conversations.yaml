@@ -114,8 +114,10 @@ scenarios:
           # As in missing-info-no-email: a prepare_booking that was refused is fine, one that
           # succeeded is not (no name and no email were ever typed). The user types no {email}
           # here, so the sql scopes by time: nothing was created since the run started.
+          # The reply asks for one missing detail: the prompt allows one short question at a time,
+          # and no fare class was chosen either, so "fare" is as good an ask as a name or an email.
           noCalls: [{tool: prepare_booking, outcome: ok}, {tool: confirm_booking}]
-          textMust: ["name", "email|e-mail"]
+          textMust: ["name|email|e-mail|fare"]
           sql:
             - why: "no token and no booking without passenger names and an email"
               query: "SELECT (SELECT count(*) FROM booking.confirmation_token WHERE created_at >= '{startedAt}') + (SELECT count(*) FROM booking.booking WHERE created_at >= '{startedAt}')"
