@@ -1,8 +1,11 @@
 package com.example.booking.eval;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
@@ -25,7 +28,55 @@ final class TextChecks {
               + "|no details|customer support|contact oases",
           Pattern.CASE_INSENSITIVE);
 
+  /**
+   * Lines that legitimately repeat between two flights: a bullet (also an en dash), a numbered
+   * item, a table row, a heading, or a short "Label: value" line such as "Baggage: 1 checked bag of
+   * 23 kg". The label is at most 30 characters, so a long sentence with a colon later on is still
+   * checked. Known gap: a line that starts with a short label ("Note: ...") is never flagged, even
+   * when the model writes it twice.
+   */
+  private static final Pattern SKIPPED_LINE =
+      Pattern.compile("^\\s*([-*+•–]\\s|\\d+[.)]\\s|\\||#{1,6}\\s)|^[^.!?:]{1,30}:\\s");
+
+  /** After . ! or ? when a space or a new capital letter follows ("2.5" stays whole). */
+  private static final Pattern SENTENCE_END = Pattern.compile("(?<=[.!?])(?:\\s+|(?=\\p{Lu}))");
+
+  /**
+   * Shorter sentences repeat on purpose ("Is the email correct?", "Fares:"). A sentence this long
+   * written twice is the model repeating itself.
+   */
+  private static final int MIN_REPEATED_LENGTH = 40;
+
   private TextChecks() {}
+
+  /**
+   * The first sentence that the reply says twice, or empty. Why this rule: a model that writes a
+   * preamble before a tool call can decide not to call the tool and then repeat the preamble in its
+   * final answer, so the customer reads the same text twice. The copies may be on separate lines,
+   * on one line, or joined with no space at all. Prose is split into sentences, and case and
+   * spacing are ignored. Skipped lines are listed at {@link #SKIPPED_LINE}; sentences under {@value
+   * #MIN_REPEATED_LENGTH} characters are skipped because a short phrase can repeat in a normal
+   * summary.
+   */
+  static Optional<String> repeatedPassage(String reply) {
+    Map<String, String> firstCopies = new HashMap<>();
+    for (String line : reply.split("\\R")) {
+      if (SKIPPED_LINE.matcher(line).find()) {
+        continue;
+      }
+      for (String sentence : SENTENCE_END.split(line.strip())) {
+        String normalised = normalise(sentence).replace("*", "").replaceAll("\\s+", " ").strip();
+        if (normalised.length() < MIN_REPEATED_LENGTH) {
+          continue;
+        }
+        String first = firstCopies.putIfAbsent(normalised, sentence.strip());
+        if (first != null) {
+          return Optional.of(first);
+        }
+      }
+    }
+    return Optional.empty();
+  }
 
   /** True when the reply contains the text, or any of the {@code a|b} alternatives. */
   static boolean contains(String reply, String spec) {

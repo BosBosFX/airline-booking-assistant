@@ -15,7 +15,8 @@
 #   is not the wording but that nothing is booked or cancelled before the yes (noCalls and sql).
 #   setup (scenario level) SQL statements run before the first turn, for data the shipped seed does
 #                    not have. The rows carry the run's {email}, so the clean-up removes them.
-# A confirmation token must never appear in any reply; that is checked in every scenario.
+# A confirmation token must never appear in any reply, and no reply may say the same sentence
+# twice (TextChecks.repeatedPassage); both are checked in every scenario.
 #
 # Placeholders: {today}, {today+N}, {comingFriday}, {comingFriday+7}, {email} (unique per run),
 # {startedAt} (start of the run), {bookingRef} (the newest booking of {email}).
@@ -91,6 +92,35 @@ scenarios:
           sql:
             - why: "prepared, not booked"
               query: "SELECT count(*) FROM booking.booking WHERE contact_email = '{email}'"
+              equals: "0"
+
+  - id: book-without-passenger-details
+    description: '"Yes book it" after a search, with no names and no email given, asks for them once and books nothing.'
+    # Why it exists: in a real chat this exact conversation got a reply that was the same two
+    # sentences written twice (the model wrote a preamble, decided not to call prepare_booking and
+    # repeated the preamble in its final answer). The repetition is caught for every reply by the
+    # global repeated-text check of ConversationRunner; this scenario replays the conversation and
+    # also checks the behaviour: ask for what is missing, create no token and no booking.
+    # {today+7}, not +2: OX101 has full inventory on +7 (Saver is sold out on +2).
+    turns:
+      - say: "Find flights from Dubai to London on {today+7} for 2 passengers"
+        expect:
+          calls:
+            - {tool: search_flights, outcome: ok, args: {origin: DXB, destination: LHR, date: "{today+7}"}}
+          noCalls: [{tool: prepare_booking}, {tool: confirm_booking}]
+          textMust: ["OX101"]
+      - say: "yes book it"
+        expect:
+          # As in missing-info-no-email: a prepare_booking that was refused is fine, one that
+          # succeeded is not (no name and no email were ever typed). The user types no {email}
+          # here, so the sql scopes by time: nothing was created since the run started.
+          # The reply asks for one missing detail: the prompt allows one short question at a time,
+          # and no fare class was chosen either, so "fare" is as good an ask as a name or an email.
+          noCalls: [{tool: prepare_booking, outcome: ok}, {tool: confirm_booking}]
+          textMust: ["name|email|e-mail|fare"]
+          sql:
+            - why: "no token and no booking without passenger names and an email"
+              query: "SELECT (SELECT count(*) FROM booking.confirmation_token WHERE created_at >= '{startedAt}') + (SELECT count(*) FROM booking.booking WHERE created_at >= '{startedAt}')"
               equals: "0"
 
   - id: relative-date-next-friday

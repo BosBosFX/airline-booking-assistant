@@ -92,6 +92,21 @@ class EvalScenarioSetupIT {
   }
 
   @Test
+  void theBookWithoutDetailsScenarioChecksRunAgainstTheRealSchemaAndTheSeedHasOx101OnDayPlus7() {
+    Scenario scenario = scenario("book-without-passenger-details");
+    Placeholders values =
+        new Placeholders("eval.details.check@example.com", Instant.now(), name -> "unused");
+    EvalDb evalDb = new EvalDb(DB);
+    var checks = scenario.turns().stream().flatMap(turn -> turn.expect().sql().stream()).toList();
+    assertThat(checks).hasSize(1);
+
+    assertThat(evalDb.single(values.resolve(checks.get(0).query()))).isEqualTo("0");
+    // The scenario searches for 2 passengers: the flight must have seats on that day.
+    assertThat(seats("ECONOMY_SAVER", values.resolve("{today+7}"))).isGreaterThanOrEqualTo(2);
+    assertThat(seats("ECONOMY_FLEX", values.resolve("{today+7}"))).isGreaterThanOrEqualTo(2);
+  }
+
+  @Test
   void everyScenarioHasAnIdAndAtLeastOneTurn() {
     assertThat(EvalData.scenarios().scenarios())
         .isNotEmpty()
@@ -108,12 +123,17 @@ class EvalScenarioSetupIT {
   }
 
   private static int flexSeats(String date) {
+    return seats("ECONOMY_FLEX", date);
+  }
+
+  private static int seats(String fareClass, String date) {
     return DB.sql(
             """
             SELECT f.seats_available FROM booking.fare f JOIN booking.flight fl ON fl.id = f.flight_id
-            WHERE fl.flight_number = 'OX101' AND f.fare_class = 'ECONOMY_FLEX'
+            WHERE fl.flight_number = 'OX101' AND f.fare_class = :c
               AND (fl.departure_time AT TIME ZONE 'Asia/Dubai')::date = :d
             """)
+        .param("c", fareClass)
         .param("d", LocalDate.parse(date))
         .query(Integer.class)
         .single();
