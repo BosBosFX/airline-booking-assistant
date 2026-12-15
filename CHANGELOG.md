@@ -5,9 +5,9 @@ What each round of work added, newest first. Dates are the day the round was mer
 ## Unreleased
 
 ### Reply written twice
-- Fixed: the assistant could write the same reply twice (seen once in a real chat after "yes book it" with no names or email given). The system prompt now says to write each reply once, and the two overlapping "ask for missing details" booking rules are one rule.
-- The evaluation suite now flags any reply that repeats a sentence (40 characters or more, list and table lines skipped), in every scenario.
-- New evaluation scenario `book-without-passenger-details` (17 scenarios now). Only this scenario was run with the real model: 10 of 10 passed after the fix, no repeated reply in 20; the full suite was not run (run 6 in `docs/eval-results.md`).
+- Mitigated: the assistant could write the same reply twice (seen once in a real chat after "yes book it" with no names or email given). The system prompt now asks the model to write each reply once (a request to the model, not a guarantee), the two overlapping "ask for missing details" booking rules are one rule, and `prepare_booking` is called only when every detail is there.
+- The evaluation suite now flags any reply that repeats a sentence (40 characters or more; bullets, numbered items, table rows, headings and short "Label: value" lines are skipped), in every scenario.
+- New evaluation scenario `book-without-passenger-details` (17 scenarios now). Only this scenario was run with the real model, on the final prompt: 10 of 10 passed, no repeated reply in 20; the full suite was not run (run 6 in `docs/eval-results.md`).
 
 ## 2026-12-14
 

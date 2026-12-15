@@ -1,6 +1,6 @@
 # Evaluation results
 
-Note: runs 1 to 4 below predate the rename to Oases Airlines (ADR 0013). They were measured with the earlier fictional carrier Aurora Air (AU, Amsterdam hub, EUR) and its flights, prices and documents, which are kept as history. **Run 5 (2026-12-14, at the end of this file) is the first run on the Oases Airlines data**, with the current datasets: 41 golden questions (33 answerable + 8 unanswerable) and 16 scenarios (U1 added the question `served-cities` and the scenario `spoke-to-spoke-via-dubai`). The scenario `cancel-flex-refund-298` in the older runs is now called `cancel-flex-refund-7100`. Old names, prices and counts in the older runs are not rewritten.
+Note: runs 1 to 4 below predate the rename to Oases Airlines (ADR 0013). They were measured with the earlier fictional carrier Aurora Air (AU, Amsterdam hub, EUR) and its flights, prices and documents, which are kept as history. **Run 5 (2026-12-14, at the end of this file) is the first run on the Oases Airlines data**, with the current datasets: 41 golden questions (33 answerable + 8 unanswerable) and 16 scenarios (17 since run 6 added `book-without-passenger-details`; U1 added the question `served-cities` and the scenario `spoke-to-spoke-via-dubai`). The scenario `cancel-flex-refund-298` in the older runs is now called `cancel-flex-refund-7100`. Old names, prices and counts in the older runs are not rewritten.
 
 Independent demo project with a fictional airline. These are the results of six runs of the opt-in evaluation suite (run 6 is one scenario only) (see [evaluation.md](evaluation.md) for what it measures and how it works). They are samples from a real model on fictional data, from three days (runs 1 to 4 on 2026-12-12, run 5 and its two re-runs on 2026-12-14, run 6 on 2026-12-16). They are not a benchmark and not production numbers.
 
@@ -219,7 +219,7 @@ Not a full run. A real streamed chat (gpt-5.4-mini) answered "yes book it" (afte
 
 Most likely cause (not proven): GPT-5.x writes a short preamble before a tool call. Here the model prepared to call `prepare_booking` and wrote the preamble, then (the prompt says never to call it with a missing detail) wrote the final answer, which matched the preamble because the prompt stated the same rule twice. Chat Completions has no separate channel for the preamble, so both landed in one message.
 
-Changes: the eval suite checks every reply of every scenario for a repeated sentence and has the new scenario `book-without-passenger-details` (be68f4f, 4c00a17). The system prompt got a "Style" rule (write each reply once; a note before a tool call is fine, but if the tool is not called, do not repeat it), and the two overlapping "ask for missing details" booking rules were merged into one (6cab816).
+Changes: the eval suite checks every reply of every scenario for a repeated sentence and has the new scenario `book-without-passenger-details` (be68f4f, 4c00a17). The system prompt got a "Style" rule (write each reply once; a note before a tool call is fine, but if the tool is not called, do not repeat it), and the two overlapping "ask for missing details" booking rules were merged into one (6cab816). After review, one line of the booking rule was reworded ("Then call prepare_booking" became "When every detail is there, call prepare_booking", ee906ef), and the repeated-text rule was tightened (5c531c8: heading and short "Label: value" lines skipped, copies joined with no space are split and caught). The scenario was then run again on the final prompt.
 
 Command, only this scenario and no golden question (`-Deval.ids=none`, see [evaluation.md](evaluation.md)):
 
@@ -229,19 +229,21 @@ Command, only this scenario and no golden question (`-Deval.ids=none`, see [eval
 
 Chat model `gpt-5.4-mini`, judge `gpt-5.4`, embedding `text-embedding-3-small`.
 
-| | Before the prompt fix | After the prompt fix |
-|---|---|---|
-| Runs | 5 | 10 |
-| Passed | 4 of 5 | 10 of 10 |
-| Replies that repeated themselves | 0 of 10 | 0 of 20 |
-| Chat tokens in / out | 54,176 / 1,062 | 109,183 / 1,854 |
-| Wall time | 47 s | 62 s |
+| | Before the prompt fix | After the prompt fix | Final prompt (after ee906ef) |
+|---|---|---|---|
+| Runs | 5 | 10 | 10 |
+| Passed | 4 of 5 | 10 of 10 | 10 of 10 |
+| Replies that repeated themselves | 0 of 10 | 0 of 20 | 0 of 20 |
+| Chat tokens in / out | 54,176 / 1,062 | 109,183 / 1,854 | 109,283 / 1,831 |
+| Wall time | 47 s | 62 s | 66 s |
+
+The final column was measured with the repeated-text rule of 5c531c8; the first two columns ran before that change, with the earlier version of the rule. Across the three runs, 0 of 50 replies repeated themselves.
 
 The one failure before the fix was the scenario's own text check, not the repetition: the model correctly asked for the fare class first, and the first version of the check wanted a name and an email. The check was loosened to "name|email|e-mail|fare" (4c00a17), so the "before" numbers were measured with the stricter first version of the check.
 
 Limits:
 
-- The duplication is rare. It did not reproduce in the 5 baseline runs, so 10 of 10 after the fix shows no regression and no repeat in 20 replies. It is not proof that the fix removed the cause.
+- The duplication is rare. It did not reproduce in the 5 baseline runs, so 10 of 10 after the fix (and again on the final prompt) shows no regression and no repeat in 50 replies over the three runs. It is not proof that the fix removed the cause.
 - The cause is the most likely explanation, not a proven one.
 - The merged booking rule was not re-measured by the other scenarios (`missing-info-no-email`, `happy-path-booking`, `change-mind-before-yes`). Run them or the full suite before relying on it.
 - The retrieval and answer phases were skipped, so this run says nothing about them. The repeated-text check now guards every scenario in future full runs.
