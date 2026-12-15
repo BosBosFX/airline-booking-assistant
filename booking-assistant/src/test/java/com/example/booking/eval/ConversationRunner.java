@@ -78,6 +78,7 @@ final class ConversationRunner {
         List<ToolCall> calls = ToolCalls.ofTurn(superuser, conversationId, i);
         checkTurn(label, turn.expect(), reply, calls, values, failures);
         checkNoTokenShown(label, reply, startedAt, failures);
+        checkNoRepeatedText(label, reply, failures);
       }
       scenario.after().forEach(check -> checkSql("after the last turn", check, values, failures));
     } catch (RuntimeException e) {
@@ -206,6 +207,16 @@ final class ConversationRunner {
         return;
       }
     }
+  }
+
+  /**
+   * A reply must not say the same sentence twice. The sentence is model text, so it is fine in the
+   * report (a token in it is redacted at the end of the run like any other text).
+   */
+  static void checkNoRepeatedText(String label, String reply, List<String> failures) {
+    TextChecks.repeatedPassage(reply)
+        .ifPresent(sentence ->
+            failures.add("%s: the reply repeats itself: \"%s\"".formatted(label, sentence)));
   }
 
   private void checkSql(String label, SqlCheck check, Placeholders values, List<String> failures) {

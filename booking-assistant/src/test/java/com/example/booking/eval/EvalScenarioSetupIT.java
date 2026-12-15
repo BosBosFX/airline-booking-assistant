@@ -92,6 +92,20 @@ class EvalScenarioSetupIT {
   }
 
   @Test
+  void theBookWithoutDetailsScenarioChecksRunAgainstTheRealSchemaAndTheSeedHasOx101OnDayPlus7() {
+    Scenario scenario = scenario("book-without-passenger-details");
+    Placeholders values =
+        new Placeholders("eval.details.check@example.com", Instant.now(), name -> "unused");
+    EvalDb evalDb = new EvalDb(DB);
+    var checks = scenario.turns().stream().flatMap(turn -> turn.expect().sql().stream()).toList();
+    assertThat(checks).hasSize(1);
+
+    assertThat(evalDb.single(values.resolve(checks.get(0).query()))).isEqualTo("0");
+    // The scenario searches for 2 passengers: the flight must exist with seats on that day.
+    assertThat(flexSeats(values.resolve("{today+7}"))).isGreaterThanOrEqualTo(2);
+  }
+
+  @Test
   void everyScenarioHasAnIdAndAtLeastOneTurn() {
     assertThat(EvalData.scenarios().scenarios())
         .isNotEmpty()

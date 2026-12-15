@@ -1,8 +1,11 @@
 package com.example.booking.eval;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
@@ -25,7 +28,48 @@ final class TextChecks {
               + "|no details|customer support|contact oases",
           Pattern.CASE_INSENSITIVE);
 
+  /** A bullet, a numbered item or a table row: lines that legitimately repeat between flights. */
+  private static final Pattern LIST_OR_TABLE_LINE =
+      Pattern.compile("^\\s*([-*+•]\\s|\\d+[.)]\\s|\\|)");
+
+  private static final Pattern SENTENCE_END = Pattern.compile("(?<=[.!?])\\s+");
+
+  /**
+   * Shorter sentences repeat on purpose ("Is the email correct?", "Fares:"). A sentence this long
+   * written twice is the model repeating itself.
+   */
+  private static final int MIN_REPEATED_LENGTH = 40;
+
   private TextChecks() {}
+
+  /**
+   * The first sentence that the reply says twice, or empty. Why this rule: a model that writes a
+   * preamble before a tool call can decide not to call the tool and then repeat the preamble in its
+   * final answer, so the customer reads the same text twice (the copies may be on separate lines or
+   * on one line). Prose is split into sentences, and case and spacing are ignored. List and table
+   * lines are skipped because two flights legitimately share lines such as "- Economy Saver: 2,150
+   * AED", and sentences under {@value #MIN_REPEATED_LENGTH} characters are skipped because a short
+   * phrase can repeat in a normal summary.
+   */
+  static Optional<String> repeatedPassage(String reply) {
+    Map<String, String> firstCopies = new HashMap<>();
+    for (String line : reply.split("\\R")) {
+      if (LIST_OR_TABLE_LINE.matcher(line).find()) {
+        continue;
+      }
+      for (String sentence : SENTENCE_END.split(line.strip())) {
+        String normalised = normalise(sentence).replace("*", "").replaceAll("\\s+", " ").strip();
+        if (normalised.length() < MIN_REPEATED_LENGTH) {
+          continue;
+        }
+        String first = firstCopies.putIfAbsent(normalised, sentence.strip());
+        if (first != null) {
+          return Optional.of(first);
+        }
+      }
+    }
+    return Optional.empty();
+  }
 
   /** True when the reply contains the text, or any of the {@code a|b} alternatives. */
   static boolean contains(String reply, String spec) {
